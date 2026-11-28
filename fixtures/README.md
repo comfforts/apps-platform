@@ -17,7 +17,7 @@ There are two deliberately different fixture layers:
 | Layer | Files | Purpose |
 | --- | --- | --- |
 | Networked fixtures | `networked.py` plus the independent Terraform roots under `infrastructure/terraform/fixtures/` | Current cross-project application runtimes used by the operator handoff and staging qualification journeys |
-| Deterministic reference harness | `applications.py`, `identity.py`, `reference_edge.py`, and `registrations/` | Historical in-process Version 1 contract and lifecycle regression evidence; it opens no socket and is not the deployed Shared Edge or the current Version 2 handoff path |
+| Deterministic reference harness | `applications.py`, `identity.py`, `reference_edge.py`, and `registrations/` | Historical in-process Version 1 contract and lifecycle regression evidence; it opens no socket and is not the deployed Shared Edge or the current Version 3 fixture handoff path |
 
 The networked layer is the application-side boundary for current work. One immutable fixture image
 selects exactly one profile from environment variables and exposes a small Starlette application.
@@ -54,7 +54,7 @@ root. That root owns a `fixture-multi-attachment-web` frontend Cloud Run service
 required `web` attachment at `/` and a distinct `fixture-multi-attachment-api` dummy backend
 returned as the optional `api` attachment at `/api`. Both services independently verify the same
 application audience and expose distinct safe `web` and `api` markers. The existing three profiles
-and their Version 2 handoffs remain unchanged.
+accept root-only Version 3 without changing their runtime behavior and retain Version 2 compatibility.
 
 The runtime, Terraform root, Version 3 handoff, status, destruction behavior, and separate
 fixture-scoped qualification interface are implemented and deterministically tested. No provider
@@ -68,8 +68,9 @@ Fixtures use the same cross-owner sequence expected of an external application:
 
 1. `application-integration-check` verifies platform, application-project, Shared VPC, service, and
    requested Admission Mode/Identity Delivery readiness without publishing a bundle.
-2. `platform-outputs` writes one application-scoped Version 2 Platform Integration Bundle for an
-   existing single-target fixture or the explicit Version 3 bundle for `fixture-multi-attachment`.
+2. `platform-outputs` writes one application-scoped Version 3 Platform Integration Bundle for every
+   W12 fixture operation. The existing single-target fixtures use root-only V3; the fourth declares
+   its complete root-plus-additional bounds.
 3. `fixture-deploy` consumes that bundle, reconciles only the selected fixture's Application State,
    requires the explicit `listed` or `unlisted` catalogue choice, reads the Terraform attachment
    references, and writes one canonical Application Handoff Request. The route is still inactive.
@@ -146,7 +147,7 @@ the repository-wide credential-free gate with `make check`.
 
 Deterministic fixture tests are Contract or Fixture evidence only. They do not prove a deployed
 provider resource, DNS/TLS, direct-origin isolation, live IAM, member data, production readiness,
-Version 2 activation, or adoption by a real application. The existing W9 staging fixtures remain
-Version 1 predecessor evidence until the separately governed operator
-qualification journey described in the
+Version 3 fixture activation, or adoption by a real application. The existing Accepted Source W11
+fixture results remain Version 2 compatibility evidence until the separately governed W12
+Version 3 operator qualification journey described in the
 [environment lifecycle runbook](../docs/runbooks/environment_lifecycle.md).

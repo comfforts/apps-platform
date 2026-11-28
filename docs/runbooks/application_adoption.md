@@ -44,7 +44,8 @@ procedure, all of these must be true:
 These are the remaining fixture-qualification and cross-owner prerequisites in W12. Stop before
 a real deployment until the ordered slices merge, the complete repository gate passes, and the
 separate fixture result is readable. The operator accepts a complete V2 family by default or one
-explicitly selected complete V3 family. The fourth fixture is implemented in the repository, but
+explicitly selected complete V3 family. W12 fixture operations explicitly select V3 for all four
+profiles; the existing three are root-only. The fourth fixture is implemented in the repository, but
 that implementation is not provider-backed or Live qualification evidence.
 
 ## Ownership through the handoff
@@ -253,11 +254,13 @@ Identity Delivery, and assertion audience. A need for per-attachment values is a
 new design work. These documents contain no credential, secret, Terraform state, application data,
 provider token, or member record.
 
-Before the first real adoption, the implemented `fixture-multi-attachment` fourth platform-owned
-fixture must be qualified without changing `fixture-public`, `fixture-authenticated`, or
-`fixture-restricted`. The fourth fixture is authenticated with required Identity Delivery and
-unlisted catalogue visibility. Its single independent Application State root owns the required
-`web` frontend Cloud Run target at `/` and a distinct dummy `api` backend target at `/api`.
+Before the first real adoption, all four fixture profiles must exchange Version 3 families without
+changing the application behavior, policy, runtime, or state of `fixture-public`,
+`fixture-authenticated`, or `fixture-restricted`. Register `fixture-multi-attachment` first; the
+other three then use root-only V3 families. The fourth fixture is authenticated with required
+Identity Delivery and unlisted catalogue visibility. Its single independent Application State root
+owns the required `web` frontend Cloud Run target at `/` and a distinct dummy `api` backend target
+at `/api`.
 
 Run its implemented `fixture-qualify` interface separately from `platform-qualify`. The qualifier binds
 the exact readable platform result, fixture source, Version 3 handoff, both targets, and active

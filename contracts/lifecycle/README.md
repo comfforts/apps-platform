@@ -8,8 +8,9 @@ The Version 1 Application Handoff Request is the active generic compiler input. 
 1 integration and attachment documents remain readable predecessors. Version 2 integration,
 attachment, and registration-intent documents are the implemented application-handoff interface
 and qualified fixture compatibility path. The ADR-017 Version 3 complete attachment-set schemas,
-loader, vectors, relationship validation, every-target provider readback, and atomic Version 2
-projection are implemented for AP-M9-W12; fixture and Live qualification remain later slices.
+loader, vectors, relationship validation, all-fixture compatibility, every-target provider
+readback, and atomic Version 2 projection are implemented for AP-M9-W12; provider-backed fixture
+and Live qualification remain separate later operations.
 
 This package defines the documents that connect environment preparation, deployment, status,
 application handoff, and qualification. It is separate from the platform/application registry in
@@ -102,6 +103,9 @@ network, owner, caller, Admission Mode, Identity Delivery, and audience. The ine
 accepts and validates a complete same-version family. The operator emits V2 by default, requires
 explicit V3 selection, reads every root/additional target, and projects a complete family into the
 existing Version 2 multi-attachment registration only after every relationship and target passes.
+All four fixture profiles accept V3; the three single-target fixtures exchange root-only V3
+families during the W12 candidate and accepted operations while retaining explicit V2
+compatibility. The multi-attachment fixture requires V3.
 
 The Version 3 vectors cover one root-only family and one
 `fixture-multi-attachment` family with required `web` at `/` and optional `api` at `/api`. The

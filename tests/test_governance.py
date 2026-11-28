@@ -1034,7 +1034,7 @@ class ProjectAuthorityTest(unittest.TestCase):
         self.assertIn("ADR-016", index)
         self.assertIn("ADR-017", index)
         self.assertIn(
-            "Accepted; request contract, compiler, and atomic operator behavior implemented by AP-M9-W12",
+            "Accepted; request contract, compiler, all-fixture Version 3 compatibility, and atomic operator behavior implemented by AP-M9-W12",
             index,
         )
         self.assertIn("Proposed; still in discussion", index)
@@ -1351,7 +1351,7 @@ class ProjectAuthorityTest(unittest.TestCase):
         normalized_recovery = " ".join(recovery.split())
 
         self.assertIn(
-            "ADR-015 is implemented; ADR-017 is accepted and planned for AP-M9-W12; AP-M9-W11 Accepted Source staging platform and fixture qualification completed",
+            "ADR-015 is implemented; ADR-017 and Version 3 fixture compatibility are implemented for AP-M9-W12; AP-M9-W11 Accepted Source staging platform and fixture qualification completed",
             normalized_requirements,
         )
         self.assertIn(
@@ -2238,15 +2238,17 @@ class ProjectAuthorityTest(unittest.TestCase):
             "Candidate evidence is bound to that exact branch revision",
             "make platform-preflight ENVIRONMENT=staging SOURCE_AUTHORITY=candidate",
             "make platform-member-bootstrap-owner ENVIRONMENT=staging SOURCE_AUTHORITY=candidate",
-            "APPLICATION_ID=fixture-public ACCESS_MODE=public IDENTITY_DELIVERY=none",
+            "Start with `fixture-multi-attachment`",
+            "fixture-public` | `public` | `none`, then `optional`",
             "fixture-authenticated` | `authenticated` | `required`",
             "fixture-restricted` | `restricted` | `required`",
+            "Use `HANDOFF_VERSION=3` for every row",
             "Use the newly reported active Registration Generation after each successful registration",
             "reviewed owner-only member baseline",
             "Documentation work performs none of these provider commands",
         ):
             self.assertIn(candidate_handoff, normalized_runbook)
-        self.assertIn("platform-integration-bundle.v2.json", overview)
+        self.assertIn("platform-integration-bundle.v3.json", overview)
         self.assertNotIn("platform-integration-bundle.json", overview)
         self.assertIn("## Destroy a platform environment", runbook)
         self.assertIn("OWNERSHIP_TRANSFER_REQUIRED", runbook)

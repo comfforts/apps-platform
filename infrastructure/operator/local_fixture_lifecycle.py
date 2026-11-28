@@ -383,7 +383,17 @@ class LocalFixtureLifecycleCommands:
         self,
         request: FixtureDestroyRequest,
     ) -> FixtureDestroyReadback:
-        """Destroy one detached fixture state root after exact confirmation and reread."""
+        """Destroy one detached fixture state root through confirmed Terraform stages.
+
+        The active registration must match the requested generation, remain suspended,
+        and still reference the target. After exact typed confirmation, the method
+        rereads that posture, generates a V3 integration bundle for the selected closed
+        fixture profile, reads the immutable fixture image, unlocks destruction, deletes
+        only that fixture's Application State, and verifies the target is absent while
+        the route stays suspended. Interruption or declined confirmation returns a
+        non-mutating readback; stale state, bundle/image failures, Terraform failures,
+        and final readback mismatches raise :class:`FixtureCommandError`.
+        """
 
         if self._terminal is None:
             raise FixtureCommandError("FIXTURE_DESTRUCTION_TERMINAL_UNAVAILABLE")
@@ -447,24 +457,21 @@ class LocalFixtureLifecycleCommands:
             raise FixtureCommandError("FIXTURE_DESTRUCTION_REREAD_MISMATCH")
 
         definition = {
-            "fixture-public": ("public", "none", "/fixture-public", 2),
+            "fixture-public": ("public", "none", "/fixture-public"),
             "fixture-authenticated": (
                 "authenticated",
                 "required",
                 "/fixture-authenticated",
-                2,
             ),
             "fixture-multi-attachment": (
                 "authenticated",
                 "required",
                 "/fixture-multi-attachment",
-                3,
             ),
             "fixture-restricted": (
                 "restricted",
                 "required",
                 "/fixture-restricted",
-                2,
             ),
         }[request.application_id]
         bundle_result = self._integration.outputs(
@@ -478,7 +485,7 @@ class LocalFixtureLifecycleCommands:
                     request.expected_platform_source_revision
                 ),
                 expected_generation=detached.generation,
-                handoff_version=definition[3],
+                handoff_version=3,
             )
         )
         if bundle_result.outcome != "generated" or bundle_result.bundle is None:

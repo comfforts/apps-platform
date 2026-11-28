@@ -1,11 +1,11 @@
 # App Platform repository layout
 
-Version 2.23 | Status: canonical dedicated repository; ADR-015 implemented and Candidate-qualified
+Version 2.24 | Status: canonical dedicated repository; ADR-015 implemented and Candidate-qualified
 by AP-M9-W10; AP-M9-W11 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; AP-M9-W12 target-stage validation, ADR-017 Version 3
 contracts, atomic multi-target projection, the fourth fixture application, its separate
-qualification module, and the split integration/handoff checks are implemented, while Live fixture
-qualification and later slices remain planned
+qualification module, all-fixture Version 3 compatibility, and the split integration/handoff checks
+are implemented, while Live fixture qualification and later slices remain planned
 
 Paths are relative to the dedicated repository root. A path records ownership; it does not grant
 permission to create a resource or perform an external action.
@@ -128,9 +128,10 @@ AP-M9-W12 implements a fourth `fixture-multi-attachment` profile and one indepen
 frontend and dummy API Cloud Run services and uses the existing fixture project's private state
 bucket with the distinct `fixtures/fixture-multi-attachment` prefix. The implemented
 `fixture-qualify` target sits over a fixture-scoped qualification module and writes its result and
-status separately from `platform-qualify`. The existing three fixture roots, handoffs, and
-qualification record remain unchanged. The slice did not invoke a provider or produce Live
-qualification evidence; those Candidate and Accepted operations remain separate gates.
+status separately from `platform-qualify`. The existing three fixture roots and qualification
+record remain unchanged; their fixture profiles now accept root-only Version 3 while retaining
+Version 2 compatibility. The slice did not invoke a provider or produce Live qualification
+evidence; those Candidate and Accepted operations remain separate gates.
 
 ## AP-M9 capability locations
 

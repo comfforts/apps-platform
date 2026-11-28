@@ -1,10 +1,11 @@
 # App Platform documentation
 
-Version 1.55 | Status: AP-M9-W10 complete; AP-M9-W11 Accepted Source staging platform and fixture
+Version 1.56 | Status: AP-M9-W10 complete; AP-M9-W11 Accepted Source staging platform and fixture
 qualification completed at `b43333756b509d0f35cb82938a13f6abc459f7c4`; AP-M9-W12 target-stage
 readback, ADR-017 Version 3 contracts, atomic multi-target registration projection, and the fourth
 fixture application plus its separate qualification interface are implemented; W12 Slice 6
-decomposes fixture deployment from the generic application handoff compiler and distinguishes
+decomposes fixture deployment from the generic application handoff compiler, makes all four fixture
+profiles Version 3 compatible while retaining Version 2 readability, and distinguishes
 provider-backed integration readiness from the non-writing compiler check, while the
 Candidate/Accepted fixture operations and real-application adoption remain later work; ADR-016
 remains proposed
@@ -162,7 +163,8 @@ delivery shape under which they were completed.
     target-readback assumption with closed, project-independent candidate and release target stages,
     implement ADR-017 as one complete Version 3 attachment-set handoff
     projected atomically into the existing Version 2 registration model, add a fourth authenticated
-    frontend-plus-dummy-API fixture with its own Application State root, qualify that fixture through
+    frontend-plus-dummy-API fixture with its own Application State root, exchange root-only Version
+    3 handoffs for the existing fixtures, qualify the fourth fixture through
     a fixture-scoped result separate from `platform-qualify`, decompose fixture deployment from a
     generic request-to-handoff compiler, then select one independently governed
     application through matching platform/application authority and qualify every active staging

@@ -48,15 +48,15 @@ def _bundle(
     access_mode: str,
     identity_delivery: str | None = None,
     source_authority: str = "accepted",
+    contract_version: int = 3,
 ) -> dict[str, object]:
     selected_delivery = identity_delivery or (
         "none" if access_mode == "public" else "required"
     )
     identity_enabled = selected_delivery in {"optional", "required"}
-    multi_attachment = application_id == "fixture-multi-attachment"
     origin = "https://apps-staging.comfforts.com"
     return {
-        "contract_version": 3 if multi_attachment else 2,
+        "contract_version": contract_version,
         "document_kind": "platform-integration-bundle",
         "environment": "staging",
         "application_id": application_id,
@@ -116,7 +116,7 @@ def _bundle(
                     "maximum_additional_attachments": 15,
                     "root_attachment_required": True,
                 }
-                if multi_attachment
+                if contract_version == 3
                 else {}
             ),
         },
@@ -287,6 +287,47 @@ class FixtureConfigurationRendererTest(unittest.TestCase):
 
         self.assertEqual(len({value.terraform_root for value in rendered}), 4)
         self.assertEqual(len({value.configuration_digest for value in rendered}), 4)
+
+    def test_single_target_fixture_retains_explicit_version_2_compatibility(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            working_root = Path(temporary_directory) / "private"
+            renderer = FixtureConfigurationRenderer(PROJECT_ROOT, working_root)
+            context = _context("fixture-public", "public")
+            inputs = dict(context.inputs)
+            inputs["platform-integration-bundle"] = json.dumps(
+                _bundle("fixture-public", "public", contract_version=2),
+                sort_keys=True,
+            )
+
+            rendered = renderer.render(
+                replace(context, inputs=tuple(inputs.items())),
+                _request(working_root, "fixture-public"),
+            )
+            self.assertTrue(rendered.variable_file.is_file())
+
+    def test_multi_attachment_fixture_rejects_version_2_bundle(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            working_root = Path(temporary_directory) / "private"
+            renderer = FixtureConfigurationRenderer(PROJECT_ROOT, working_root)
+            context = _context("fixture-multi-attachment", "authenticated")
+            inputs = dict(context.inputs)
+            inputs["platform-integration-bundle"] = json.dumps(
+                _bundle(
+                    "fixture-multi-attachment",
+                    "authenticated",
+                    contract_version=2,
+                ),
+                sort_keys=True,
+            )
+
+            with self.assertRaisesRegex(
+                LocalDeploymentInputError,
+                "INTEGRATION_BUNDLE_MISMATCH",
+            ):
+                renderer.render(
+                    replace(context, inputs=tuple(inputs.items())),
+                    _request(working_root, "fixture-multi-attachment"),
+                )
 
     def test_multi_attachment_candidate_uses_qualification_target_stage(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:

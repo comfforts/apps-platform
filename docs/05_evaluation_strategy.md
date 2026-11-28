@@ -1,12 +1,12 @@
 # <u>App Platform evaluation strategy</u>
 
-Version 0.37 | Status: AP-M9-W10 Version 2 Candidate Source qualification complete; AP-M9-W11
+Version 0.38 | Status: AP-M9-W10 Version 2 Candidate Source qualification complete; AP-M9-W11
 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 Version 3 contract validation and atomic
 multi-target operator projection plus the fourth fixture application and separate qualifier are
-implemented for AP-M9-W12 with distinct integration-readiness and handoff-compiler checks, while
-its Candidate/Accepted operations and AP-EVAL-M9-10 adoption remain next; destructive recovery and
-production readiness remain AP-EVAL-M9-11 and AP-EVAL-M9-12
+implemented for AP-M9-W12 with all-fixture Version 3 compatibility and distinct integration-readiness
+and handoff-compiler checks, while its Candidate/Accepted operations and AP-EVAL-M9-10 adoption
+remain next; destructive recovery and production readiness remain AP-EVAL-M9-11 and AP-EVAL-M9-12
 
 This document preserves AP-EVAL-M3 through AP-EVAL-M7 and the historical unexecuted AP-EVAL-M8 and
 standalone AP-EVAL-M9 proposals. The active AP-EVAL-M9 definition at the end of this document owns
@@ -1791,9 +1791,10 @@ source, authority, project connection, platform-generation, digest, image, relat
 provider-posture binding remains current. Change each binding class and verify reuse is refused and
 the normal fixture reconciliation path runs instead.
 
-For the Version 3 path, preserve the existing Version 2 single-target representations of
-`fixture-public`, `fixture-authenticated`, and `fixture-restricted` unchanged and prove a root-only
-Version 3 representation remains valid. Add a fourth `fixture-multi-attachment` application with
+For the Version 3 path, retain readable Version 2 compatibility for `fixture-public`,
+`fixture-authenticated`, and `fixture-restricted`, and operate each through a root-only Version 3
+family without changing its application behavior, route, admission, identity, runtime, or state.
+Add a fourth `fixture-multi-attachment` application with
 authenticated admission, required Identity Delivery, unlisted catalogue visibility, a required
 `web` frontend target bound to `/`, and an application-owned dummy `api` backend in
 `additional_attachments` bound to `/api`. One independent Fixture Application State root must own
@@ -1803,8 +1804,8 @@ network, ingress, egress, owner, caller grants, audience, and readiness posture 
 projected into one Version 2 Application Registration. Fail each target and relationship class in
 turn and prove no configuration object, candidate revision, traffic change, or partial
 registration occurs. Prove full-set replacement, retained predecessor rollback, app-wide
-detachment, and preservation of every unrelated registration. The existing three fixture
-deployments and Version 2 handoffs remain unchanged and readable.
+detachment, and preservation of every unrelated registration. The prior Version 2 handoffs remain
+readable but do not substitute for the new source-bound Version 3 qualification evidence.
 
 Repository evidence for the fourth fixture covers its closed runtime markers, one-root/two-service
 Terraform shape, complete Version 3 family, per-target status, two-target destruction readback, and

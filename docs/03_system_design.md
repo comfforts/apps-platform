@@ -1,12 +1,12 @@
 # <u>App Platform system design</u>
 
-Version 1.29 | Status: ADR-015 implemented and Candidate-qualified by AP-M9-W10; AP-M9-W11
+Version 1.30 | Status: ADR-015 implemented and Candidate-qualified by AP-M9-W10; AP-M9-W11
 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 Version 3 schemas, relationship validation,
 every-target readback, atomic Version 2 projection, and the fourth fixture application are
-implemented for AP-M9-W12 together with the separate fixture qualification module and distinct
-integration-readiness and handoff-compiler checks; its Live Candidate/Accepted operations and
-real-application adoption remain planned
+implemented for AP-M9-W12 together with all-fixture Version 3 compatibility, the separate fixture
+qualification module, and distinct integration-readiness and handoff-compiler checks; its Live
+Candidate/Accepted operations and real-application adoption remain planned
 
 This document defines the smallest logical design that can support the App Platform requirements
 and accepted architecture decisions. It is authoritative only inside the App Platform project. It
@@ -592,9 +592,9 @@ number-only core migration.
 
 The lifecycle-contract seam accepts one complete same-version Version 2 family or one complete
 same-version Version 3 family and rejects any mixed family. Operator outputs default to Version 2
-and require explicit V3 selection for a plural handoff. Version 2 remains the qualified
-single-target fixture compatibility path. Version 3 without either optional array is a valid
-root-only handoff, so all existing fixture shapes remain valid. Version 3 is required for an
+and require explicit V3 selection for W12 fixture operation or a plural handoff. Version 2 remains
+the readable single-target fixture compatibility path. Version 3 without either optional array is
+a valid root-only handoff, so all existing fixture shapes remain valid. Version 3 is required for an
 additional returned attachment. A frontend/backend application can preserve its frontend as the
 required root target and add a backend binding such as `/api`; existing longest segment-bounded
 mount selection chooses the backend without creating a second application or catalogue entry.
@@ -605,9 +605,10 @@ replacement is therefore explicit, and replaced targets remain available for the
 generation rollback window. `platform-detach` suspends the application and all of its attachments
 together. No per-attachment lifecycle state or partial activation is introduced.
 
-The W12 platform fixture proves both shapes without changing any of the three already qualified
-fixtures. `fixture-public`, `fixture-authenticated`, and `fixture-restricted` retain their current
-single-target deployments and readable Version 2 handoffs. A fourth
+The W12 platform fixture proves both shapes without changing the existing three fixtures'
+application behavior, policy, runtime ownership, or state. `fixture-public`,
+`fixture-authenticated`, and `fixture-restricted` exchange root-only Version 3 families during W12
+candidate and accepted operation while retaining readable Version 2 compatibility. A fourth
 `fixture-multi-attachment` application uses authenticated admission, required Identity Delivery,
 and unlisted catalogue visibility. Its required `web` attachment is a frontend Cloud Run service
 at `/`; its optional `api` attachment is a distinct dummy backend Cloud Run service at `/api`.
@@ -1735,8 +1736,9 @@ evidence, not AP-M6 behavior.
 ## <u>Fixture boundary</u>
 
 Fixture Applications are contract consumers, not internal compiler branches or privileged platform
-runtimes. Each networked fixture registers and attaches through the same active Version 2 handoff
-contracts as any other application. Its runtime, synthetic data, Application Principals, Feature
+runtimes. Each networked fixture registers and attaches through the same Version 3 handoff boundary
+expected of the first real application while Version 2 remains readable compatibility. Its runtime,
+synthetic data, Application Principals, Feature
 Entitlements, and Fixture Application State remain outside Platform State. The in-process
 reference fixture and committed Version 1 registration sequence remain historical deterministic
 regression evidence; they are not the current deployed handoff path.

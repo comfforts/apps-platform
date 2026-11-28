@@ -146,8 +146,9 @@ These fixtures are qualification assets, not templates that force a real applica
 visibility or product behavior. All initial provider-backed attachments use the same Cloud Run
 attachment contract regardless of admission mode.
 
-AP-M9-W12 implements a fourth `fixture-multi-attachment` application without changing those three
-fixtures or their Version 2 handoffs. It is authenticated, requires Identity Delivery, remains
+AP-M9-W12 makes all four fixture profiles Version 3 compatible without changing the existing three
+fixtures' behavior, policy, runtimes, or state; their Version 2 handoffs remain readable. The fourth
+`fixture-multi-attachment` application is authenticated, requires Identity Delivery, remains
 unlisted, and uses one independent Application State root to own a frontend Cloud Run service for
 `/` plus a distinct dummy API Cloud Run service for `/api`. It emits one complete Version 3
 handoff family. Its fixture-scoped qualification result remains separate from
@@ -413,6 +414,11 @@ operator deliberately needs to pin an explicit current digest, but it is not par
 prepare-to-deploy sequence. Do not run `platform-prepare` merely as a routine extra step—the
 ordinary one-command deployment sequence starts with `platform-deploy`.
 
+`platform-deploy` is independent of the application-handoff document version: it deploys the
+shared platform and active Version 2 registration runtime, but it neither produces nor selects an
+application handoff family. Select `HANDOFF_VERSION=3` on `application-integration-check` and
+`platform-outputs` for every W12 fixture operation.
+
 If the current pointers still identify a successfully completed predecessor workflow,
 `platform-prepare` or the preparation phase of `platform-deploy` prints its source, digest, status,
 and stage count before asking a separate `y/N` question. This confirmation changes no cloud
@@ -448,7 +454,8 @@ read-only host-network discovery plus network-user access only on the applicatio
 also idempotent. Neither command creates a fixture runtime or route.
 
 For each selected fixture, use the full platform/application handoff. This example shows the
-public fixture; use the corresponding application ID, admission mode, and route for the other two:
+public fixture; use the corresponding application ID, admission mode, and route for the other
+profiles:
 
 ```bash
 make platform-status ENVIRONMENT=staging
@@ -459,6 +466,7 @@ make application-integration-check \
   APPLICATION_ID=fixture-public \
   ACCESS_MODE=public \
   IDENTITY_DELIVERY=none \
+  HANDOFF_VERSION=3 \
   ROUTE_INTENT=/fixture-public \
   PLATFORM_SOURCE_REVISION=<active-platform-revision> \
   PLATFORM_GENERATION=<active-registration-generation>
@@ -469,6 +477,7 @@ make platform-outputs \
   APPLICATION_ID=fixture-public \
   ACCESS_MODE=public \
   IDENTITY_DELIVERY=none \
+  HANDOFF_VERSION=3 \
   ROUTE_INTENT=/fixture-public \
   PLATFORM_SOURCE_REVISION=<active-platform-revision> \
   PLATFORM_GENERATION=<active-registration-generation>
@@ -477,26 +486,26 @@ make fixture-deploy \
   ENVIRONMENT=staging \
   APPLICATION_ID=fixture-public \
   CATALOGUE_VISIBILITY=listed \
-  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json
+  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v3.json
 
 # Check the exact bundle and request without writing files.
 make application-handoff-check \
   ENVIRONMENT=staging \
-  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json \
+  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v3.json \
   APPLICATION_HANDOFF_REQUEST=/private/path/application-handoff-request.v1.json
 
 # Compile the canonical three-document family.
 make application-handoff \
   ENVIRONMENT=staging \
-  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json \
+  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v3.json \
   APPLICATION_HANDOFF_REQUEST=/private/path/application-handoff-request.v1.json
 
 # Inspect the three paths printed by application-handoff without editing them.
 make platform-register \
   ENVIRONMENT=staging \
-  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json \
-  ATTACHMENT_BUNDLE=/private/path/application-attachment-bundle.v2.json \
-  REGISTRATION_INTENT=/private/path/registration-intent.v2.json
+  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v3.json \
+  ATTACHMENT_BUNDLE=/private/path/application-attachment-bundle.v3.json \
+  REGISTRATION_INTENT=/private/path/registration-intent.v3.json
 
 make fixture-status ENVIRONMENT=staging APPLICATION_ID=fixture-public
 ```
@@ -505,12 +514,15 @@ The status result reports the active registration's `catalogue_visibility` (`lis
 `unlisted`) beside lifecycle, target, and route readiness; it does not infer visibility from the
 catalogue page.
 
-Repeat that application-scoped sequence for `fixture-authenticated` with
-`ACCESS_MODE=authenticated IDENTITY_DELIVERY=required` and for `fixture-restricted` with
+For the W12 Candidate operation, register `fixture-multi-attachment` first, then repeat this
+root-only Version 3 sequence for `fixture-public`, `fixture-authenticated` with
+`ACCESS_MODE=authenticated IDENTITY_DELIVERY=required`, and `fixture-restricted` with
 `ACCESS_MODE=restricted IDENTITY_DELIVERY=required`. Public applications may instead select
 `IDENTITY_DELIVERY=optional` through the same explicit handoff. No command infers public identity
 delivery from an ambient Platform Session. After the required fixtures are active, run
-`platform-qualify` and `platform-status`.
+`platform-qualify` for the original three-fixture suite. Then run the separate `fixture-qualify`
+operation for `fixture-multi-attachment`; that qualifier consumes the exact readable Accepted
+Source platform result as its platform prerequisite even when the fixture source is Candidate.
 
 `platform-qualify` is not wholly read-only and requires
 `OWNER_MEMBER_REFERENCE=<reviewed-opaque-owner-reference>`. It first verifies source, provider,
@@ -840,8 +852,8 @@ three cross-project fixtures from Accepted Source at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`. This does not qualify a real application,
 platform destruction/recovery, or production. AP-M9-W12 has implemented closed,
 project-independent staging candidate/release target-stage validation, ADR-017 Version 3 contracts,
-atomic multi-target registration projection, and the fourth authenticated multi-attachment fixture
-implementation plus its separate fixture-scoped qualifier. Candidate then Accepted fixture
+atomic multi-target registration projection, all-fixture Version 3 compatibility, and the fourth
+authenticated multi-attachment fixture implementation plus its separate fixture-scoped qualifier. Candidate then Accepted fixture
 qualification are next, followed by one separately governed real application on staging. W13 owns
 destructive rehearsal and recovery; W14 owns the read-only production readiness and ownership
 check.

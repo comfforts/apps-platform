@@ -1,7 +1,7 @@
 # ADR-017 · Exchange complete application attachment sets
 
-Status: Accepted; repository contract and atomic operator behavior implemented by AP-M9-W12
-Slices 2–6; not deployed or qualified
+Status: Accepted; repository contract, atomic operator behavior, and Version 3 compatibility for
+all four fixture profiles implemented by AP-M9-W12 Slices 2–6; not deployed or qualified
 
 Requirements: AP-PR-002, AP-PR-003, AP-PR-007, AP-PR-009, AP-PR-011, AP-PR-012,
 AP-QR-001 through AP-QR-004, AP-QR-006 through AP-QR-009
@@ -77,13 +77,13 @@ Application Registration, whose `attachments` array already supports the require
 activates one complete Version 2 Registration Generation. Handoff and compiled-generation major
 versions are independent interfaces and do not advance merely to keep their numbers equal.
 
-Version 2 handoff documents remain readable and supported for the already qualified single-target
-fixtures. One registration invocation accepts either a complete same-version Version 2 family or
-a complete same-version Version 3 family and never a mixture. A Version 3 root-only family is also
-valid, so existing fixtures can adopt the new specification without inventing a second service.
-Version 3 is required when an application returns an additional attachment. The existing Version 2
-Registration Set, Compiled Shared Edge, Verified Identity Context, and State Ownership Manifest
-meanings remain unchanged.
+Version 2 handoff documents remain readable and supported compatibility inputs. One registration
+invocation accepts either a complete same-version Version 2 family or a complete same-version
+Version 3 family and never a mixture. A Version 3 root-only family is also valid, so the existing
+single-target fixtures adopt the new specification without inventing a second service during W12
+candidate and accepted operation. Version 3 is required when an application returns an additional
+attachment. The existing Version 2 Registration Set, Compiled Shared Edge, Verified Identity
+Context, and State Ownership Manifest meanings remain unchanged.
 
 An application update always reports the required root attachment and, when any additional
 attachment is desired, the complete request `additional_attachments` array including every
@@ -123,17 +123,19 @@ reusable platform behavior.
   the cost of a new handoff schema family, one application-owned request contract, a generic pure
   compiler, compatibility loading, vectors, validation, operator changes, provider readback
   aggregation, and deterministic tests in AP-M9-W12.
-- Root-only Version 3 handoffs remain valid. AP-M9-W12 adds a fourth
-  `fixture-multi-attachment` application while leaving `fixture-public`,
-  `fixture-authenticated`, and `fixture-restricted` unchanged. The fourth fixture uses
-  authenticated admission with required Identity Delivery, an unlisted catalogue entry, a
-  required `web` frontend at `/`, and an optional `api` dummy backend at `/api`.
+- Root-only Version 3 handoffs remain valid. AP-M9-W12 keeps the application behavior, policy,
+  runtime, and state of `fixture-public`, `fixture-authenticated`, and `fixture-restricted`
+  unchanged while their W12 operations exchange root-only Version 3 families. It adds a fourth
+  `fixture-multi-attachment` application using authenticated admission with required Identity
+  Delivery, an unlisted catalogue entry, a required `web` frontend at `/`, and an optional `api`
+  dummy backend at `/api`.
 - One independent Fixture Application State root owns both services of the fourth fixture. A
   fixture-scoped qualification interface records its own source-bound result and status; it does
   not rerun, replace, or broaden the platform-wide qualification result.
 - Atomic validation and activation prevent a frontend-only or backend-only generation from
   becoming current.
-- Existing fixtures and their qualified Version 2 handoffs remain truthful compatibility
-  evidence; they do not qualify Version 3 or a multi-attachment application.
+- Existing fixtures and their qualified Version 2 handoffs remain truthful compatibility evidence;
+  they do not qualify Version 3. W12 must produce new source-bound evidence for all four Version 3
+  handoffs, with the fourth fixture retaining its separate multi-attachment result.
 - Acceptance of this decision creates no schema, bundle, registration, target readback, provider
   operation, application deployment, route, or Application Adoption evidence.

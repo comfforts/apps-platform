@@ -375,8 +375,9 @@ candidate/release target-stage validation. Implement
 ADR-017 as a closed Version 3 application-handoff family containing one required root target plus
 optional complete additional target and binding sets, validate and read back every target
 atomically, and project the result into the existing Version 2 multi-attachment registration and
-complete-generation flow. Keep the qualified Version 2 single-target fixture path readable, keep
-root-only Version 3 valid, and leave the three qualified fixtures unchanged. Add a fourth
+complete-generation flow. Keep the qualified Version 2 single-target fixture path readable, use
+root-only Version 3 for the three existing fixtures without changing their application behavior,
+and add a fourth
 authenticated `fixture-multi-attachment` application with one frontend root service, one dummy
 `/api` backend service, and one independent Application State root. Qualify it through a
 fixture-scoped command, evidence record, and status separate from `platform-qualify`. Then use the
@@ -457,9 +458,9 @@ AP-M9 is accepted only when:
    operator-attested status.
 4. Preparation asks only genuine decisions and produces one complete approved specification.
 5. Interruption resumes from the last closed stage without repeating a successful mutation.
-6. Public, authenticated, and restricted fixtures consume real Version 2 platform bundles, deploy
-   in separate Application State, register, route, detach, redeploy, reactivate, and retain terminal
-   retirement.
+6. Public, authenticated, and restricted fixtures retain Version 2 compatibility and consume real
+   root-only Version 3 platform bundles for W12 qualification, deploy in separate Application State,
+   register, route, detach, redeploy, reactivate, and retain terminal retirement.
 7. Public `none` and `optional` identity delivery, authenticated membership-independent admission,
    restricted active-member admission, owner bootstrap, second-member suspension/reactivation/removal,
    directory failure, and application-owned Feature Entitlements pass deterministic, Candidate

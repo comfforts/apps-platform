@@ -61,8 +61,9 @@ one target failure causes no publication, traffic change, or partial activation;
 longest-segment routing, full-set update, predecessor retention, application-wide detachment, and
 unrelated registrations; and reads no Application State.
 
-The fourth platform slice keeps all three existing fixture deployments and Version 2 handoffs
-unchanged and implements `fixture-multi-attachment` as a fourth application. It uses authenticated
+The fourth platform slice keeps all three existing fixtures' behavior, policy, runtimes, and state
+unchanged, makes their profiles accept root-only Version 3 while retaining Version 2 compatibility,
+and implements `fixture-multi-attachment` as a fourth application. It uses authenticated
 admission, required Identity Delivery, unlisted catalogue visibility, and one independent
 Application State root. Its frontend Cloud Run service is the required `web` attachment at `/` and
 its distinct dummy API Cloud Run service is the optional `api` attachment at `/api` in one complete
@@ -76,13 +77,14 @@ uses injected provider, browser, route, failure, and evidence seams; and stores 
 fixture evidence and status. It does not rerun or overwrite platform qualification, exercise member
 lifecycle, or claim platform-wide rollback. The implementation slice did not invoke a provider.
 
-After Slice 5 merges to the integration branch, the next work is the separately authorized
-Candidate Source fixture operation. It must prove the authenticated root and `/api` independently
+After Slice 6 merges to the integration branch, the next work is the separately authorized
+Candidate Source fixture operation. Deploy and register `fixture-multi-attachment` first, then the
+three root-only fixtures, using Version 3 for all four. It must prove the authenticated root and `/api` independently
 verify the same application identity, `/apix` remains on the root, direct origins are denied, and
 either target's invalid or unavailable candidate preserves the prior complete generation with no
 publication, fallback, traffic change, or partial activation. Freeze that passing integration
 revision before its cumulative pull request; after merge to `main`, repeat the same fixture gate
-from Accepted Source before selecting Slice 6 work.
+from Accepted Source before selecting Slice 7 work.
 
 Before the cross-owner operation, require all of the following:
 

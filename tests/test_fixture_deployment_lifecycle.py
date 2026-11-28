@@ -13,6 +13,7 @@ from infrastructure.operator.fixture_lifecycle import (
     FixtureDeployRequest,
     FixtureDeploymentRecord,
     FixtureDeployResult,
+    FixtureDestroyRequest,
     FixtureDestroyReadback,
     FixtureImageReadback,
     FixtureImageRequest,
@@ -22,6 +23,7 @@ from infrastructure.operator.fixture_lifecycle import (
 from tests.environment import FIXTURES_PROJECT_ID
 from infrastructure.operator.integration import PlatformIntegrationState
 from infrastructure.operator.integration import (
+    IntegrationBundleResult,
     RegistrationAttachmentStatus,
     RegistrationApplicationStatus,
     RegistrationStatusResult,
@@ -46,16 +48,26 @@ SUBNET = (
 )
 
 
-def _bundle(application_id: str = "fixture-public") -> dict[str, object]:
+def _bundle(
+    application_id: str = "fixture-public",
+    contract_version: int = 3,
+) -> dict[str, object]:
     multi_attachment = application_id == "fixture-multi-attachment"
-    identity_enabled = multi_attachment
+    access_mode = {
+        "fixture-authenticated": "authenticated",
+        "fixture-multi-attachment": "authenticated",
+        "fixture-public": "public",
+        "fixture-restricted": "restricted",
+    }[application_id]
+    identity_delivery = "none" if access_mode == "public" else "required"
+    identity_enabled = identity_delivery != "none"
     return {
-        "contract_version": 3 if multi_attachment else 2,
+        "contract_version": contract_version,
         "document_kind": "platform-integration-bundle",
         "environment": "staging",
         "application_id": application_id,
-        "access_mode": "authenticated" if multi_attachment else "public",
-        "identity_delivery": "required" if multi_attachment else "none",
+        "access_mode": access_mode,
+        "identity_delivery": identity_delivery,
         "route_intent": f"/{application_id}",
         "generation": 2,
         "profile_digest": "sha256:" + ("1" * 64),
@@ -88,7 +100,7 @@ def _bundle(application_id: str = "fixture-public") -> dict[str, object]:
                 else None
             ),
             "audience": (
-                "urn:comfforts:app-platform:audience:fixture-multi-attachment"
+                f"urn:comfforts:app-platform:audience:{application_id}"
                 if identity_enabled
                 else None
             ),
@@ -114,7 +126,7 @@ def _bundle(application_id: str = "fixture-public") -> dict[str, object]:
                     "maximum_additional_attachments": 15,
                     "root_attachment_required": True,
                 }
-                if multi_attachment
+                if contract_version == 3
                 else {}
             ),
         },
@@ -126,7 +138,7 @@ def _request(
     bundle: dict[str, object] | None = None,
     application_id: str = "fixture-public",
 ) -> FixtureDeployRequest:
-    version = 3 if application_id == "fixture-multi-attachment" else 2
+    version = int(bundle["contract_version"]) if bundle is not None else 3
     return FixtureDeployRequest(
         environment="staging",
         application_id=application_id,
@@ -278,6 +290,123 @@ class FixtureDeploymentLifecycleTest(unittest.TestCase):
                 "▸ Stage 2/2 · Deploy the Fixture Application",
             ],
         )
+
+    def test_all_fixture_profiles_accept_version_3_bundles(self) -> None:
+        for application_id in (
+            "fixture-multi-attachment",
+            "fixture-public",
+            "fixture-authenticated",
+            "fixture-restricted",
+        ):
+            with self.subTest(application_id=application_id):
+                result = FixtureSuiteLifecycle(Commands()).deploy(
+                    _request(_bundle(application_id), application_id)
+                )
+
+                self.assertEqual(result.outcome, "deployed")
+                self.assertEqual(result.blockers, ())
+
+    def test_single_target_fixture_retains_explicit_version_2_compatibility(self) -> None:
+        result = FixtureSuiteLifecycle(Commands()).deploy(
+            _request(_bundle("fixture-public", 2), "fixture-public")
+        )
+
+        self.assertEqual(result.outcome, "deployed")
+
+    def test_multi_attachment_fixture_rejects_version_2(self) -> None:
+        result = FixtureSuiteLifecycle(Commands()).deploy(
+            _request(
+                _bundle("fixture-multi-attachment", 2),
+                "fixture-multi-attachment",
+            )
+        )
+
+        self.assertEqual(result.outcome, "blocked")
+        self.assertEqual(result.blockers, ("INTEGRATION_BUNDLE_MISMATCH",))
+
+    def test_fixture_destruction_regenerates_version_3_for_every_profile(self) -> None:
+        class Integration:
+            def __init__(self, application_id: str) -> None:
+                self.application_id = application_id
+                self.output_versions: list[int] = []
+                self.status_reads = 0
+
+            def status_applications(self, environment, application_ids):  # type: ignore[no-untyped-def]
+                self.status_reads += 1
+                target_exists = self.status_reads < 3
+                return RegistrationStatusResult(
+                    "read",
+                    9,
+                    "sha256:" + ("9" * 64),
+                    (
+                        RegistrationApplicationStatus(
+                            self.application_id,
+                            "suspended",
+                            "unlisted",
+                            f"service/{self.application_id}",
+                            target_exists,
+                            False,
+                        ),
+                    ),
+                )
+
+            def outputs(self, request):  # type: ignore[no-untyped-def]
+                self.output_versions.append(request.handoff_version)
+                return IntegrationBundleResult(
+                    "generated",
+                    _bundle(self.application_id, request.handoff_version),
+                    "sha256:" + ("8" * 64),
+                )
+
+        class ImageProvider:
+            @staticmethod
+            def read_fixture_image(source_revision):  # type: ignore[no-untyped-def]
+                return "fixture@sha256:" + ("4" * 64)
+
+        class Executor:
+            @staticmethod
+            def execute(context):  # type: ignore[no-untyped-def]
+                outputs = (
+                    (("fixture-destroyed", context.stage["stage_id"]),)
+                    if context.stage["actions"] == ["delete", "read"]
+                    else ()
+                )
+                return StageExecution("succeeded", outputs)
+
+        class Terminal:
+            @staticmethod
+            def confirm_exact(prompt, expected):  # type: ignore[no-untyped-def]
+                return True
+
+        for application_id in (
+            "fixture-multi-attachment",
+            "fixture-public",
+            "fixture-authenticated",
+            "fixture-restricted",
+        ):
+            with self.subTest(application_id=application_id):
+                integration = Integration(application_id)
+                commands = LocalFixtureLifecycleCommands(  # type: ignore[arg-type]
+                    integration,
+                    ImageProvider(),
+                    Executor(),
+                    terminal=Terminal(),
+                )
+
+                result = commands.destroy_application(
+                    FixtureDestroyRequest(
+                        "staging",
+                        application_id,
+                        SOURCE,
+                        SOURCE,
+                        PLATFORM_SOURCE,
+                        9,
+                        "sha256:" + ("9" * 64),
+                    )
+                )
+
+                self.assertEqual(result.outcome, "destroyed")
+                self.assertEqual(integration.output_versions, [3])
 
     def test_local_fixture_owner_constructs_complete_v3_handoff_request(
         self,

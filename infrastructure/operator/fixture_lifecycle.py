@@ -24,13 +24,12 @@ _IMAGE_REFERENCE = re.compile(
 
 @dataclass(frozen=True, slots=True)
 class FixtureDefinition:
-    """Stable fixture policy and exact handoff attachment shape."""
+    """Stable fixture policy and attachment shape independent of handoff version."""
 
     application_id: str
     access_mode: str
     route_intent: str
     identity_deliveries: tuple[str, ...]
-    handoff_version: int = 2
     root_attachment_id: str = "primary"
     additional_attachment_ids: tuple[str, ...] = ()
 
@@ -59,9 +58,8 @@ _FIXTURES = (
         "authenticated",
         "/fixture-multi-attachment",
         ("required",),
-        3,
-        "web",
-        ("api",),
+        root_attachment_id="web",
+        additional_attachment_ids=("api",),
     ),
 )
 _FIXTURE_BY_ID = {item.application_id: item for item in _FIXTURES}
@@ -308,16 +306,25 @@ class FixtureSuiteLifecycle:
         definition: FixtureDefinition,
         request: FixtureDeployRequest,
     ) -> bool:
-        """Require the selected fixture's exact version, policy, and source bindings."""
+        """Require a compatible handoff version plus exact fixture/source bindings.
+
+        Root-only fixtures retain the readable V2 compatibility path and accept V3.
+        A fixture declaring additional attachments requires V3. Every V3 bundle must
+        carry the complete root-plus-optionals attachment policy.
+        """
 
         attachment_contract = bundle.get("attachment_contract")
-        v3_policy_matches = definition.handoff_version != 3 or (
+        version = bundle.get("contract_version")
+        version_matches = version == 3 or (
+            version == 2 and not definition.additional_attachment_ids
+        )
+        v3_policy_matches = version != 3 or (
             isinstance(attachment_contract, dict)
             and attachment_contract.get("root_attachment_required") is True
             and attachment_contract.get("maximum_additional_attachments") == 15
         )
         return (
-            bundle.get("contract_version") == definition.handoff_version
+            version_matches
             and not validate_versioned_lifecycle_document(
                 bundle,
                 "platform-integration-bundle",

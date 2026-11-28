@@ -3,10 +3,10 @@
 Versions 1 through 3 implemented for their documented scopes | Scope: repository-owned machine
 interfaces and deterministic validation; no operation authority
 
-Status: Version 1 remains a readable historical predecessor family. Version 2 is the active
-repository interface for application handoffs, registration compilation, Shared Edge loading, and
-independent application verification. AP-M9-W11 qualified the platform and fixtures using Version
-2 from Accepted Source. The ADR-017 Version 3 complete attachment-set schemas, compatibility
+Status: Version 1 remains a readable historical predecessor family. Version 2 remains the active
+registration-compilation, Shared Edge, identity, and readable handoff compatibility interface.
+AP-M9-W11 qualified the platform and fixtures using Version 2 from Accepted Source. The ADR-017
+Version 3 complete attachment-set schemas, all-fixture handoff compatibility, compatibility
 loader, canonical vectors, relationship validation, every-target readback, and atomic Version 2
 registration projection are implemented for AP-M9-W12. No fourth-fixture, real Application
 Adoption, or production qualification is implied.
@@ -119,8 +119,9 @@ attachment-ID/code violations and no compiled output or activation.
 
 The Version 3 schemas, registry mappings, vectors, validators, compatibility loader, and
 deterministic tests are implemented together with explicit V3 output selection and atomic operator
-consumption. Version 2 remains the default and stays unchanged and readable for the qualified
-single-target fixtures. Root-only Version 3 is valid when both optional attributes are absent.
+consumption. Version 2 remains the default and stays unchanged and readable. All four fixture
+profiles accept Version 3 for W12 operation; the three single-target fixtures use root-only V3
+families with both optional attributes absent.
 Handoff Version 3 does
 not require a Version 3 Registration Set, Compiled Shared Edge, Verified Identity Context, or State
 Ownership Manifest because those interfaces do not change.

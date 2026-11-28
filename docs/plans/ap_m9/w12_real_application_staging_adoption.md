@@ -1,11 +1,12 @@
 # AP-M9-W12 · First real-application staging adoption qualification
 
-Version 0.11 | Status: in progress after Accepted Source staging platform and fixture qualification
+Version 0.12 | Status: in progress after Accepted Source staging platform and fixture qualification
 completed at `b43333756b509d0f35cb82938a13f6abc459f7c4`; Slices 1–6 implement target-stage validation,
 ADR-017 Version 3 contracts, atomic multi-target registration projection, and the fourth fixture
 application plus its separate qualification interface, then decompose fixture deployment from the
-application-neutral handoff compiler and separate provider-backed integration readiness from the
-non-writing compiler check; no fourth-fixture Candidate or Accepted qualification has run, later
+application-neutral handoff compiler, make every fixture profile Version 3 compatible, and separate
+provider-backed integration readiness from the non-writing compiler check; no fourth-fixture
+Candidate or Accepted qualification has run, later
 slices remain planned, no real application is selected, and no
 external operation is authorized by this plan
 
@@ -29,11 +30,14 @@ Generation. The handoff and generation versions are independent interfaces: Vers
 the optional plural cross-owner exchange, while the existing Version 2 Application Registration
 already represents multiple attachments.
 
-Before that real-application handoff, W12 adds and separately qualifies one fourth
+Before that real-application handoff, W12 exchanges Version 3 handoffs for all four fixtures and
+adds and separately qualifies one fourth
 `fixture-multi-attachment` application. It uses authenticated admission, required Identity
 Delivery, unlisted catalogue visibility, a frontend root Cloud Run service at `/`, and a distinct
 dummy API Cloud Run service at `/api`. The fixture result is separate from `platform-qualify` and
-does not change the existing three fixtures or their Accepted Source evidence.
+does not change the existing three fixtures' application behavior or rewrite their prior Accepted
+Source evidence. The three single-target fixtures use root-only Version 3 families in the new
+Candidate and Accepted operations; their Version 2 evidence remains compatibility history.
 
 A frontend/backend application remains one Registered Application. A representative shape uses
 the required root target as the `web` attachment at mount `/` and adds an optional `api` attachment
@@ -209,10 +213,13 @@ Pull-request target: `feat/real-application-staging-adoption`
 Implementation status: repository behavior implemented on the Slice 4 branch; merge, provider
 operation, and qualification remain separate states.
 
-Keep the existing `fixture-public`, `fixture-authenticated`, and `fixture-restricted` deployments,
-Version 2 handoffs, and evidence unchanged. Add `fixture-multi-attachment` as a fourth application
-with route `/fixture-multi-attachment`, authenticated admission, required Identity Delivery, and
-unlisted catalogue visibility. Its required `web` attachment owns the
+Keep the existing `fixture-public`, `fixture-authenticated`, and `fixture-restricted` application
+behavior, routes, admission, identity policy, runtimes, state roots, and prior evidence unchanged.
+Make each fixture profile accept a Version 3 Platform Integration Bundle and emit a root-only
+Version 3 family while retaining explicit Version 2 compatibility. Add
+`fixture-multi-attachment` as a fourth application with route `/fixture-multi-attachment`,
+authenticated admission, required Identity Delivery, and unlisted catalogue visibility. Its
+required `web` attachment owns the
 `fixture-multi-attachment-web` frontend Cloud Run service at `/`; its optional `api` attachment
 owns the distinct `fixture-multi-attachment-api` dummy backend Cloud Run service at `/api`.
 
@@ -241,7 +248,9 @@ exercise Platform Member lifecycle, or claim platform-wide rollback.
 
 Deterministically test the interface with injected provider, browser, route, and evidence adapters.
 After the slice merges into the integration branch, a separately authorized Candidate Source
-fixture operation deploys and registers the fourth fixture, then proves authenticated login and
+fixture operation deploys and registers the fourth fixture first with Version 3, then deploys and
+registers the three root-only fixtures with Version 3. The platform-wide qualification remains
+responsible for the original three fixtures; the separate fourth-fixture operation then proves authenticated login and
 verified identity at the root and `/api`, target-specific markers, `/apix` selection of the root,
 direct-origin denial for both services, and rejection of a candidate whose root or API target is
 invalid or unavailable without publication, traffic change, fallback, or partial activation.
@@ -363,6 +372,8 @@ The repository-only slices must deterministically verify:
   multi-attachment registration and generation;
 - `/` plus a more-specific mount such as `/api`, including segment-boundary and closed-route cases;
 - unchanged validity and behavior for the three existing fixtures;
+- root-only Version 3 deployment, compilation, registration, and qualification for each of the
+  three existing fixtures while their explicit Version 2 compatibility remains readable;
 - the fourth fixture's authenticated `web` root plus distinct dummy `api` backend, one Application
   State root, complete Version 3 handoff, `/api` longest-match selection, and `/apix` root selection;
 - separate `fixture-qualify` evidence and status that cannot overwrite or broaden

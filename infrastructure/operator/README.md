@@ -43,6 +43,7 @@ make application-integration-check \
   APPLICATION_ID=fixture-authenticated \
   ACCESS_MODE=authenticated \
   IDENTITY_DELIVERY=required \
+  HANDOFF_VERSION=3 \
   ROUTE_INTENT=/fixture-authenticated \
   PLATFORM_SOURCE_REVISION=<40-lowercase-hex> \
   PLATFORM_GENERATION=1
@@ -52,6 +53,7 @@ make platform-outputs \
   APPLICATION_ID=fixture-authenticated \
   ACCESS_MODE=authenticated \
   IDENTITY_DELIVERY=required \
+  HANDOFF_VERSION=3 \
   ROUTE_INTENT=/fixture-authenticated \
   PLATFORM_SOURCE_REVISION=<40-lowercase-hex> \
   PLATFORM_GENERATION=1
@@ -59,20 +61,20 @@ make fixture-deploy \
   ENVIRONMENT=staging \
   APPLICATION_ID=fixture-authenticated \
   CATALOGUE_VISIBILITY=unlisted \
-  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json
+  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v3.json
 make application-handoff-check \
   ENVIRONMENT=staging \
-  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json \
+  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v3.json \
   APPLICATION_HANDOFF_REQUEST=/private/path/application-handoff-request.v1.json
 make application-handoff \
   ENVIRONMENT=staging \
-  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json \
+  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v3.json \
   APPLICATION_HANDOFF_REQUEST=/private/path/application-handoff-request.v1.json
 make platform-register \
   ENVIRONMENT=staging \
-  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json \
-  ATTACHMENT_BUNDLE=/private/path/application-attachment-bundle.v2.json \
-  REGISTRATION_INTENT=/private/path/registration-intent.v2.json
+  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v3.json \
+  ATTACHMENT_BUNDLE=/private/path/application-attachment-bundle.v3.json \
+  REGISTRATION_INTENT=/private/path/registration-intent.v3.json
 make platform-detach \
   ENVIRONMENT=staging \
   APPLICATION_ID=fixture-authenticated \
@@ -134,8 +136,9 @@ compiler. `application-handoff` repeats that compiler path, derives platform-own
 validates the complete family, and publishes the canonical Platform Integration Bundle, Application
 Attachment Bundle, and registration intent. Registration remains the separate `platform-register`
 operation.
-The three existing fixtures retain Version 2. `fixture-multi-attachment` requires Version 3 and
-returns the required `web` root plus the optional `api` target as one atomic family. Its candidate
+All four fixture profiles accept Version 3; the existing three produce root-only families and retain
+explicit Version 2 compatibility. `fixture-multi-attachment` requires Version 3 and returns the
+required `web` root plus the optional `api` target as one atomic family. Its candidate
 deployment uses `environment=qualification`; its Accepted Source release deployment uses
 `environment=staging`.
 
@@ -203,8 +206,11 @@ rebootstrap.
 
 `application-integration-check` and `platform-outputs` require explicit Identity Delivery: `none` or
 `optional` for public admission and `required` for authenticated or restricted admission.
-They emit Version 2 by default; `HANDOFF_VERSION=3` explicitly selects the complete attachment-set
-contract and is required when the application will return any additional attachment.
+They emit Version 2 by default for compatibility; every W12 fixture operation explicitly selects
+`HANDOFF_VERSION=3`, which is also required when the application returns any additional attachment.
+`platform-deploy` has no handoff-version input: it reconciles platform-owned infrastructure and
+the active Version 2 registration runtime, while the application-scoped check and output commands
+select the V2 or V3 cross-owner document family.
 `fixture-deploy` consumes that decision and requires the application-owned
 `CATALOGUE_VISIBILITY=<listed|unlisted>` registration choice in its Application Handoff Request.
 Catalogue visibility is not an input to `application-integration-check` or `platform-outputs`.
@@ -280,8 +286,8 @@ wait for Enter in the same process, and then use provider-verified or explicitly
 readback with bounded DNS/TLS polling.
 
 Outputs generates one canonical application-scoped bundle beneath the private operator directory
-without exposing a secret or another application's values. It defaults to V2 and requires explicit
-`HANDOFF_VERSION=3` selection for a root-plus-optionals handoff. Register accepts the exact
+without exposing a secret or another application's values. It defaults to V2 compatibility and
+requires explicit `HANDOFF_VERSION=3` selection for W12 fixture operation or a root-plus-optionals handoff. Register accepts the exact
 integration bundle, application-owned attachment bundle, and strict private registration intent.
 For V3 it validates the full ID/binding relationship, reads every target through the same
 environment adapter, aggregates root-first redacted attachment-ID/code failures, and projects only

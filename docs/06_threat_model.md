@@ -1,10 +1,10 @@
 # <u>App Platform threat model</u>
 
-Version 1.30 | Status: ADR-015 controls are implemented and Candidate-qualified by AP-M9-W10;
+Version 1.31 | Status: ADR-015 controls are implemented and Candidate-qualified by AP-M9-W10;
 AP-M9-W11 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 multi-attachment contract, every-target
-readback, atomic activation, fourth-fixture repository controls, and the separate fixture
-qualification module are implemented while Live fixture qualification and adoption remain
+readback, atomic activation, all-fixture Version 3 compatibility, fourth-fixture repository controls,
+and the separate fixture qualification module are implemented while Live fixture qualification and adoption remain
 unqualified; real-application adoption, destructive recovery, and production readiness remain
 separate W12, W13, and W14 evidence boundaries
 

@@ -1,11 +1,12 @@
 # AP-M9-W12 · First real-application staging adoption qualification
 
-Version 0.10 | Status: in progress after Accepted Source staging platform and fixture qualification
+Version 0.11 | Status: in progress after Accepted Source staging platform and fixture qualification
 completed at `b43333756b509d0f35cb82938a13f6abc459f7c4`; Slices 1–6 implement target-stage validation,
 ADR-017 Version 3 contracts, atomic multi-target registration projection, and the fourth fixture
 application plus its separate qualification interface, then decompose fixture deployment from the
-application-neutral handoff compiler; no fourth-fixture Candidate or Accepted qualification has
-run, later slices remain planned, no real application is selected, and no
+application-neutral handoff compiler and separate provider-backed integration readiness from the
+non-writing compiler check; no fourth-fixture Candidate or Accepted qualification has run, later
+slices remain planned, no real application is selected, and no
 external operation is authorized by this plan
 
 Requirements: AP-PR-001 through AP-PR-012; AP-QR-001 through AP-QR-009
@@ -265,6 +266,14 @@ derives platform-owned posture, validates the complete Version 2 or Version 3 fa
 publishes the canonical integration bundle, attachment bundle, and registration intent in private
 operator state. It performs no Git, Terraform, credential, provider, or network discovery.
 
+Rename the provider-backed pre-bundle readiness command to `application-integration-check` so its
+name reflects that it verifies the platform, application project, connection, and proposed bundle
+inputs before `platform-outputs`. Add `application-handoff-check` after application deployment: it
+consumes the exact integration bundle and request, executes the same generic compiler as
+`application-handoff`, reports deterministic readiness or blockers, and writes no canonical files.
+The subsequent publication command repeats that compiler path so the check cannot become an
+alternate handoff authority. Neither check reads or validates a live application target.
+
 Point fixture-scoped qualification at the generic compiled-family store while preserving the
 separate accepted-registration record and exact digest joins. Update schemas, vectors, Make targets,
 operator documentation, runbooks, fakes, and deterministic tests together. Preserve
@@ -310,7 +319,7 @@ through their respective authorities and the separate fourth-fixture result rema
    Registration Generation, owner-only member baseline, and application-project connection.
 2. Connect the existing application project once with `platform-connect-project`; do not create an
    application runtime or route in that step.
-3. Run `application-handoff-check` with the exact application and complete attachment intent and
+3. Run `application-integration-check` with the exact application and complete attachment intent and
    resolve every platform, project, network, IAM, service, source, generation, identity, and
    attachment-bound blocker.
 4. Run `platform-outputs` with the same values and transfer the exact canonical Version 3 Platform
@@ -321,10 +330,11 @@ through their respective authorities and the separate fourth-fixture result rema
    complete optional additional attachment set in one canonical Version 1 Application Handoff
    Request. A fixture or real project may carry this release label; the prior Candidate
    Qualification, not project identity, authorizes this phase.
-6. The Platform Operator runs the generic `application-handoff` compiler with the exact integration
-   bundle and request, inspects the resulting three-document family, runs `platform-register`, and verifies
-   that every target readback passed before the new complete Version 2 Registration Generation
-   became active without changing another application.
+6. The Platform Operator runs `application-handoff-check` with the exact integration bundle and
+   request, resolves every deterministic compiler blocker, then runs `application-handoff` with the
+   same inputs and inspects the resulting three-document family. The operator runs
+   `platform-register` and verifies that every target readback passed before the new complete
+   Version 2 Registration Generation became active without changing another application.
 7. Exercise every attachment mount, longest-match selection, catalogue policy, anonymous or login
    behavior, admission, assertion verification, direct-origin denial, application-owned permission
    decisions, target-specific failure isolation, complete-generation rollback, and restoration
@@ -347,6 +357,8 @@ The repository-only slices must deterministically verify:
   staging release qualification, with neither target label accepted as evidence by itself;
 - independent provider posture validation for every target and no activation after any target
   fails;
+- provider-backed `application-integration-check` before bundle publication plus the credential-free,
+  non-writing `application-handoff-check` before canonical family publication;
 - projection of one root-only or root-plus-optionals Version 3 handoff into one valid Version 2
   multi-attachment registration and generation;
 - `/` plus a more-specific mount such as `/api`, including segment-boundary and closed-route cases;

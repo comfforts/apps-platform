@@ -1,11 +1,11 @@
 # App Platform repository layout
 
-Version 2.22 | Status: canonical dedicated repository; ADR-015 implemented and Candidate-qualified
+Version 2.23 | Status: canonical dedicated repository; ADR-015 implemented and Candidate-qualified
 by AP-M9-W10; AP-M9-W11 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; AP-M9-W12 target-stage validation, ADR-017 Version 3
-contracts, atomic multi-target projection, the fourth fixture application, and its separate
-qualification module are implemented, while Live fixture qualification and later slices remain
-planned
+contracts, atomic multi-target projection, the fourth fixture application, its separate
+qualification module, and the split integration/handoff checks are implemented, while Live fixture
+qualification and later slices remain planned
 
 Paths are relative to the dedicated repository root. A path records ownership; it does not grant
 permission to create a resource or perform an external action.
@@ -115,11 +115,13 @@ failures retain only attachment IDs and stable codes. These slices add no generi
 deploy/destroy command or Live evidence.
 
 Slice 6 adds `application-handoff-request.v1`, the pure application-neutral compiler, generic
-private compiled-family storage, and shallow `application-handoff`. It replaces current
+private compiled-family storage, the provider-backed `application-integration-check`, and shallow
+`application-handoff-check` plus `application-handoff` compiler interfaces. It replaces current
 `fixture-handoff` usage with `fixture-deploy`, which owns only fixture image/Application State
-reconciliation and request publication. Fixture qualification consumes the generic compiled-family
-store; accepted registration handoff records retain their separate namespace. No application
-runtime deployer, target provider read, route activation, or external operation is added.
+reconciliation and request publication. The handoff check writes no files; publication repeats the
+same compiler path. Fixture qualification consumes the generic compiled-family store; accepted
+registration handoff records retain their separate namespace. No application runtime deployer,
+target provider read, route activation, or external operation is added.
 
 AP-M9-W12 implements a fourth `fixture-multi-attachment` profile and one independent
 `infrastructure/terraform/fixtures/fixture-multi-attachment/` root. That root owns both the

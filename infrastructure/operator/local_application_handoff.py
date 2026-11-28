@@ -59,6 +59,17 @@ class ApplicationHandoffPublication:
 
 
 @dataclass(frozen=True, slots=True)
+class ApplicationHandoffCheckResult:
+    """Least-data result from compiling a handoff without publishing files."""
+
+    outcome: str
+    application_id: str
+    contract_version: int | None = None
+    attachment_ids: tuple[str, ...] = ()
+    blockers: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class ApplicationHandoffRecord:
     """Complete validated current handoff family read from private state."""
 
@@ -430,6 +441,45 @@ class LocalApplicationHandoffOperator:
         self._compiler = compiler
         self._store = store
 
+    def check(
+        self,
+        integration_bundle: dict[str, Any],
+        handoff_request: dict[str, Any],
+    ) -> ApplicationHandoffCheckResult:
+        """Return compiler readiness for exact in-memory handoff inputs.
+
+        The check executes the same deterministic compiler used by ``prepare`` and
+        returns its ordered attachment projection or blockers. It never calls the
+        private store, reads a provider, validates a live target, or publishes a
+        canonical file.
+        """
+
+        application_id = str(handoff_request.get("application_id", "invalid"))
+        compiled = self._compiler.compile(integration_bundle, handoff_request)
+        if (
+            compiled.outcome != "compiled"
+            or compiled.registration_intent is None
+        ):
+            return ApplicationHandoffCheckResult(
+                "blocked",
+                application_id,
+                blockers=compiled.blockers
+                or ("APPLICATION_HANDOFF_COMPILATION_FAILED",),
+            )
+        intent = compiled.registration_intent
+        additional = intent.get("additional_attachment_bindings", [])
+        attachment_ids = (str(intent["attachment_id"]),) + tuple(
+            str(item["attachment_id"])
+            for item in additional
+            if isinstance(item, dict)
+        )
+        return ApplicationHandoffCheckResult(
+            "ready",
+            application_id,
+            contract_version=int(integration_bundle["contract_version"]),
+            attachment_ids=attachment_ids,
+        )
+
     def prepare(
         self,
         integration_bundle: dict[str, Any],
@@ -478,6 +528,7 @@ class LocalApplicationHandoffOperator:
 
 
 __all__ = (
+    "ApplicationHandoffCheckResult",
     "ApplicationHandoffPublication",
     "ApplicationHandoffRecord",
     "LocalApplicationHandoffOperator",

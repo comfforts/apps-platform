@@ -16,10 +16,10 @@ from infrastructure.operator._interfaces import (
     StageExecution,
     StatusResult,
 )
-from infrastructure.operator.application_handoff_check import (
-    ApplicationHandoffCheck,
-    ApplicationHandoffCheckRequest,
-    ApplicationHandoffCheckResult,
+from infrastructure.operator.application_integration_check import (
+    ApplicationIntegrationCheck,
+    ApplicationIntegrationCheckRequest,
+    ApplicationIntegrationCheckResult,
 )
 from infrastructure.operator.deployment import DeploymentExecutor
 from infrastructure.operator.destruction import (
@@ -90,9 +90,9 @@ from infrastructure.operator.member_lifecycle import (
 )
 
 __all__ = (
-    "ApplicationHandoffCheck",
-    "ApplicationHandoffCheckRequest",
-    "ApplicationHandoffCheckResult",
+    "ApplicationIntegrationCheck",
+    "ApplicationIntegrationCheckRequest",
+    "ApplicationIntegrationCheckResult",
     "DiscoverySnapshot",
     "DeploymentCheckResult",
     "DeploymentExecutor",

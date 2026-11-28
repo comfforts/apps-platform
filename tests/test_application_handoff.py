@@ -29,6 +29,56 @@ def _vector(name: str) -> dict[str, object]:
 
 
 class ApplicationHandoffCompilerTest(unittest.TestCase):
+    def test_check_uses_compiler_without_publishing_files(self) -> None:
+        integration = _vector(
+            "platform-integration-bundle.staging.synthetic.v3.json"
+        )
+        request = _vector(
+            "application-handoff-request.staging.multi.synthetic.v1.json"
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            store = LocalApplicationHandoffStore(
+                LocalFilesystem(ROOT, Path(temporary))
+            )
+            operator = LocalApplicationHandoffOperator(
+                ApplicationHandoffCompiler(),
+                store,
+            )
+
+            result = operator.check(integration, request)
+            current = store.read_current(
+                "staging",
+                "fixture-multi-attachment",
+            )
+
+        self.assertEqual(result.outcome, "ready")
+        self.assertEqual(result.contract_version, 3)
+        self.assertEqual(result.attachment_ids, ("web", "api"))
+        self.assertIsNone(current)
+
+    def test_check_reports_the_same_blockers_as_publication(self) -> None:
+        integration = _vector(
+            "platform-integration-bundle.staging.synthetic.v3.json"
+        )
+        request = _vector(
+            "application-handoff-request.staging.multi.synthetic.v1.json"
+        )
+        request["application_id"] = "another-application"
+        with tempfile.TemporaryDirectory() as temporary:
+            operator = LocalApplicationHandoffOperator(
+                ApplicationHandoffCompiler(),
+                LocalApplicationHandoffStore(
+                    LocalFilesystem(ROOT, Path(temporary))
+                ),
+            )
+
+            checked = operator.check(integration, request)
+            published = operator.prepare(integration, request)
+
+        self.assertEqual(checked.outcome, "blocked")
+        self.assertEqual(checked.blockers, published.blockers)
+        self.assertTrue(checked.blockers)
+
     def test_compiles_multi_attachment_request_into_existing_v3_family(self) -> None:
         integration = _vector(
             "platform-integration-bundle.staging.synthetic.v3.json"

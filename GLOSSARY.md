@@ -155,6 +155,20 @@ application project, application, and environment. It contains only the platform
 identity values, caller reference, Shared VPC host/network/subnet binding, attachment contract, and
 qualification status the application is authorized to consume.
 
+## Application Integration Check
+
+A read-only, provider-backed readiness evaluation performed before a **Platform Integration
+Bundle** is published. It verifies that one connected application project and proposed integration
+can consume the platform, but it does not validate an **Application Handoff Request**.
+
+_Avoid_: Application handoff readiness check
+
+## Application Handoff Check
+
+A credential-free validation of one exact **Platform Integration Bundle** and **Application Handoff
+Request** through the application-handoff compiler. It proves the candidate **Application Handoff
+Family** is valid without publishing canonical files or reading live targets.
+
 ## Application Attachment Bundle
 
 A versioned, non-secret handoff compiled from one **Application Handoff Request** under Application

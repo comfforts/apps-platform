@@ -165,7 +165,7 @@ Platform Operator
     v
 Shared Edge + identity + DNS/TLS intent
     |
-    | application-handoff-check -> platform-outputs
+    | application-integration-check -> platform-outputs
     v
 Platform Integration Bundle
     |
@@ -173,7 +173,7 @@ Platform Integration Bundle
     v
 application deploys its own runtime and state
     |
-    | returns Application Handoff Request -> application-handoff
+    | returns Application Handoff Request -> application-handoff-check -> application-handoff
     v
 complete Application Attachment Bundle + registration intent
     |
@@ -182,17 +182,18 @@ platform-register -> immutable Registration Generation -> routed application
 ```
 
 That is the ownership sequence for every application, including repository-owned fixtures. The
-platform first connects the application project. `application-handoff-check` then performs a
+platform first connects the application project. `application-integration-check` then performs a
 read-only rehearsal of the platform Terraform boundaries and verifies the application project's
 required services, Shared VPC connection, platform-owned application-subnet egress, bundle inputs,
 and access-mode prerequisites.
 `platform-outputs` creates the project- and application-scoped Platform Integration Bundle only
 after those checks are ready. The application deployment consumes that bundle and returns an
 Application Handoff Request containing its deployment readback and route intent.
-`application-handoff` combines those exact inputs, derives platform-owned posture, and writes the
-canonical Application Attachment Bundle plus registration intent without provider access. Version
-2 returns one target. Version 3 preserves that required root target and optionally returns as many
-as fifteen additional targets with an exact additional-ID-to-mount binding set.
+`application-handoff-check` combines those exact inputs and runs the generic compiler without
+provider access or file publication. `application-handoff` repeats that compiler path, derives
+platform-owned posture, and writes the canonical Application Attachment Bundle plus registration
+intent. Version 2 returns one target. Version 3 preserves that required root target and optionally
+returns as many as fifteen additional targets with an exact additional-ID-to-mount binding set.
 Omitting both optional attributes remains a valid root-only handoff. Only `platform-register` can
 activate the route, and the Version 3 path will validate every target before activating any part of
 the change.
@@ -200,9 +201,10 @@ the change.
 For fixtures, `fixture-deploy` is only the application-owned deployment step. It builds and deploys
 one selected fixture in the dedicated fixture project, reads its Terraform attachment references,
 writes one canonical Application Handoff Request beneath `.platform-operator/`, and stops.
-`application-handoff` is the same generic compiler used by real applications. It writes the three
-canonical handoff documents and still stops before registration. Only `platform-register` validates
-live targets or routes the fixture.
+`application-handoff-check` runs the same generic compiler used by real applications without
+writing files. `application-handoff` repeats that path, writes the three canonical handoff documents,
+and still stops before registration. Only `platform-register` validates live targets or routes the
+fixture.
 
 Environment operation follows this lifecycle:
 
@@ -451,7 +453,7 @@ public fixture; use the corresponding application ID, admission mode, and route 
 ```bash
 make platform-status ENVIRONMENT=staging
 
-make application-handoff-check \
+make application-integration-check \
   ENVIRONMENT=staging \
   APPLICATION_PROJECT_ID=comfforts-fixtures-nonprod \
   APPLICATION_ID=fixture-public \
@@ -477,7 +479,13 @@ make fixture-deploy \
   CATALOGUE_VISIBILITY=listed \
   INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json
 
-# Inspect the request, then compile the canonical three-document family.
+# Check the exact bundle and request without writing files.
+make application-handoff-check \
+  ENVIRONMENT=staging \
+  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json \
+  APPLICATION_HANDOFF_REQUEST=/private/path/application-handoff-request.v1.json
+
+# Compile the canonical three-document family.
 make application-handoff \
   ENVIRONMENT=staging \
   INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json \
@@ -555,10 +563,11 @@ currently registered route on the same catalogue while the edge implementation c
 application revisions remain independent and do not require a platform redeployment.
 
 `fixture-deploy` is mutating: it deploys or reconciles only the selected fixture's Application
-State, then publishes only the application-owned request. `application-handoff` is deterministic,
-credential-free, and non-provider-mutating; it validates and publishes the canonical family. The
-inspection boundary is mandatory because the fixture flow deliberately demonstrates the same
-separate-owner handoff as a real application.
+State, then publishes only the application-owned request. `application-handoff-check` is
+deterministic, credential-free, non-provider-mutating, and non-writing. `application-handoff`
+repeats that compiler path and publishes the canonical family. The inspection boundary is mandatory
+because the fixture flow deliberately demonstrates the same separate-owner handoff as a real
+application.
 `fixture-status` is suite-wide by default, or narrowed with an optional `APPLICATION_ID`, so an
 operator can inspect the whole qualification suite or diagnose one fixture without mutation. Each
 application row includes the active registration's `catalogue_visibility` as well as lifecycle,
@@ -640,8 +649,8 @@ make fixture-project-bootstrap ENVIRONMENT=staging SOURCE_AUTHORITY=candidate \
 make platform-deploy ENVIRONMENT=staging SOURCE_AUTHORITY=candidate
 make platform-connect-project ENVIRONMENT=staging SOURCE_AUTHORITY=candidate \
   APPLICATION_PROJECT_ID=comfforts-fixtures-nonprod
-# For each fixture: application-handoff-check, platform-outputs, fixture-deploy,
-# application-handoff, inspect, then platform-register.
+# For each fixture: application-integration-check, platform-outputs, fixture-deploy,
+# application-handoff-check, application-handoff, inspect, then platform-register.
 make fixture-status ENVIRONMENT=staging SOURCE_AUTHORITY=candidate
 make platform-qualify ENVIRONMENT=staging SOURCE_AUTHORITY=candidate \
   OWNER_MEMBER_REFERENCE=<reviewed-owner-member-reference>
@@ -667,8 +676,9 @@ accepted qualification, deploy and qualify the platform from clean current `main
 | `make platform-member-identify ENVIRONMENT=<name>` | Confirm a browser login, recover only that Visitor's opaque member reference, and read its exact lifecycle without listing or mutation |
 | `make fixture-project-bootstrap ENVIRONMENT=staging FIXTURES_PROJECT_ID=<project-id> FIXTURES_PROJECT_NAME="<display-name>"` | Idempotently create or repair the selected fixture application project, state bucket, and image repository; read back its provider-assigned project number; create no runtime or route |
 | `make platform-connect-project ...` | Attach one existing application project to the platform Shared VPC and record the verified connection; create no runtime or route |
-| `make application-handoff-check ... [HANDOFF_VERSION=2\|3]` | Require the platform-ready result, then verify the named application project, its services and Shared VPC grants, selected handoff version, access mode, and application identity projection without mutation |
+| `make application-integration-check ... [HANDOFF_VERSION=2\|3]` | Require the platform-ready result, then verify the named application project, its services and Shared VPC grants, selected handoff version, access mode, and application identity projection without mutation |
 | `make platform-outputs ... [HANDOFF_VERSION=2\|3]` | Generate one application- and project-scoped Platform Integration Bundle; V2 is the compatibility default and V3 is explicit |
+| `make application-handoff-check INTEGRATION_BUNDLE=<path> APPLICATION_HANDOFF_REQUEST=<path>` | Compile and validate those exact inputs without publishing files, accessing a provider, or validating live targets |
 | `make application-handoff INTEGRATION_BUNDLE=<path> APPLICATION_HANDOFF_REQUEST=<path>` | Credential-free compilation and canonical private publication of one complete V2 or V3 handoff family; performs no provider access or route activation |
 | `make platform-register ...` | Validate every target in one complete V2 or V3 same-version handoff family and activate one complete immutable V2 generation; any target failure leaves the predecessor active |
 | `make platform-detach ...` | Reversibly remove one application from catalogue and routing |
@@ -692,17 +702,21 @@ perform separate operations:
 
 1. The Platform Operator connects the existing application project to the environment's Shared
    VPC. This is normally a once-per-environment project operation.
-2. The Platform Operator generates one Platform Integration Bundle for that project, application,
-   route, access mode, environment, platform revision, Registration Generation, and required-root
-   plus optional-additional attachment bounds.
+2. The Platform Operator runs `application-integration-check`, resolves its readiness blockers, and
+   generates one Platform Integration Bundle for that project, application, route, access mode,
+   environment, platform revision, Registration Generation, and required-root plus
+   optional-additional attachment bounds.
 3. The Application Owner consumes that bundle and deploys the runtime through its own Application
    State and release authority.
 4. The Application Owner returns one canonical Application Handoff Request with its source,
    attachment revision, catalogue choice, required root resource and route, plus any complete
    optional additional attachment set.
-5. The credential-free `application-handoff` compiler derives platform-owned posture and publishes
-   the complete Application Attachment Bundle and registration intent bound to the exact bundle.
-6. The Platform Operator validates the complete relationship plus every target, owner, network,
+5. The credential-free `application-handoff-check` runs the generic compiler against the exact
+   bundle and request without publishing files or reading live targets.
+6. The credential-free `application-handoff` command repeats that compiler path, derives
+   platform-owned posture, and publishes the complete Application Attachment Bundle and registration
+   intent bound to the exact bundle.
+7. The Platform Operator validates the complete relationship plus every target, owner, network,
    ingress, edge-caller grant, audience, readiness result, and current platform binding, then
    atomically activates a complete Registration Generation.
 
@@ -716,7 +730,7 @@ make platform-connect-project \
   ENVIRONMENT=staging \
   APPLICATION_PROJECT_ID=<application-project-id>
 
-make application-handoff-check \
+make application-integration-check \
   ENVIRONMENT=staging \
   APPLICATION_PROJECT_ID=<application-project-id> \
   APPLICATION_ID=<application-id> \
@@ -742,6 +756,11 @@ make platform-outputs \
 # deploys the application through that application's own repository and state,
 # and returns a canonical Application Handoff Request.
 
+make application-handoff-check \
+  ENVIRONMENT=staging \
+  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v3.json \
+  APPLICATION_HANDOFF_REQUEST=/private/path/application-handoff-request.v1.json
+
 make application-handoff \
   ENVIRONMENT=staging \
   INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v3.json \
@@ -761,10 +780,11 @@ this sequence for a real application until the fourth-fixture and fixture-qualif
 close the remaining W12 prerequisites. `platform-connect-project` does not create or manage the application's runtime, state bucket,
 image repository, data, or route. There is no App Platform Make target for deploying a real application's runtime. That operation is
 intentionally supplied and authorized by the application's own repository. Apps Platform owns the
-project connection and the surrounding checks and commands: `application-handoff-check` verifies
+project connection and the surrounding checks and commands: `application-integration-check` verifies
 that the currently deployed platform and connected project can support the requested admission
 mode, `platform-outputs` creates the application-specific platform bundle,
-`application-handoff` compiles the application request without provider access, and
+`application-handoff-check` validates the application request without provider access or file
+publication, `application-handoff` repeats that compiler path and publishes the canonical family, and
 `platform-register` validates the returned targets and activates the new complete Registration
 Generation.
 

@@ -1,11 +1,12 @@
 # <u>App Platform evaluation strategy</u>
 
-Version 0.36 | Status: AP-M9-W10 Version 2 Candidate Source qualification complete; AP-M9-W11
+Version 0.37 | Status: AP-M9-W10 Version 2 Candidate Source qualification complete; AP-M9-W11
 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 Version 3 contract validation and atomic
 multi-target operator projection plus the fourth fixture application and separate qualifier are
-implemented for AP-M9-W12 while its Candidate/Accepted operations and AP-EVAL-M9-10 adoption remain
-next; destructive recovery and production readiness remain AP-EVAL-M9-11 and AP-EVAL-M9-12
+implemented for AP-M9-W12 with distinct integration-readiness and handoff-compiler checks, while
+its Candidate/Accepted operations and AP-EVAL-M9-10 adoption remain next; destructive recovery and
+production readiness remain AP-EVAL-M9-11 and AP-EVAL-M9-12
 
 This document preserves AP-EVAL-M3 through AP-EVAL-M7 and the historical unexecuted AP-EVAL-M8 and
 standalone AP-EVAL-M9 proposals. The active AP-EVAL-M9 definition at the end of this document owns
@@ -1703,7 +1704,7 @@ otherwise prove it distinguishes reconciliation-required, incomplete, and blocke
 Invoke default deployment and prove it consumes this result before approval or mutation, stops on a
 blocked check, and replans every executable change at its exact apply boundary.
 
-Exercise `application-handoff-check` for public, authenticated, and restricted requests. Prove it
+Exercise `application-integration-check` for public, authenticated, and restricted requests. Prove it
 consumes platform readiness without interpreting stage names; blocks on platform reconciliation,
 missing application services, stale or absent application-project Shared VPC grants, mismatched
 platform revision or generation, and an invalid application identity projection.
@@ -1712,8 +1713,10 @@ lock, changing provider state, or writing operational lifecycle state.
 
 Prove fixture deployment requires explicit listed or unlisted Catalogue Visibility, binds it into
 the Application Handoff Request, and never adds it to platform readiness or integration-bundle
-inputs. Prove `fixture-deploy` stops after deployment and request publication. Prove the generic
-`application-handoff` compiler performs no Git, credential, Terraform, provider, or network access,
+inputs. Prove `fixture-deploy` stops after deployment and request publication. Prove
+`application-handoff-check` runs the generic compiler without writing files and returns the same
+blockers as publication. Prove `application-handoff` performs no Git, credential, Terraform,
+provider, or network access,
 derives only platform-owned posture from the exact integration bundle, publishes one canonical
 complete family atomically, and leaves route activation to `platform-register`.
 
@@ -1760,11 +1763,12 @@ authenticated, and restricted
 application-project-scoped fixture bundles; verify exact project, host network, subnet, region,
 all-traffic egress, explicit Admission Mode and Identity Delivery, least-data projections, and
 absence of the OAuth client secret or member data. Before each bundle is
-published, run the application handoff check and prove the platform plans, application services,
+published, run the application integration check and prove the platform plans, application services,
 project connection, and access-mode projection are ready without mutation. Deploy each selected fixture
 through its separate Application State invocation in that project; validate its canonical
-Application Handoff Request, compile the exact three-document family through the generic
-credential-free command, then validate its target project, network, internal ingress, edge-caller
+Application Handoff Request, validate the exact bundle/request pair with the non-writing handoff
+check, compile the exact three-document family through the generic credential-free publication
+command, then validate its target project, network, internal ingress, edge-caller
 IAM, audience, and readiness only through registration;
 then separately activate a complete Registration Generation preserving prior registrations after
 each selection, culminating in a generation containing all three fixtures. Exercise attachment replacement, stale bundle

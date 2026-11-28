@@ -126,7 +126,7 @@ make platform-status ENVIRONMENT=<staging-or-production>
 Check the proposed handoff without publishing a bundle:
 
 ```bash
-make application-handoff-check \
+make application-integration-check \
   ENVIRONMENT=<staging-or-production> \
   APPLICATION_PROJECT_ID=<application-project-id> \
   APPLICATION_ID=<application-id> \
@@ -214,17 +214,25 @@ Transfer the canonical request beside the exact integration bundle, then run the
 from this repository:
 
 ```bash
+make application-handoff-check \
+  ENVIRONMENT=<staging-or-production> \
+  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v3.json \
+  APPLICATION_HANDOFF_REQUEST=/private/path/application-handoff-request.v1.json
+
 make application-handoff \
   ENVIRONMENT=<staging-or-production> \
   INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v3.json \
   APPLICATION_HANDOFF_REQUEST=/private/path/application-handoff-request.v1.json
 ```
 
-The command performs no source, credential, Terraform, provider, or network discovery. It derives
-platform-owned posture from the integration bundle, creates the complete Version 3 Application
-Attachment Bundle and registration intent, validates their relationship, writes all canonical files
-atomically beneath private operator state, and stops. Inspect the printed files without editing
-them. Only the later `platform-register` operation reads live targets or activates a route.
+Both commands perform no source, credential, Terraform, provider, or network discovery.
+`application-handoff-check` derives platform-owned posture and runs the generic compiler without
+writing files. Resolve every reported blocker, then use the same exact inputs for
+`application-handoff`; publication repeats the compiler path, creates the complete Version 3
+Application Attachment Bundle and registration intent, validates their relationship, writes all
+canonical files atomically beneath private operator state, and stops. Inspect the printed files
+without editing them. Only the later `platform-register` operation reads live targets or activates
+a route.
 
 A separately deployed frontend and backend remain one Registered Application. A representative
 shape is:

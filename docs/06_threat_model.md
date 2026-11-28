@@ -1,6 +1,6 @@
 # <u>App Platform threat model</u>
 
-Version 1.29 | Status: ADR-015 controls are implemented and Candidate-qualified by AP-M9-W10;
+Version 1.30 | Status: ADR-015 controls are implemented and Candidate-qualified by AP-M9-W10;
 AP-M9-W11 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 multi-attachment contract, every-target
 readback, atomic activation, fourth-fixture repository controls, and the separate fixture
@@ -571,7 +571,7 @@ constant allowlisted boundary codes carried only by the minimized completion eve
 dedicated seven-day regional log bucket. The isolated JSON-line logger prevents `INFO` completion
 events from being suppressed or misclassified as unselected text logs. Diagnostics never include
 provider exceptions, visitor identity, OAuth material, query parameters, or session values. The
-application handoff check detects missing Terraform-managed identity prerequisites before bundle
+application integration check detects missing Terraform-managed identity prerequisites before bundle
 publication, including the platform-owned application-subnet NAT. The networked fixture emits only
 an allowlisted verification result code and its application identifier when assertion verification
 fails; it never logs the assertion, identity, token, provider exception, or request value. The

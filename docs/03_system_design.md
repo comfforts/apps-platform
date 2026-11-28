@@ -1,11 +1,12 @@
 # <u>App Platform system design</u>
 
-Version 1.28 | Status: ADR-015 implemented and Candidate-qualified by AP-M9-W10; AP-M9-W11
+Version 1.29 | Status: ADR-015 implemented and Candidate-qualified by AP-M9-W10; AP-M9-W11
 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 Version 3 schemas, relationship validation,
 every-target readback, atomic Version 2 projection, and the fourth fixture application are
-implemented for AP-M9-W12 together with the separate fixture qualification module; its Live
-Candidate/Accepted operations and real-application adoption remain planned
+implemented for AP-M9-W12 together with the separate fixture qualification module and distinct
+integration-readiness and handoff-compiler checks; its Live Candidate/Accepted operations and
+real-application adoption remain planned
 
 This document defines the smallest logical design that can support the App Platform requirements
 and accepted architecture decisions. It is authoritative only inside the App Platform project. It
@@ -520,13 +521,14 @@ affected Visitor to supply their own credentials to the Platform Operator.
 
 Every new application handoff declares Admission Mode and Identity Delivery together. The only
 valid pairs are public with `none` or `optional`, authenticated with `required`, and restricted
-with `required`. `application-handoff-check` validates the requested pair and the platform,
+with `required`. `application-integration-check` validates the requested pair and the platform,
 application-project, Shared VPC, service, and identity projection without publishing a document.
 `platform-outputs` then writes one application-project-scoped Version 2 Platform Integration
 Bundle. The application or fixture deploy consumes that exact bundle and returns one Version 1
 Application Handoff Request with application-owned source, catalogue, resource-reference, and route
-facts. The pure `application-handoff` compiler derives project, network, caller, audience,
-Admission Mode, and Identity Delivery posture from the exact integration bundle and emits one
+facts. `application-handoff-check` runs the pure compiler without writing files or reading a
+provider. `application-handoff` repeats that compiler path and derives project, network, caller,
+audience, Admission Mode, and Identity Delivery posture from the exact integration bundle and emits one
 Version 2 Application Attachment Bundle plus a Version 2 registration intent. The application-owned
 request declares Catalogue Visibility; platform readiness and bundle generation do not accept or
 infer it.
@@ -1010,7 +1012,7 @@ AP-M9 presents one deep Python lifecycle module through thin Make targets. Its e
 limited to these operator operations:
 
 ```text
-preflight  preflight-check  deploy-check  application-handoff-check  application-handoff  prepare  deploy  status  outputs  register  detach  retire  qualify  destroy
+preflight  preflight-check  deploy-check  application-integration-check  application-handoff-check  application-handoff  prepare  deploy  status  outputs  register  detach  retire  qualify  destroy
  fixture-project-bootstrap  platform-connect-project  fixture-deploy  fixture-status  fixture-destroy
 ```
 
@@ -1060,7 +1062,7 @@ platform services and the platform-owned foundation, network egress, Shared Edge
 TLS, and final readback. The checker exposes reads and plan creation only and cannot approve,
 apply, execute a provider action, complete a checkpoint, or write operational lifecycle state.
 
-`application-handoff-check` is the application-scoped readiness boundary immediately before
+`application-integration-check` is the application-scoped readiness boundary immediately before
 `outputs`. It consumes the deployment check's explicit platform-ready result without interpreting
 deployment-stage names, then performs fresh provider readback for the named application project,
 its required services, Shared VPC host association, host-network viewer grant, and subnet-user
@@ -1171,14 +1173,16 @@ provider output as reviewed authority.
 After environment deployment and explicit application-project connection, `outputs` compiles a
 Platform Integration Bundle for one application project, application, environment, access mode,
 Identity Delivery, route intent, and platform revision. The operator first runs
-`application-handoff-check` with those
+`application-integration-check` with those
 same values and resolves any platform-reconciliation, project-service, connection, or protected-
 identity blocker. The bundle includes the exact application project, Shared VPC host,
 network, subnet, region, and egress bindings. A fixture may consume a bundle whose
 qualification status is explicitly `unqualified`; real Application Adoption requires the owning
 application to accept the platform's current qualification status. The application deploys through
 Application State and returns an Application Handoff Request. The credential-free
-`application-handoff` compiler derives platform-owned posture and emits an Application Attachment
+`application-handoff-check` validates the exact integration bundle and request through the shared
+compiler without provider access or publication. `application-handoff` repeats that compiler path,
+derives platform-owned posture, and emits an Application Attachment
 Bundle bound to the platform-bundle digest plus the registration intent.
 Registration validates the bundle, provider target project and network, owner, ingress, caller
 grant, audience, and current platform state before activating a complete Registration Generation.
@@ -1196,9 +1200,10 @@ For each fixture, the Platform Operator runs `outputs`, then passes that exact b
 `fixture-deploy`. The deploy step builds or reuses the immutable fixture image, plans and applies
 only the selected independent Application State root, reads its exact Terraform attachment
 references, publishes one canonical Application Handoff Request with mode `0600`, and stops. It is
-an Application State mutation, not read-only preparation. The separate `application-handoff`
-command reads only the exact bundle and request, publishes the canonical three-document family with
-mode `0600`, and performs no provider access. After inspection, the Platform Operator runs
+an Application State mutation, not read-only preparation. The separate `application-handoff-check`
+reads only the exact bundle and request and runs the shared compiler without writing state. The
+following `application-handoff` repeats that compiler path and publishes the canonical
+three-document family with mode `0600`, and performs no provider access. After inspection, the Platform Operator runs
 `register` to validate all targets and activate a complete generation. There is no combined fixture
 deploy-and-register operation. `fixture-status` is read-only and reports all fixtures by default or one optional
 selection. Each row reports the active generation's catalogue visibility independently of target

@@ -66,23 +66,24 @@ result replaces the other.
 
 Fixtures use the same cross-owner sequence expected of an external application:
 
-1. `application-handoff-check` verifies platform, application-project, Shared VPC, service, and
+1. `application-integration-check` verifies platform, application-project, Shared VPC, service, and
    requested Admission Mode/Identity Delivery readiness without publishing a bundle.
 2. `platform-outputs` writes one application-scoped Version 2 Platform Integration Bundle for an
    existing single-target fixture or the explicit Version 3 bundle for `fixture-multi-attachment`.
 3. `fixture-deploy` consumes that bundle, reconciles only the selected fixture's Application State,
    requires the explicit `listed` or `unlisted` catalogue choice, reads the Terraform attachment
    references, and writes one canonical Application Handoff Request. The route is still inactive.
-4. `application-handoff` consumes the exact bundle and request, derives platform-owned posture,
-   validates the relationship, and writes the three canonical handoff documents without provider
-   access.
-5. The operator inspects those documents and invokes `platform-register`.
-6. Registration validates the complete same-version family, reads back every target, compiles one
+4. `application-handoff-check` consumes the exact bundle and request and runs the shared compiler
+   without writing files or reading a provider.
+5. `application-handoff` repeats that compiler path, derives platform-owned posture, validates the
+   relationship, and writes the three canonical handoff documents without provider access.
+6. The operator inspects those documents and invokes `platform-register`.
+7. Registration validates the complete same-version family, reads back every target, compiles one
    immutable complete generation, and atomically activates it at the Shared Edge.
-7. `fixture-status` reports the active `listed` or `unlisted` catalogue policy and reports aggregate
+8. `fixture-status` reports the active `listed` or `unlisted` catalogue policy and reports aggregate
    and per-attachment target posture separately from route readiness. Detachment precedes
    `fixture-destroy`; registration recovery and reactivation remain platform operations.
-8. After the plural fixture is active, `fixture-qualify` independently binds the accepted platform
+9. After the plural fixture is active, `fixture-qualify` independently binds the accepted platform
    result, exact Version 3 family, both targets, and active Version 2 generation; it neither reruns
    the three-fixture suite nor exercises Platform Member lifecycle or platform rollback.
 

@@ -60,15 +60,15 @@ synthetic Fixture Applications, generates versioned application handoffs, suppor
 detachment and terminal retirement, and prepares production ownership transfer without changing
 the existing Finance-owned production deployment.
 
-The implemented W9 operator interface is:
+The current operator interface is:
 
 ```text
 platform-preflight       platform-preflight-check  platform-prepare
 platform-cancel          platform-deploy-check     platform-deploy       platform-status
-fixture-project-bootstrap platform-connect-project application-handoff-check platform-outputs
+fixture-project-bootstrap platform-connect-project application-integration-check platform-outputs
 platform-register        platform-detach           platform-retire       platform-qualify
-platform-destroy         fixture-deploy            application-handoff   fixture-status
-fixture-destroy
+platform-destroy         fixture-deploy            application-handoff-check application-handoff
+fixture-status           fixture-destroy
 ```
 
 W10 extends that interface with the separately confirmed `platform-member-bootstrap-owner`, the
@@ -78,10 +78,13 @@ read-only browser-bound `platform-member-identify`, `platform-member-status`,
 remote member directory and do not deploy the platform, compile a Registration Generation, or
 deploy an application.
 
-W12 supersedes current use of the combined W9 `fixture-handoff` surface: `fixture-deploy` now ends
-after Application State reconciliation and Application Handoff Request publication, while the
-credential-free `application-handoff` compiler publishes the canonical family for either a fixture
-or real application. The historical W9 section below retains the interface as it was delivered.
+W12 supersedes current use of the combined W9 `fixture-handoff` surface and renames the provider-
+backed W9 `application-handoff-check` to `application-integration-check`. `fixture-deploy` now ends
+after Application State reconciliation and Application Handoff Request publication. The new
+credential-free `application-handoff-check` runs the application-neutral compiler without writing
+files, while `application-handoff` repeats the compiler path and publishes the canonical family for
+either a fixture or real application. The historical W9 section below retains the interface as it
+was delivered.
 
 The local wizard remains active through OAuth and Squarespace work and continues after Enter.
 Rerunning is interruption recovery only. Generated execution facts are private progress rather than

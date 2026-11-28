@@ -15,9 +15,9 @@ from contracts.lifecycle import (
     load_versioned_lifecycle_document,
     validate_versioned_lifecycle_relationships,
 )
-from infrastructure.operator.application_handoff_check import (
-    ApplicationHandoffCheck,
-    ApplicationHandoffCheckRequest,
+from infrastructure.operator.application_integration_check import (
+    ApplicationIntegrationCheck,
+    ApplicationIntegrationCheckRequest,
 )
 from infrastructure.operator._core import LifecycleOperator
 from infrastructure.operator.destruction import DestructionLifecycle
@@ -34,7 +34,7 @@ from infrastructure.operator.integration import (
 from infrastructure.operator.local import (
     LocalFilesystem,
     build_local_application_handoff,
-    build_local_application_handoff_check,
+    build_local_application_integration_check,
     build_local_destruction,
     build_local_deployment_check,
     build_local_fixture_operator,
@@ -54,7 +54,7 @@ from infrastructure.operator.qualification import QualificationLifecycle
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_STATE_DIRECTORY = PROJECT_ROOT / ".platform-operator"
-_HANDOFF_CHECK_GUIDANCE = {
+_APPLICATION_INTEGRATION_CHECK_GUIDANCE = {
     "APPLICATION_PROJECT_CONNECTION_MISMATCH": (
         "the application project is not attached to the exact platform Shared VPC "
         "and subnet grants; inspect and rerun platform-connect-project"
@@ -90,6 +90,7 @@ def _parser() -> argparse.ArgumentParser:
         choices=(
             "application-handoff-check",
             "application-handoff",
+            "application-integration-check",
             "cancel",
             "deploy",
             "deploy-check",
@@ -238,13 +239,13 @@ def _default_integration_factory(
     return build_local_integration(PROJECT_ROOT, state_directory, source_authority)
 
 
-def _default_application_handoff_check_factory(
+def _default_application_integration_check_factory(
     state_directory: Path,
     source_authority: str,
-) -> ApplicationHandoffCheck:
-    """Construct the read-only application handoff checker."""
+) -> ApplicationIntegrationCheck:
+    """Construct the provider-backed application integration checker."""
 
-    return build_local_application_handoff_check(
+    return build_local_application_integration_check(
         PROJECT_ROOT,
         state_directory,
         source_authority,
@@ -377,6 +378,33 @@ def _load_application_handoff_request(path: Path) -> dict[str, object]:
     return loaded.value
 
 
+def _load_application_handoff_inputs(
+    arguments: argparse.Namespace,
+) -> tuple[dict[str, object], dict[str, object]]:
+    """Return canonical compiler inputs bound to one operator invocation.
+
+    This reads the two explicitly named private files and validates their contract,
+    environment, and Source Authority bindings. It performs no writes or provider
+    access and raises ``ValueError`` for a malformed or mismatched input.
+    """
+
+    integration_bundle = _load_input(
+        Path(_required(arguments, "integration_bundle")),
+        "platform-integration-bundle",
+    )
+    handoff_request = _load_application_handoff_request(
+        Path(_required(arguments, "application_handoff_request"))
+    )
+    if (
+        integration_bundle.get("environment") != arguments.environment
+        or handoff_request.get("environment") != arguments.environment
+        or integration_bundle.get("platform_source_authority")
+        != arguments.source_authority
+    ):
+        raise ValueError("application handoff invocation binding mismatch")
+    return integration_bundle, handoff_request
+
+
 def _load_registration_intent(path: Path) -> RegistrationIntent:
     """Load one canonical V2 or V3 intent without reading application/provider state."""
 
@@ -410,7 +438,7 @@ def _trace_invocation(
     print(f"  source authority: {arguments.source_authority}", file=sys.stderr)
     if arguments.operation == "preflight":
         print(f"  preflight mode: {arguments.preflight_mode}", file=sys.stderr)
-    if arguments.operation in {"application-handoff-check", "deploy-check"}:
+    if arguments.operation in {"application-integration-check", "deploy-check"}:
         print("  check mode: working-tree diagnostic", file=sys.stderr)
     print(
         f"  fixture selected: {selected_fixture or 'none'}",
@@ -429,9 +457,9 @@ def _main(
     deployment_check_factory: Callable[
         [Path, str], LifecycleOperator
     ] = _default_deployment_check_factory,
-    application_handoff_check_factory: Callable[
-        [Path, str], ApplicationHandoffCheck
-    ] = _default_application_handoff_check_factory,
+    application_integration_check_factory: Callable[
+        [Path, str], ApplicationIntegrationCheck
+    ] = _default_application_integration_check_factory,
     application_handoff_factory: Callable[
         [Path, str], object
     ] = _default_application_handoff_factory,
@@ -485,9 +513,9 @@ def _main(
             arguments.state_directory,
             arguments.source_authority,
         )
-    elif arguments.operation == "application-handoff-check":
+    elif arguments.operation == "application-integration-check":
         try:
-            handoff_check = application_handoff_check_factory(
+            integration_check = application_integration_check_factory(
                 arguments.state_directory,
                 arguments.source_authority,
             )
@@ -500,7 +528,7 @@ def _main(
                 }
             )
             return 2
-    elif arguments.operation == "application-handoff":
+    elif arguments.operation in {"application-handoff-check", "application-handoff"}:
         application_handoff = application_handoff_factory(
             arguments.state_directory,
             arguments.source_authority,
@@ -780,9 +808,9 @@ def _main(
             print(file=sys.stderr)
         return 0 if result.outcome == "ready" else 2
 
-    if arguments.operation == "application-handoff-check":
-        result = handoff_check.check(
-            ApplicationHandoffCheckRequest(
+    if arguments.operation == "application-integration-check":
+        result = integration_check.check(
+            ApplicationIntegrationCheckRequest(
                 environment=arguments.environment,
                 application_id=str(_required(arguments, "application_id")),
                 application_project_id=str(
@@ -835,7 +863,7 @@ def _main(
         )
         if result.ready:
             print(
-                "Application handoff check passed. Platform Terraform state, "
+                "Application integration check passed. Platform Terraform state, "
                 "project connection, required application services, bundle "
                 "contract, and access-mode prerequisites are ready.",
                 file=sys.stderr,
@@ -848,9 +876,9 @@ def _main(
             )
             print(file=sys.stderr)
         else:
-            print("Application handoff check is blocked:", file=sys.stderr)
+            print("Application integration check is blocked:", file=sys.stderr)
             for blocker in result.blockers:
-                guidance = _HANDOFF_CHECK_GUIDANCE.get(
+                guidance = _APPLICATION_INTEGRATION_CHECK_GUIDANCE.get(
                     blocker,
                     "inspect the named check, plan stage, and private diagnostic",
                 )
@@ -928,26 +956,11 @@ def _main(
         )
         return 0 if result.outcome == "connected" else 2
 
-    if arguments.operation == "application-handoff":
-        integration_bundle_path = Path(
-            _required(arguments, "integration_bundle")
-        )
-        request_path = Path(
-            _required(arguments, "application_handoff_request")
-        )
+    if arguments.operation in {"application-handoff-check", "application-handoff"}:
         try:
-            integration_bundle = _load_input(
-                integration_bundle_path,
-                "platform-integration-bundle",
+            integration_bundle, handoff_request = _load_application_handoff_inputs(
+                arguments
             )
-            handoff_request = _load_application_handoff_request(request_path)
-            if (
-                integration_bundle.get("environment") != arguments.environment
-                or handoff_request.get("environment") != arguments.environment
-                or integration_bundle.get("platform_source_authority")
-                != arguments.source_authority
-            ):
-                raise ValueError("application handoff invocation binding mismatch")
         except ValueError:
             _print(
                 {
@@ -957,6 +970,34 @@ def _main(
                 }
             )
             return 2
+        if arguments.operation == "application-handoff-check":
+            checked = application_handoff.check(
+                integration_bundle,
+                handoff_request,
+            )
+            _print(
+                {
+                    "application_id": checked.application_id,
+                    "attachment_ids": list(checked.attachment_ids),
+                    "blockers": list(checked.blockers),
+                    "contract_version": checked.contract_version,
+                    "environment": arguments.environment,
+                    "outcome": checked.outcome,
+                    "source_authority": arguments.source_authority,
+                }
+            )
+            if checked.outcome == "ready":
+                print(
+                    "Application handoff check passed without publishing files.",
+                    file=sys.stderr,
+                )
+                print(
+                    "Run application-handoff with the same exact inputs to publish "
+                    "the canonical handoff family.",
+                    file=sys.stderr,
+                )
+                print(file=sys.stderr)
+            return 0 if checked.outcome == "ready" else 2
         result = application_handoff.prepare(
             integration_bundle,
             handoff_request,
@@ -1498,9 +1539,9 @@ def main(
     deployment_check_factory: Callable[
         [Path, str], LifecycleOperator
     ] = _default_deployment_check_factory,
-    application_handoff_check_factory: Callable[
-        [Path, str], ApplicationHandoffCheck
-    ] = _default_application_handoff_check_factory,
+    application_integration_check_factory: Callable[
+        [Path, str], ApplicationIntegrationCheck
+    ] = _default_application_integration_check_factory,
     application_handoff_factory: Callable[
         [Path, str], object
     ] = _default_application_handoff_factory,
@@ -1531,7 +1572,7 @@ def main(
             operator_factory=operator_factory,
             preflight_factory=preflight_factory,
             deployment_check_factory=deployment_check_factory,
-            application_handoff_check_factory=application_handoff_check_factory,
+            application_integration_check_factory=application_integration_check_factory,
             application_handoff_factory=application_handoff_factory,
             integration_factory=integration_factory,
             qualification_factory=qualification_factory,

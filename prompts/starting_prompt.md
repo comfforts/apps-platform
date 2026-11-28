@@ -99,11 +99,12 @@ Before the cross-owner operation, require all of the following:
 6. each repository retains authority only for its own resources and private evidence.
 
 Then follow the application-adoption runbook in order: connect or read back the application
-project; run `application-handoff-check`; produce and privately inspect the Version 3 Platform
+project; run `application-integration-check`; produce and privately inspect the Version 3 Platform
 Integration Bundle; let the Application Owner deploy every target through the application's own
-workflow and state; receive the Version 3 complete Application Attachment Bundle and registration
-intent; validate every target and register one complete Version 2 successor generation; and
-qualify every mount, longest-match routing, admission, Identity Delivery, application
+workflow and state; receive the Application Handoff Request; run `application-handoff-check` on the
+exact request and bundle; publish and inspect the Version 3 complete Application Attachment Bundle
+and registration intent; validate every target and register one complete Version 2 successor
+generation; and qualify every mount, longest-match routing, admission, Identity Delivery, application
 authorization, direct-origin denial, target failure isolation, rollback, and ownership boundaries.
 
 Record only least-data evidence with the exact platform revision, application revision, active

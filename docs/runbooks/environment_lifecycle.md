@@ -67,8 +67,8 @@ make fixture-project-bootstrap ENVIRONMENT=staging \
 make platform-deploy ENVIRONMENT=staging
 make platform-connect-project ENVIRONMENT=staging \
   APPLICATION_PROJECT_ID=comfforts-fixtures-nonprod
-# For each fixture: application-handoff-check, platform-outputs, fixture-deploy,
-# application-handoff, inspect, then platform-register.
+# For each fixture: application-integration-check, platform-outputs, fixture-deploy,
+# application-handoff-check, application-handoff, inspect, then platform-register.
 make fixture-status ENVIRONMENT=staging
 make platform-qualify ENVIRONMENT=staging \
   OWNER_MEMBER_REFERENCE=<reviewed-owner-member-reference>
@@ -327,7 +327,7 @@ authorization. The platform and application exchange non-secret, digest-bound bu
 1. Run `platform-connect-project` once for the application project in this environment. It attaches
    only that existing project to the platform Shared VPC and verifies subnet access for its Cloud
    Run service agent.
-2. Run `application-handoff-check` with the intended application, route, admission mode, active
+2. Run `application-integration-check` with the intended application, route, admission mode, active
    platform revision, Registration Generation, and `HANDOFF_VERSION=3`. Resolve every blocker
    before publishing a handoff.
 3. Run `platform-outputs` with the same values and `HANDOFF_VERSION=3`.
@@ -335,11 +335,13 @@ authorization. The platform and application exchange non-secret, digest-bound bu
 5. The Application Owner deploys the application through its own lifecycle and state.
 6. The Application Owner returns a canonical Application Handoff Request containing the required
    root and any complete optional additional resource references and route bindings.
-7. Run `application-handoff` with that request and the exact integration bundle. It derives
+7. Run `application-handoff-check` with that request and the exact integration bundle. It validates
+   the compiler inputs without publishing files or reading a provider.
+8. Run `application-handoff` with the same exact inputs. It derives
    platform-owned posture, validates, and publishes the canonical Version 3 attachment bundle and
    registration intent without provider access.
-8. Inspect the compiled family, then run `platform-register` with its printed paths.
-9. The platform validates every relationship and target's project, environment, network, ingress,
+9. Inspect the compiled family, then run `platform-register` with its printed paths.
+10. The platform validates every relationship and target's project, environment, network, ingress,
    egress, IAM, audience, ownership, readiness, and posture and activates one complete immutable
    registration generation only when the whole set passes.
 
@@ -376,7 +378,7 @@ For each fixture, generate its project-scoped bundle, deploy its application-own
 the handoff, and register it explicitly. For example:
 
 ```bash
-make application-handoff-check \
+make application-integration-check \
   ENVIRONMENT=staging \
   APPLICATION_PROJECT_ID=comfforts-fixtures-nonprod \
   APPLICATION_ID=fixture-public \
@@ -402,6 +404,11 @@ make fixture-deploy \
   CATALOGUE_VISIBILITY=listed \
   INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json
 
+make application-handoff-check \
+  ENVIRONMENT=staging \
+  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json \
+  APPLICATION_HANDOFF_REQUEST=/private/path/application-handoff-request.v1.json
+
 make application-handoff \
   ENVIRONMENT=staging \
   INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json \
@@ -417,7 +424,7 @@ make platform-register \
 make fixture-status ENVIRONMENT=staging APPLICATION_ID=fixture-public
 ```
 
-`application-handoff-check` is read-only. It consumes the explicit platform-ready result rather
+`application-integration-check` is read-only. It consumes the explicit platform-ready result rather
 than interpreting internal deployment stages. It then verifies that the application project exists
 with Cloud Resource Manager, Compute, IAM, Cloud Run, and Service Usage enabled; that its Shared VPC
 connection and subnet grants remain exact; that the requested bundle can be compiled; and, for
@@ -431,7 +438,7 @@ using `IDENTITY_DELIVERY=required`. Public handoffs may use `none` or explicit `
 public opt-in is inferred from a Platform Session.
 Each fixture deployment also requires the application-owned
 `CATALOGUE_VISIBILITY=<listed|unlisted>` choice. Catalogue visibility is absent from
-`application-handoff-check` and `platform-outputs` because it belongs to the reviewed registration
+`application-integration-check` and `platform-outputs` because it belongs to the reviewed registration
 intent rather than platform readiness or the integration bundle. Changing visibility requires a
 fresh Application Handoff Request and compiled family, while an unchanged live fixture runtime and
 image may be reconciled without changing its target.
@@ -477,10 +484,11 @@ and writes one canonical Application Handoff Request beneath `.platform-operator
 compile a handoff family, validate a live provider target for registration, activate a Registration
 Generation, or make the route available. Stage 2/2 deploys or reconciles the Fixture Application.
 
-`application-handoff` is credential-free and non-provider-mutating. It consumes only the exact
-Platform Integration Bundle and Application Handoff Request, derives platform-owned posture,
-validates the complete relationship, and publishes the canonical three-document family. Inspect
-those files without editing them.
+`application-handoff-check` is credential-free, non-provider-mutating, and non-writing. It consumes
+only the exact Platform Integration Bundle and Application Handoff Request and runs the same
+compiler used by publication. `application-handoff` repeats that compiler path, derives
+platform-owned posture, validates the complete relationship, and publishes the canonical
+three-document family. Inspect those files without editing them.
 
 Registration is always the separate `platform-register` step. If the handoff must be regenerated,
 rerun the compiler with the current Platform Integration Bundle and request, then inspect the newly printed files before
@@ -496,7 +504,8 @@ and then run its former `fixture-destroy`. A detached commit does not satisfy Ca
 admission. Confirm with provider and Terraform-state readback that the old Cloud Run service and
 its Application State are gone. Do not delete the old service or edit its state by hand. Then
 return to the cross-project revision and run `fixture-project-bootstrap`,
-`platform-deploy`, `platform-connect-project`, `application-handoff-check`, `platform-outputs`, `fixture-deploy`, `application-handoff`, and
+`platform-deploy`, `platform-connect-project`, `application-integration-check`, `platform-outputs`,
+`fixture-deploy`, `application-handoff-check`, `application-handoff`, and
 `platform-register` in the documented order. The route remains reserved during this transition and
 is unavailable until the new attachment is registered.
 
@@ -759,7 +768,7 @@ For each fixture, replace the placeholders with those exact status values and wi
 printed by the preceding command. Start with the public fixture:
 
 ```bash
-make application-handoff-check ENVIRONMENT=staging SOURCE_AUTHORITY=candidate \
+make application-integration-check ENVIRONMENT=staging SOURCE_AUTHORITY=candidate \
   APPLICATION_PROJECT_ID=comfforts-fixtures-nonprod \
   APPLICATION_ID=fixture-public ACCESS_MODE=public IDENTITY_DELIVERY=none \
   ROUTE_INTENT=/fixture-public \
@@ -775,6 +784,9 @@ make fixture-deploy ENVIRONMENT=staging SOURCE_AUTHORITY=candidate \
   APPLICATION_ID=fixture-public \
   CATALOGUE_VISIBILITY=listed \
   INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json
+make application-handoff-check ENVIRONMENT=staging SOURCE_AUTHORITY=candidate \
+  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json \
+  APPLICATION_HANDOFF_REQUEST=/private/path/application-handoff-request.v1.json
 make application-handoff ENVIRONMENT=staging SOURCE_AUTHORITY=candidate \
   INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json \
   APPLICATION_HANDOFF_REQUEST=/private/path/application-handoff-request.v1.json

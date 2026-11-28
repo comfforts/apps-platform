@@ -23,6 +23,7 @@ from infrastructure.operator.integration import (
     RegistrationLifecycleResult,
 )
 from infrastructure.operator.local_application_handoff import (
+    ApplicationHandoffCheckResult,
     ApplicationHandoffPublication,
 )
 from infrastructure.operator.project_connections import ProjectLifecycleResult
@@ -138,6 +139,15 @@ class Handoff:
             "/private/application-attachment-bundle.v3.json",
             "sha256:" + ("4" * 64),
             "/private/registration-intent.v3.json",
+        )
+
+    def check(self, integration_bundle, handoff_request):  # type: ignore[no-untyped-def]
+        self.arguments = (integration_bundle, handoff_request)
+        return ApplicationHandoffCheckResult(
+            "ready",
+            "fixture-multi-attachment",
+            3,
+            ("web", "api"),
         )
 
 
@@ -276,15 +286,15 @@ class IntegrationCliTest(unittest.TestCase):
         self.assertIn("No provider or route was changed", diagnostics.getvalue())
         self.assertIsNotNone(handoff.arguments)
 
-    def test_application_handoff_rejects_invocation_authority_mismatch(self) -> None:
+    def test_application_handoff_check_compiles_without_publication(self) -> None:
         handoff = Handoff()
         output = io.StringIO()
-        with redirect_stdout(output), redirect_stderr(io.StringIO()):
+        diagnostics = io.StringIO()
+        with redirect_stdout(output), redirect_stderr(diagnostics):
             code = main(
                 [
-                    "application-handoff",
+                    "application-handoff-check",
                     "--environment", "staging",
-                    "--source-authority", "candidate",
                     "--integration-bundle",
                     str(
                         VECTORS
@@ -300,9 +310,46 @@ class IntegrationCliTest(unittest.TestCase):
             )
         result = json.loads(output.getvalue())
 
-        self.assertEqual(code, 2)
-        self.assertEqual(result["blockers"], ["APPLICATION_HANDOFF_INPUT_INVALID"])
-        self.assertIsNone(handoff.arguments)
+        self.assertEqual(code, 0)
+        self.assertEqual(result["outcome"], "ready")
+        self.assertEqual(result["attachment_ids"], ["web", "api"])
+        self.assertNotIn("attachment_bundle_path", result)
+        self.assertIn("without publishing files", diagnostics.getvalue())
+
+    def test_application_handoff_rejects_invocation_authority_mismatch(self) -> None:
+        for operation in ("application-handoff-check", "application-handoff"):
+            with self.subTest(operation=operation):
+                handoff = Handoff()
+                output = io.StringIO()
+                with redirect_stdout(output), redirect_stderr(io.StringIO()):
+                    code = main(
+                        [
+                            operation,
+                            "--environment", "staging",
+                            "--source-authority", "candidate",
+                            "--integration-bundle",
+                            str(
+                                VECTORS
+                                / "platform-integration-bundle.staging.synthetic.v3.json"
+                            ),
+                            "--application-handoff-request",
+                            str(
+                                VECTORS
+                                / "application-handoff-request.staging.multi.synthetic.v1.json"
+                            ),
+                        ],
+                        application_handoff_factory=(
+                            lambda _path, _authority: handoff
+                        ),
+                    )
+                result = json.loads(output.getvalue())
+
+                self.assertEqual(code, 2)
+                self.assertEqual(
+                    result["blockers"],
+                    ["APPLICATION_HANDOFF_INPUT_INVALID"],
+                )
+                self.assertIsNone(handoff.arguments)
 
     def test_platform_register_is_the_only_route_activation_command(self) -> None:
         integration = Integration()

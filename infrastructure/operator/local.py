@@ -1192,15 +1192,15 @@ def build_local_integration(
     )
 
 
-def build_local_application_handoff_check(
+def build_local_application_integration_check(
     project_root: Path,
     state_root: Path,
     source_authority: str = "accepted",
 ):
-    """Construct the read-only application handoff readiness checker."""
+    """Construct the provider-backed application integration readiness checker."""
 
-    from infrastructure.operator.application_handoff_check import (
-        ApplicationHandoffCheck,
+    from infrastructure.operator.application_integration_check import (
+        ApplicationIntegrationCheck,
     )
     from infrastructure.operator.local_project_connections import (
         GcloudApplicationProjectProvider,
@@ -1223,7 +1223,7 @@ def build_local_application_handoff_check(
         state_root,
         terminal,
     )
-    return ApplicationHandoffCheck(
+    return ApplicationIntegrationCheck(
         build_local_deployment_check(
             resolved_project,
             verified.state_root,

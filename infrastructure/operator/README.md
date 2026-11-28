@@ -37,7 +37,7 @@ make fixture-project-bootstrap \
 make platform-connect-project \
   ENVIRONMENT=staging \
   APPLICATION_PROJECT_ID=comfforts-fixtures-nonprod
-make application-handoff-check \
+make application-integration-check \
   ENVIRONMENT=staging \
   APPLICATION_PROJECT_ID=comfforts-fixtures-nonprod \
   APPLICATION_ID=fixture-authenticated \
@@ -60,6 +60,10 @@ make fixture-deploy \
   APPLICATION_ID=fixture-authenticated \
   CATALOGUE_VISIBILITY=unlisted \
   INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json
+make application-handoff-check \
+  ENVIRONMENT=staging \
+  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json \
+  APPLICATION_HANDOFF_REQUEST=/private/path/application-handoff-request.v1.json
 make application-handoff \
   ENVIRONMENT=staging \
   INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json \
@@ -124,9 +128,10 @@ no later tab is opened silently.
 `fixture-deploy` is only the application-owned deployment step. It consumes an existing
 project-scoped Platform Integration Bundle, deploys or reconciles the selected fixture in the
 dedicated fixture project, reads its Terraform attachment references, and publishes one canonical
-Application Handoff Request. `application-handoff` is credential-free and application-neutral: it
-combines that request with the exact integration bundle, derives platform-owned posture, validates
-the complete family, and publishes the canonical Platform Integration Bundle, Application
+Application Handoff Request. `application-handoff-check` is credential-free, application-neutral,
+and non-writing: it combines that request with the exact integration bundle and runs the generic
+compiler. `application-handoff` repeats that compiler path, derives platform-owned posture,
+validates the complete family, and publishes the canonical Platform Integration Bundle, Application
 Attachment Bundle, and registration intent. Registration remains the separate `platform-register`
 operation.
 The three existing fixtures retain Version 2. `fixture-multi-attachment` requires Version 3 and
@@ -196,15 +201,16 @@ malformed, and provider-unavailable results remain distinct safe blocker classes
 exact typed phrase and retains initialized control so an empty private journal cannot enable owner
 rebootstrap.
 
-`application-handoff-check` and `platform-outputs` require explicit Identity Delivery: `none` or
+`application-integration-check` and `platform-outputs` require explicit Identity Delivery: `none` or
 `optional` for public admission and `required` for authenticated or restricted admission.
 They emit Version 2 by default; `HANDOFF_VERSION=3` explicitly selects the complete attachment-set
 contract and is required when the application will return any additional attachment.
 `fixture-deploy` consumes that decision and requires the application-owned
 `CATALOGUE_VISIBILITY=<listed|unlisted>` registration choice in its Application Handoff Request.
-Catalogue visibility is not an input to `application-handoff-check` or `platform-outputs`.
-`application-handoff` accepts the same request contract for fixtures and real applications, so a
-visibility change produces a different request and compiled family.
+Catalogue visibility is not an input to `application-integration-check` or `platform-outputs`.
+`application-handoff-check` and `application-handoff` accept the same request contract for fixtures
+and real applications, so a visibility change produces a different request and compiled family.
+The check writes no files; publication repeats the same compiler path.
 `platform-register` requires one exact V2 or V3 integration, attachment, and intent relationship;
 it accepts no independent identity-policy argument. For V3 it reads every root/additional target,
 returns ordered redacted attachment-ID/code failures, and publishes nothing unless the whole set
@@ -240,7 +246,7 @@ provider-action, checkpoint-execution, approval, or lifecycle-state write method
 the result grants no operational authority. Default deployment consumes this result before approval
 or mutation and still creates fresh exact plans for execution.
 
-`application-handoff-check` consumes the platform-ready result without interpreting stage names,
+`application-integration-check` consumes the platform-ready result without interpreting stage names,
 then reads the named application project, its required services, Shared VPC and subnet grants,
 bundle inputs, and requested access-mode and identity projection. The command publishes no bundle,
 arms no apply path, and writes no operational lifecycle state. Run it immediately before

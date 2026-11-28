@@ -132,6 +132,9 @@ reusable platform behavior.
 - One independent Fixture Application State root owns both services of the fourth fixture. A
   fixture-scoped qualification interface records its own source-bound result and status; it does
   not rerun, replace, or broaden the platform-wide qualification result.
+- The fourth fixture remains active during the original three-fixture platform qualification but
+  does not enter that suite's policy, fixture-revision, browser, membership, or rollback claims.
+  Each closed fixture retains its established catalogue visibility.
 - Atomic validation and activation prevent a frontend-only or backend-only generation from
   becoming current.
 - Existing fixtures and their qualified Version 2 handoffs remain truthful compatibility evidence;

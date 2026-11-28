@@ -257,7 +257,8 @@ provider token, or member record.
 Before the first real adoption, all four fixture profiles must exchange Version 3 families without
 changing the application behavior, policy, runtime, or state of `fixture-public`,
 `fixture-authenticated`, or `fixture-restricted`. Register `fixture-multi-attachment` first; the
-other three then use root-only V3 families. The fourth fixture is authenticated with required
+other three then use root-only V3 families. Public and restricted remain listed; authenticated and
+multi-attachment remain unlisted. The fourth fixture is authenticated with required
 Identity Delivery and unlisted catalogue visibility. Its single independent Application State root
 owns the required `web` frontend Cloud Run target at `/` and a distinct dummy `api` backend target
 at `/api`.
@@ -268,6 +269,8 @@ Registration Generation; it records separate least-data fixture evidence and sta
 rerun the three-fixture platform suite, change platform qualification status, exercise member
 lifecycle, or qualify Finance Assistant. Real-application adoption requires both exact results and
 cannot use either as a substitute for the other.
+The fourth fixture may remain active while `platform-qualify` selects only the original three; its
+registration neither enters nor blocks that platform-wide result.
 
 ## Build application identity and permissions
 

@@ -1,6 +1,6 @@
 # <u>App Platform threat model</u>
 
-Version 1.31 | Status: ADR-015 controls are implemented and Candidate-qualified by AP-M9-W10;
+Version 1.32 | Status: ADR-015 controls are implemented and Candidate-qualified by AP-M9-W10;
 AP-M9-W11 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 multi-attachment contract, every-target
 readback, atomic activation, all-fixture Version 3 compatibility, fourth-fixture repository controls,
@@ -1012,6 +1012,10 @@ not qualify Version 3 or a frontend/backend adoption. The provider-backed contro
 fourth authenticated application with a required frontend root and additional dummy API target,
 both owned by one independent Application State root. The three already qualified fixtures remain
 unchanged so a plural-handoff test cannot silently rewrite their established policy or evidence.
+Their closed catalogue visibility is validated before fixture deployment and again when the
+platform qualifier reads the active generation. The fourth fixture remains active and bound by
+that generation's digest, but it is excluded from the original suite's policy and evidence
+projection so it can neither block nor silently broaden the platform result.
 The repository implementation binds both services to one application audience, emits only safe
 target markers, reads both target references during fixture deployment and both provider targets
 during registration or status, and requires both absent after that

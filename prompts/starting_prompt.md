@@ -76,6 +76,9 @@ qualification, fixture source, complete handoff, both targets, and active Regist
 uses injected provider, browser, route, failure, and evidence seams; and stores separate least-data
 fixture evidence and status. It does not rerun or overwrite platform qualification, exercise member
 lifecycle, or claim platform-wide rollback. The implementation slice did not invoke a provider.
+Keep the fourth fixture active without admitting it to the original three-fixture platform suite,
+and preserve the closed catalogue policy: public and restricted listed, authenticated and
+multi-attachment unlisted. Reject a mismatched fixture deployment before side effects.
 
 After Slice 6 merges to the integration branch, the next work is the separately authorized
 Candidate Source fixture operation. Deploy and register `fixture-multi-attachment` first, then the

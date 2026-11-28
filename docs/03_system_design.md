@@ -1,6 +1,6 @@
 # <u>App Platform system design</u>
 
-Version 1.30 | Status: ADR-015 implemented and Candidate-qualified by AP-M9-W10; AP-M9-W11
+Version 1.31 | Status: ADR-015 implemented and Candidate-qualified by AP-M9-W10; AP-M9-W11
 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 Version 3 schemas, relationship validation,
 every-target readback, atomic Version 2 projection, and the fourth fixture application are
@@ -640,6 +640,14 @@ or claim that the successor Registration Generation was platform-qualified. Cros
 readiness is the conjunction of the exact prior platform result and the exact fourth-fixture
 result; neither record is rewritten to imply the other. This qualifies the plural platform
 interface without making the fixture a model for Finance Assistant behavior.
+
+The platform-wide qualification reader selects exactly `fixture-public`,
+`fixture-authenticated`, and `fixture-restricted` from the complete active Registration
+Generation. `fixture-multi-attachment` and unrelated applications remain active and digest-bound
+but do not enter that result's fixture policies or revisions. The closed fixture deployment and
+qualification profiles require public and restricted catalogue visibility to be `listed`, and
+authenticated and multi-attachment visibility to be `unlisted`; an operator-supplied mismatch
+fails before an Application State deployment begins.
 
 ## <u>Lifecycle and atomic change</u>
 

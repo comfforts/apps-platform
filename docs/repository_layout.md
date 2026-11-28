@@ -1,6 +1,6 @@
 # App Platform repository layout
 
-Version 2.24 | Status: canonical dedicated repository; ADR-015 implemented and Candidate-qualified
+Version 2.26 | Status: canonical dedicated repository; ADR-015 implemented and Candidate-qualified
 by AP-M9-W10; AP-M9-W11 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; AP-M9-W12 target-stage validation, ADR-017 Version 3
 contracts, atomic multi-target projection, the fourth fixture application, its separate
@@ -30,7 +30,7 @@ permission to create a resource or perform an external action.
 | `infrastructure/tools/` | credential-free dependency setup and static validation |
 | `infrastructure/config/` | AP-M7 non-secret configuration contracts and deterministic validation |
 | `infrastructure/config/profiles/` | small reviewed staging and disabled-production environment profiles |
-| [`infrastructure/operator/`](../infrastructure/operator/README.md) | linear Python preflight, preparation, local-only active-operation cancellation, exact-plan deployment, application integration, member lifecycle, cleanup-safe member qualification, atomic progress, status, resume, external-effect adapters, and thin CLI |
+| [`infrastructure/operator/`](../infrastructure/operator/README.md) | linear Python preflight, preparation, local-only active-operation cancellation, exact-plan deployment, application integration, member lifecycle, cleanup-safe member qualification, atomic progress, credential-free generation status, resume, external-effect adapters, and thin CLI |
 | `infrastructure/backend/` | AP-M9-W5 backend rendering, lineage, operation authority, plan policy, and fake command integration |
 | `infrastructure/terraform/bootstrap/` | state-bucket owner root with closed bootstrap phase output |
 | `infrastructure/terraform/platform/` | phased foundation and Shared Edge configuration on one Platform State lineage |
@@ -130,7 +130,10 @@ bucket with the distinct `fixtures/fixture-multi-attachment` prefix. The impleme
 `fixture-qualify` target sits over a fixture-scoped qualification module and writes its result and
 status separately from `platform-qualify`. The existing three fixture roots and qualification
 record remain unchanged; their fixture profiles now accept root-only Version 3 while retaining
-Version 2 compatibility. The slice did not invoke a provider or produce Live qualification
+Version 2 compatibility. Closed fixture catalogue policy is enforced in the fixture lifecycle and
+platform qualification readback. The original platform suite selects only those three fixtures;
+the active fourth remains exclusively under the separate qualifier. The slice did not invoke a
+provider or produce Live qualification
 evidence; those Candidate and Accepted operations remain separate gates.
 
 ## AP-M9 capability locations

@@ -1,6 +1,6 @@
 # <u>App Platform evaluation strategy</u>
 
-Version 0.38 | Status: AP-M9-W10 Version 2 Candidate Source qualification complete; AP-M9-W11
+Version 0.40 | Status: AP-M9-W10 Version 2 Candidate Source qualification complete; AP-M9-W11
 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 Version 3 contract validation and atomic
 multi-target operator projection plus the fourth fixture application and separate qualifier are
@@ -1843,6 +1843,10 @@ with only `verification_keys_unavailable` in its diagnostic event.
 
 For the W12 fourth fixture, invoke `fixture-qualify` separately from `platform-qualify` after exact
 readback of the Accepted Source platform qualification and the active fourth-fixture registration.
+Keep the fourth fixture active while the platform-wide reader selects and evaluates only the
+original public, authenticated, and restricted fixtures. Prove that the additional registration
+does not enter or block their platform result, and that a changed closed catalogue visibility is
+rejected before fixture deployment and by qualification readback.
 Prove `/fixture-multi-attachment` reaches the frontend, `/fixture-multi-attachment/api` reaches the
 dummy backend, and `/fixture-multi-attachment/apix` remains on the frontend. Complete login once
 through the authenticated route and prove both targets independently verify the same
@@ -1911,6 +1915,13 @@ owner access, actual failures and blocked stages, provider/state/ownership agree
 detection, operator-attested versus verified labels, and final source-bound status. A missing,
 malformed, expired, mismatched, skipped, or prohibited record fails rather than being waived or
 reconstructed.
+
+Deterministically verify that `platform-generation-status` reads the completed runtime-activation
+generation and parses the current generation directly from the revision in the local
+current-generation pointer without proposal reconciliation, credentials, provider access, or
+mutation. It must print both valid values when registration has advanced beyond the last platform
+deployment, fail immediately with neither value if either required pointer file is absent, and
+block each malformed or duplicate source independently.
 
 #### AP-EVAL-M9-10 · First real-application staging adoption
 

@@ -35,16 +35,18 @@ provider-backed rollout.
 
 ## Fixture profiles
 
-| Application ID | Admission Mode | Identity Delivery | Expected application behavior |
-| --- | --- | --- | --- |
-| `fixture-public` | `public` | `none` or `optional` | `none` accepts anonymous requests and receives no platform assertion. `optional` still accepts anonymous requests and independently verifies an assertion when a visitor deliberately establishes Platform Identity. |
-| `fixture-authenticated` | `authenticated` | `required` | Requires and independently verifies Platform Identity. Platform Membership is irrelevant. |
-| `fixture-restricted` | `restricted` | `required` | Receives requests only after the Shared Edge verifies Platform Identity and current active Platform Membership; the fixture still independently verifies the resulting assertion. |
-| `fixture-multi-attachment` | `authenticated` | `required` | Uses one application identity and audience across distinct `web` and `api` targets, each returning only its safe target marker after independent assertion verification. |
+| Application ID | Admission Mode | Identity Delivery | Catalogue | Expected application behavior |
+| --- | --- | --- | --- | --- |
+| `fixture-public` | `public` | `none` or `optional` | `listed` | `none` accepts anonymous requests and receives no platform assertion. `optional` still accepts anonymous requests and independently verifies an assertion when a visitor deliberately establishes Platform Identity. |
+| `fixture-authenticated` | `authenticated` | `required` | `unlisted` | Requires and independently verifies Platform Identity. Platform Membership is irrelevant. |
+| `fixture-restricted` | `restricted` | `required` | `listed` | Receives requests only after the Shared Edge verifies Platform Identity and current active Platform Membership; the fixture still independently verifies the resulting assertion. |
+| `fixture-multi-attachment` | `authenticated` | `required` | `unlisted` | Uses one application identity and audience across distinct `web` and `api` targets, each returning only its safe target marker after independent assertion verification. |
 
 Admission is not application feature authorization. A `fixture-ready` response proves only that
 the request reached the synthetic runtime under the selected platform policy. The fixtures contain
 no real user database, provider authorization, product role, or Feature Entitlement.
+`fixture-deploy` rejects a catalogue choice that differs from this closed qualification profile
+before it builds or deploys the fixture.
 
 ### Multi-attachment fixture
 

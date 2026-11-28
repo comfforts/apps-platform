@@ -1,6 +1,6 @@
 # AP-M9-W12 · First real-application staging adoption qualification
 
-Version 0.12 | Status: in progress after Accepted Source staging platform and fixture qualification
+Version 0.14 | Status: in progress after Accepted Source staging platform and fixture qualification
 completed at `b43333756b509d0f35cb82938a13f6abc459f7c4`; Slices 1–6 implement target-stage validation,
 ADR-017 Version 3 contracts, atomic multi-target registration projection, and the fourth fixture
 application plus its separate qualification interface, then decompose fixture deployment from the
@@ -215,6 +215,8 @@ operation, and qualification remain separate states.
 
 Keep the existing `fixture-public`, `fixture-authenticated`, and `fixture-restricted` application
 behavior, routes, admission, identity policy, runtimes, state roots, and prior evidence unchanged.
+Preserve their closed catalogue visibility: public and restricted remain listed, while
+authenticated remains unlisted. Reject an operator-supplied mismatch before fixture deployment.
 Make each fixture profile accept a Version 3 Platform Integration Bundle and emit a root-only
 Version 3 family while retaining explicit Version 2 compatibility. Add
 `fixture-multi-attachment` as a fourth application with route `/fixture-multi-attachment`,
@@ -258,6 +260,9 @@ Freeze that exact passing integration revision before the cumulative pull reques
 to `main`, rerun the same operation from clean Accepted Source and require the accepted result
 before Slice 7. Either result qualifies only the plural fixture interface under its named Source
 Authority; it does not qualify Finance Assistant or any other real application.
+The fourth fixture remains active in the complete Registration Generation while the platform-wide
+reader selects only the original three fixture policies and revisions. Its presence must neither
+block that result nor enter its browser, membership, rollback, or evidence claims.
 
 ### Slice 6 · Generic application handoff compiler and fixture deployment decomposition
 
@@ -288,6 +293,12 @@ separate accepted-registration record and exact digest joins. Update schemas, ve
 operator documentation, runbooks, fakes, and deterministic tests together. Preserve
 `platform-register` as the only provider-read target validator and route activator. This slice runs
 no external operation and does not add a generic application deployer.
+
+Expose a credential-free `platform-generation-status` reader for application handoff preparation.
+It reports the generation retained by completed deployment progress separately from the active
+generation parsed directly from the current pointer's revision without proposal reconciliation,
+permits their expected post-registration difference, fails fast if either required pointer file
+is absent, and fails each malformed private binding independently.
 
 ### Slice 7 · Selected application-owned adoption implementation
 
@@ -374,10 +385,14 @@ The repository-only slices must deterministically verify:
 - unchanged validity and behavior for the three existing fixtures;
 - root-only Version 3 deployment, compilation, registration, and qualification for each of the
   three existing fixtures while their explicit Version 2 compatibility remains readable;
+- exact closed catalogue visibility for all four fixture profiles, rejected before deployment and
+  reread by qualification;
 - the fourth fixture's authenticated `web` root plus distinct dummy `api` backend, one Application
   State root, complete Version 3 handoff, `/api` longest-match selection, and `/apix` root selection;
 - separate `fixture-qualify` evidence and status that cannot overwrite or broaden
   `platform-qualify`;
+- platform qualification of only the original three fixtures while the separately qualified
+  fourth fixture remains active in the bound generation;
 - full-set replacement, retained predecessor, app-wide detach, rollback, and preservation of
   unrelated registrations; and
 - credential-free, network-free, non-mutating default verification.

@@ -1,6 +1,6 @@
 # <u>App Platform product requirements</u>
 
-Version 0.11 | Status: requirements authority through the AP-M9 operator lifecycle; ADR-015 is
+Version 0.12 | Status: requirements authority through the AP-M9 operator lifecycle; ADR-015 is
 implemented; ADR-017 and Version 3 fixture compatibility are implemented for AP-M9-W12; AP-M9-W11 Accepted Source staging
 platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; real-application adoption, destructive recovery, and
@@ -137,6 +137,11 @@ and ownership policy.
 Its qualification must use a fixture-scoped operator action and source-bound result separate from
 platform-wide qualification. It must consume the exact platform qualification as a read-only
 prerequisite and must not rerun, overwrite, or broaden that platform result.
+The original three-fixture platform qualification must continue to select only the public,
+authenticated, and restricted fixtures while the fourth fixture remains active in the same
+Registration Generation.
+Fixture deployment and qualification must preserve the established catalogue policy: public and
+restricted are listed; authenticated and multi-attachment are unlisted.
 
 ### AP-PR-009 · Explicit application adoption
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 import unittest
 
@@ -146,7 +147,10 @@ def _request(
         expected_platform_source_revision=PLATFORM_SOURCE,
         expected_platform_generation=2,
         catalogue_visibility=(
-            "unlisted" if application_id == "fixture-multi-attachment" else "listed"
+            "unlisted"
+            if application_id
+            in {"fixture-authenticated", "fixture-multi-attachment"}
+            else "listed"
         ),
         source_authority="candidate",
         integration_bundle=bundle,
@@ -166,9 +170,11 @@ class Terminal:
 
 class Commands:
     def __init__(self) -> None:
+        self.builds = 0
         self.deployments = 0
 
     def build_image(self, request: FixtureImageRequest) -> FixtureImageReadback:
+        self.builds += 1
         return FixtureImageReadback(
             f"us-west1-docker.pkg.dev/{FIXTURES_PROJECT_ID}/"
             "app-platform-images/fixture@sha256:" + ("4" * 64),
@@ -305,6 +311,25 @@ class FixtureDeploymentLifecycleTest(unittest.TestCase):
 
                 self.assertEqual(result.outcome, "deployed")
                 self.assertEqual(result.blockers, ())
+
+    def test_closed_fixture_catalogue_visibility_fails_before_deployment(self) -> None:
+        commands = Commands()
+        request = _request(
+            _bundle("fixture-authenticated"),
+            "fixture-authenticated",
+        )
+
+        result = FixtureSuiteLifecycle(commands).deploy(
+            replace(request, catalogue_visibility="listed")
+        )
+
+        self.assertEqual(result.outcome, "blocked")
+        self.assertEqual(
+            result.blockers,
+            ("FIXTURE_CATALOGUE_VISIBILITY_MISMATCH",),
+        )
+        self.assertEqual(commands.builds, 0)
+        self.assertEqual(commands.deployments, 0)
 
     def test_single_target_fixture_retains_explicit_version_2_compatibility(self) -> None:
         result = FixtureSuiteLifecycle(Commands()).deploy(

@@ -155,6 +155,12 @@ handoff family. Its fixture-scoped qualification result remains separate from
 `platform-qualify` and from real Application Adoption evidence. The interface is implemented; no
 Candidate or Accepted result has yet been produced.
 
+The closed fixture profiles require `fixture-public` and `fixture-restricted` to remain listed and
+`fixture-authenticated` and `fixture-multi-attachment` to remain unlisted. A mismatched
+`CATALOGUE_VISIBILITY` is rejected before fixture deployment. `platform-qualify` continues to
+evaluate only the original three fixtures even while the separately qualified fourth fixture is
+active in the same Registration Generation.
+
 ## How the platform works
 
 The environment and application lifecycles meet through two non-secret, digest-bound bundles:
@@ -685,6 +691,7 @@ accepted qualification, deploy and qualify the platform from clean current `main
 | `make platform-deploy ENVIRONMENT=<name>` | Run platform readiness, stop on an unreadable or invalid check, then reuse or prepare approval and reconcile fresh exact plans, checkpoints, and readback |
 | `make platform-deploy-check ENVIRONMENT=<name> SOURCE_AUTHORITY=<authority>` | Classify platform readiness from required services, working-tree state compatibility, provider readback, and lock-free plan policy without mutation |
 | `make platform-status ENVIRONMENT=<name>` | Report checkout, recorded deployment, active runtime, execution, and qualification state without mutation |
+| `make platform-generation-status ENVIRONMENT=<name>` | Print the generation encoded directly in deployment progress and the current-generation pointer without proposal reconciliation, credentials, or mutation |
 | `make platform-member-identify ENVIRONMENT=<name>` | Confirm a browser login, recover only that Visitor's opaque member reference, and read its exact lifecycle without listing or mutation |
 | `make fixture-project-bootstrap ENVIRONMENT=staging FIXTURES_PROJECT_ID=<project-id> FIXTURES_PROJECT_NAME="<display-name>"` | Idempotently create or repair the selected fixture application project, state bucket, and image repository; read back its provider-assigned project number; create no runtime or route |
 | `make platform-connect-project ...` | Attach one existing application project to the platform Shared VPC and record the verified connection; create no runtime or route |
@@ -698,7 +705,7 @@ accepted qualification, deploy and qualify the platform from clean current `main
 | `make platform-qualify ENVIRONMENT=<name> OWNER_MEMBER_REFERENCE=<opaque-reference>` | Evaluate the exact platform and fixture revisions, exercise and clean up one temporary second member, require the reviewed owner-only baseline, then—with explicit rollback and restoration confirmations—exercise the reviewed predecessor only after every prerequisite passes; write redacted evidence without member references |
 | `make fixture-qualify ENVIRONMENT=staging APPLICATION_ID=fixture-multi-attachment` | Qualify only the fourth fixture's two-target handoff and routes against the exact readable platform qualification; write separate fixture evidence and never invoke or overwrite `platform-qualify` |
 | `make platform-destroy ENVIRONMENT=<name>` | Compile, confirm, execute, and resume safe platform destruction |
-| `make fixture-deploy ENVIRONMENT=staging APPLICATION_ID=<id> CATALOGUE_VISIBILITY=<listed\|unlisted> INTEGRATION_BUNDLE=<path>` | Consume an existing project-scoped bundle, deploy one selected fixture, write its canonical Application Handoff Request, and stop before compilation or registration |
+| `make fixture-deploy ENVIRONMENT=staging APPLICATION_ID=<id> CATALOGUE_VISIBILITY=<listed\|unlisted> INTEGRATION_BUNDLE=<path>` | Require the selected fixture's closed catalogue policy, consume an existing project-scoped bundle, deploy that fixture, write its canonical Application Handoff Request, and stop before compilation or registration |
 | `make fixture-status ENVIRONMENT=staging [APPLICATION_ID=<id>]` | Report active catalogue visibility and reconcile registration, target posture, and live HTTPS route for every fixture by default, or one selected fixture, without mutation |
 | `make fixture-destroy ENVIRONMENT=staging APPLICATION_ID=<id>` | After `platform-detach`, destroy only one fixture's Application State |
 

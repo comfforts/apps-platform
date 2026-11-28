@@ -1,10 +1,11 @@
 # App Platform implementation plan index
 
-Version 0.13 | Status: canonical plan router through AP-M9-W14; AP-M9-W11 Accepted Source
+Version 0.14 | Status: canonical plan router through AP-M9-W14; AP-M9-W11 Accepted Source
 qualification complete; AP-M9-W12 target-stage validation, Version 3 contracts, and atomic
 multi-target projection plus the fourth fixture application, all-fixture Version 3 compatibility,
-and separate qualification interface implemented; Candidate/Accepted fixture qualification
-operations and real-application adoption are next
+and separate qualification interface implemented; Candidate readiness preserves closed catalogue
+policy and the original three-fixture platform suite;
+Candidate/Accepted fixture qualification operations and real-application adoption are next
 
 This directory is the canonical router for App Platform delivery plans. Requirements and accepted
 architecture decisions define required behavior and durable choices. A delivery plan defines how a

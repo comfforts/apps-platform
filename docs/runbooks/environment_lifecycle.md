@@ -243,6 +243,7 @@ Run:
 
 ```bash
 make platform-status ENVIRONMENT=staging
+make platform-generation-status ENVIRONMENT=staging
 ```
 
 Status reports the current checkout source, the source recorded by the last deployment operation,
@@ -252,6 +253,21 @@ repository. These three source revisions can legitimately differ during candidat
 status reports their alignment as diagnostics rather than treating every difference as a failed
 read. An unreadable or internally inconsistent record remains a blocker. A deployed resource is
 not necessarily qualified; status reports those states separately.
+
+`platform-generation-status` reads only private operator files and prints
+`current_progress_generation` from the completed deployment's `runtime-activation` output plus
+`current_generation` parsed directly from the revision named in `generations/current.v1.json`.
+It does not follow that pointer into a proposal or reconcile either value against another record.
+The numbers can legitimately differ after one or more application registrations advance the
+active Registration Generation without another platform deployment. Missing, malformed, or
+duplicate records fail with a source-specific blocker; a missing `current-progress.v1.json` or
+`generations/current.v1.json` fails immediately and reports neither value. The command does not use
+credentials, access a provider, or change state.
+
+`ENVIRONMENT` selects the independent staging or production record family. Candidate Source and
+Accepted Source are authorities over operations in the same staging environment, not separate
+`staging-candidate` and `staging-release` environments, so they do not select different generation
+pointers. Their qualification evidence remains separated by Source Authority.
 
 ## Administer platform members
 
@@ -441,8 +457,8 @@ For W12, register `fixture-multi-attachment` first, then repeat for the public, 
 restricted fixtures with `HANDOFF_VERSION=3`, the matching admission mode and route, and
 `IDENTITY_DELIVERY=required` for the protected fixtures. Public handoffs may use `none` or explicit `optional`; no
 public opt-in is inferred from a Platform Session.
-Each fixture deployment also requires the application-owned
-`CATALOGUE_VISIBILITY=<listed|unlisted>` choice. Catalogue visibility is absent from
+Each fixture deployment also requires the reviewed application-owned
+`CATALOGUE_VISIBILITY=<listed|unlisted>` choice matching its closed fixture profile. Catalogue visibility is absent from
 `application-integration-check` and `platform-outputs` because it belongs to the reviewed registration
 intent rather than platform readiness or the integration bundle. Changing visibility requires a
 fresh Application Handoff Request and compiled family, while an unchanged live fixture runtime and
@@ -565,6 +581,9 @@ Qualification checks the exact source, specification, final deployment progress,
 resources, DNS and TLS behavior, catalogue and routing, admission and identity, assertion
 verification, direct-origin denial, isolation, streaming behavior, rollback readiness, and
 redaction. It records only approved, redacted evidence.
+The platform-wide suite selects only `fixture-public`, `fixture-authenticated`, and
+`fixture-restricted`. An active `fixture-multi-attachment` remains in the complete Registration
+Generation but neither enters nor blocks this result; qualify it later with `fixture-qualify`.
 
 The owner reference is the opaque value returned by the separately confirmed owner-bootstrap
 operation and retained privately by the operator. Qualification first verifies that it identifies
@@ -812,13 +831,15 @@ make platform-status ENVIRONMENT=staging SOURCE_AUTHORITY=candidate
 Repeat that exact check, output, fixture deployment, application handoff, inspection, registration, fixture status, and
 platform status sequence for:
 
-| Fixture | `ACCESS_MODE` | `IDENTITY_DELIVERY` | `ROUTE_INTENT` |
-| --- | --- | --- | --- |
-| `fixture-public` | `public` | `none`, then `optional` | `/fixture-public` |
-| `fixture-authenticated` | `authenticated` | `required` | `/fixture-authenticated` |
-| `fixture-restricted` | `restricted` | `required` | `/fixture-restricted` |
+| Fixture | `ACCESS_MODE` | `IDENTITY_DELIVERY` | `CATALOGUE_VISIBILITY` | `ROUTE_INTENT` |
+| --- | --- | --- | --- | --- |
+| `fixture-public` | `public` | `none`, then `optional` | `listed` | `/fixture-public` |
+| `fixture-authenticated` | `authenticated` | `required` | `unlisted` | `/fixture-authenticated` |
+| `fixture-restricted` | `restricted` | `required` | `listed` | `/fixture-restricted` |
 
-Use `HANDOFF_VERSION=3` for every row. Use the newly reported active Registration Generation after each successful registration; do not
+Use the exact `CATALOGUE_VISIBILITY` in each row; the closed fixture profile rejects a mismatch
+before deployment. Use `HANDOFF_VERSION=3` for every row. Use the newly reported active
+Registration Generation after each successful registration; do not
 reuse the generation number from the preceding fixture. Each Version 3 fixture handoff projects
 into one complete Version 2 successor generation and preserves every unaffected Version 2 route. A
 mixed-version bundle family, stale generation, edited artifact, or failed target readback is a stop

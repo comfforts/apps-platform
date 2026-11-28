@@ -29,6 +29,7 @@ make platform-preflight-check ENVIRONMENT=staging SOURCE_AUTHORITY=candidate
 make platform-deploy-check ENVIRONMENT=staging SOURCE_AUTHORITY=candidate
 make platform-prepare ENVIRONMENT=staging
 make platform-status ENVIRONMENT=staging
+make platform-generation-status ENVIRONMENT=staging
 make platform-deploy ENVIRONMENT=staging
 make fixture-project-bootstrap \
   ENVIRONMENT=staging \
@@ -115,6 +116,20 @@ the last deployment operation, and the source serving the active Shared Edge sep
 differences are source diagnostics, not command failures; unreadable or inconsistent lifecycle
 state remains a blocker.
 
+`platform-generation-status` is a narrower credential-free private-state reader. It prints the
+generation recorded by the completed deployment runtime activation as
+`current_progress_generation` and parses `current_generation` directly from the revision named by
+`generations/current.v1.json`. It does not follow the pointer into a proposal or reconcile either
+number against another record. Application registration can advance the second value without
+another platform deployment, so unequal valid values are informational.
+A missing `current-progress.v1.json` or `generations/current.v1.json` fails immediately and reports
+neither value. Malformed or duplicate content fails with a source-specific blocker, and
+the command performs no provider call or write.
+
+`ENVIRONMENT` selects the staging or production private record family. Candidate and Accepted
+Source operate against the same staging environment rather than separate candidate/release
+environments, so Source Authority does not fork either generation pointer.
+
 `platform-qualify` requires the privately retained opaque reference for the reviewed active owner.
 It asks for separate `y/N` approval before each of its three routing-identity browser invocations.
 Those invocations clear any stale Platform Session and authenticate, reuse the session for the
@@ -141,6 +156,10 @@ explicit Version 2 compatibility. `fixture-multi-attachment` requires Version 3 
 required `web` root plus the optional `api` target as one atomic family. Its candidate
 deployment uses `environment=qualification`; its Accepted Source release deployment uses
 `environment=staging`.
+The closed profiles also fix catalogue visibility: public and restricted are listed;
+authenticated and multi-attachment are unlisted. `fixture-deploy` rejects a mismatch before image
+or Terraform execution. `platform-qualify` selects only the original three fixtures from the
+complete active generation; the fourth remains active but belongs only to `fixture-qualify`.
 
 On success, fixture deployment and application handoff each print a concise human-readable
 completion message in addition to machine-readable JSON and explicitly say that the fixture is not
@@ -212,7 +231,8 @@ They emit Version 2 by default for compatibility; every W12 fixture operation ex
 the active Version 2 registration runtime, while the application-scoped check and output commands
 select the V2 or V3 cross-owner document family.
 `fixture-deploy` consumes that decision and requires the application-owned
-`CATALOGUE_VISIBILITY=<listed|unlisted>` registration choice in its Application Handoff Request.
+`CATALOGUE_VISIBILITY=<listed|unlisted>` registration choice to match the closed fixture profile
+in its Application Handoff Request.
 Catalogue visibility is not an input to `application-integration-check` or `platform-outputs`.
 `application-handoff-check` and `application-handoff` accept the same request contract for fixtures
 and real applications, so a visibility change produces a different request and compiled family.

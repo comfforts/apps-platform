@@ -47,6 +47,7 @@ from infrastructure.operator.local import (
     build_local_qualification,
 )
 from infrastructure.operator.local_handoffs import LocalApplicationHandoffs
+from infrastructure.operator.local_generation_status import LocalGenerationStatus
 from infrastructure.operator.output import print_result as _print
 from infrastructure.operator.member_lifecycle import PlatformMemberLifecycle
 from infrastructure.operator.qualification import QualificationLifecycle
@@ -109,6 +110,7 @@ def _parser() -> argparse.ArgumentParser:
             "fixture-qualify",
             "fixture-status",
             "fixture-destroy",
+            "generation-status",
             "platform-member-status",
             "platform-member-identify",
             "platform-member-bootstrap-owner",
@@ -324,6 +326,15 @@ def _default_fixture_status_factory(  # type: ignore[no-untyped-def]
     )
 
 
+def _default_generation_status_factory(
+    state_directory: Path,
+    _source_authority: str,
+) -> LocalGenerationStatus:
+    """Construct the credential-free private generation status reader."""
+
+    return LocalGenerationStatus(LocalFilesystem(PROJECT_ROOT, state_directory))
+
+
 def _default_project_factory(  # type: ignore[no-untyped-def]
     state_directory: Path,
     source_authority: str,
@@ -477,6 +488,9 @@ def _main(
     ] = _default_destruction_factory,
     fixture_factory: Callable[[Path, str], object] = _default_fixture_factory,
     fixture_status_factory: Callable[[Path, str], object] = _default_fixture_status_factory,
+    generation_status_factory: Callable[
+        [Path, str], LocalGenerationStatus
+    ] = _default_generation_status_factory,
     project_factory: Callable[[Path, str], object] = _default_project_factory,
     member_factory: Callable[
         [Path, str], PlatformMemberLifecycle
@@ -599,6 +613,11 @@ def _main(
                 }
             )
             return 2
+    elif arguments.operation == "generation-status":
+        generation_status = generation_status_factory(
+            arguments.state_directory,
+            arguments.source_authority,
+        )
     elif arguments.operation == "qualify":
         try:
             qualification = qualification_factory(
@@ -729,6 +748,22 @@ def _main(
                 print(file=sys.stderr)
             return 0
         return 2
+
+    if arguments.operation == "generation-status":
+        result = generation_status.read(arguments.environment)
+        _print(
+            {
+                "blockers": list(result.blockers),
+                "current_generation": result.current_generation,
+                "current_progress_generation": (
+                    result.current_progress_generation
+                ),
+                "environment": arguments.environment,
+                "outcome": result.outcome,
+                "source_authority": arguments.source_authority,
+            }
+        )
+        return 0 if result.outcome == "read" else 2
 
     if arguments.operation == "preflight":
         result = operator.preflight(
@@ -1559,6 +1594,9 @@ def main(
     ] = _default_destruction_factory,
     fixture_factory: Callable[[Path, str], object] = _default_fixture_factory,
     fixture_status_factory: Callable[[Path, str], object] = _default_fixture_status_factory,
+    generation_status_factory: Callable[
+        [Path, str], LocalGenerationStatus
+    ] = _default_generation_status_factory,
     project_factory: Callable[[Path, str], object] = _default_project_factory,
     member_factory: Callable[
         [Path, str], PlatformMemberLifecycle
@@ -1580,6 +1618,7 @@ def main(
             destruction_factory=destruction_factory,
             fixture_factory=fixture_factory,
             fixture_status_factory=fixture_status_factory,
+            generation_status_factory=generation_status_factory,
             project_factory=project_factory,
             member_factory=member_factory,
         )

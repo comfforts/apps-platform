@@ -1,13 +1,15 @@
 # App Platform documentation
 
-Version 1.56 | Status: AP-M9-W10 complete; AP-M9-W11 Accepted Source staging platform and fixture
+Version 1.57 | Status: AP-M9-W10 complete; AP-M9-W11 Accepted Source staging platform and fixture
 qualification completed at `b43333756b509d0f35cb82938a13f6abc459f7c4`; AP-M9-W12 target-stage
 readback, ADR-017 Version 3 contracts, atomic multi-target registration projection, and the fourth
 fixture application plus its separate qualification interface are implemented; W12 Slice 6
 decomposes fixture deployment from the generic application handoff compiler, makes all four fixture
 profiles Version 3 compatible while retaining Version 2 readability, and distinguishes
-provider-backed integration readiness from the non-writing compiler check, while the
-Candidate/Accepted fixture operations and real-application adoption remain later work; ADR-016
+provider-backed integration readiness from the non-writing compiler check; its Candidate-readiness
+correction preserves closed fixture catalogue policy and keeps the active fourth fixture outside
+the original platform qualification suite, while Candidate/Accepted fixture operations and
+real-application adoption remain later work; ADR-016
 remains proposed
 
 This directory is the design authority for Comfforts App Platform. Contract (`C`) and Fixture

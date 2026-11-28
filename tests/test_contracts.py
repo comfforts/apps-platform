@@ -214,6 +214,7 @@ class ContractSchemaTest(unittest.TestCase):
             "platform-register:",
             "platform-detach:",
             "platform-retire:",
+            "platform-generation-status:",
             "platform-member-status:",
             "platform-member-identify:",
             "platform-member-bootstrap-owner:",
@@ -234,7 +235,7 @@ class ContractSchemaTest(unittest.TestCase):
             makefile,
         )
         self.assertNotIn("fixture-handoff:", makefile)
-        self.assertEqual(makefile.count("PYTHONDONTWRITEBYTECODE=1"), 36)
+        self.assertEqual(makefile.count("PYTHONDONTWRITEBYTECODE=1"), 37)
 
     def test_contract_layer_runs_from_an_extracted_project_copy(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:

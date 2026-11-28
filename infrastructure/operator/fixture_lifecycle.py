@@ -24,12 +24,19 @@ _IMAGE_REFERENCE = re.compile(
 
 @dataclass(frozen=True, slots=True)
 class FixtureDefinition:
-    """Stable fixture policy and attachment shape independent of handoff version."""
+    """Stable fixture policy and attachment shape independent of handoff version.
+
+    Each closed profile fixes application identity, admission, route, identity
+    delivery, catalogue visibility, and attachment identifiers. A caller may
+    select only the handoff version and the public profile's allowed identity
+    delivery; it cannot redefine qualification-fixture policy.
+    """
 
     application_id: str
     access_mode: str
     route_intent: str
     identity_deliveries: tuple[str, ...]
+    catalogue_visibility: str
     root_attachment_id: str = "primary"
     additional_attachment_ids: tuple[str, ...] = ()
 
@@ -40,24 +47,28 @@ _FIXTURES = (
         "public",
         "/fixture-public",
         ("none", "optional"),
+        "listed",
     ),
     FixtureDefinition(
         "fixture-authenticated",
         "authenticated",
         "/fixture-authenticated",
         ("required",),
+        "unlisted",
     ),
     FixtureDefinition(
         "fixture-restricted",
         "restricted",
         "/fixture-restricted",
         ("required",),
+        "listed",
     ),
     FixtureDefinition(
         "fixture-multi-attachment",
         "authenticated",
         "/fixture-multi-attachment",
         ("required",),
+        "unlisted",
         root_attachment_id="web",
         additional_attachment_ids=("api",),
     ),
@@ -67,7 +78,7 @@ _FIXTURE_BY_ID = {item.application_id: item for item in _FIXTURES}
 
 @dataclass(frozen=True, slots=True)
 class FixtureDeployRequest:
-    """Exact fixture deployment request including application-owned catalogue intent."""
+    """Exact fixture deployment request including the reviewed catalogue choice."""
 
     environment: str
     application_id: str
@@ -284,7 +295,11 @@ class FixtureSuiteLifecycle:
     def _definition(
         request: FixtureDeployRequest,
     ) -> tuple[FixtureDefinition | None, str | None]:
-        """Validate one closed fixture profile and explicit catalogue choice."""
+        """Return the selected closed profile or one stable request blocker.
+
+        Validation covers staging availability, revisions, generation, source
+        authority, and exact catalogue visibility. It performs no side effect.
+        """
 
         if request.environment != "staging":
             return None, "FIXTURE_ENVIRONMENT_UNAVAILABLE"
@@ -298,6 +313,8 @@ class FixtureSuiteLifecycle:
             or request.source_authority not in {"accepted", "candidate"}
         ):
             return None, "FIXTURE_REQUEST_INVALID"
+        if request.catalogue_visibility != definition.catalogue_visibility:
+            return None, "FIXTURE_CATALOGUE_VISIBILITY_MISMATCH"
         return definition, None
 
     @staticmethod
@@ -372,6 +389,8 @@ class FixtureSuiteLifecycle:
             or handoff.get("application_id") != definition.application_id
             or handoff.get("application_source_revision")
             != request.fixture_source_revision
+            or handoff.get("catalogue_visibility")
+            != definition.catalogue_visibility
             or not isinstance(root, dict)
             or root.get("attachment_id") != definition.root_attachment_id
             or additional_ids != definition.additional_attachment_ids
@@ -380,7 +399,15 @@ class FixtureSuiteLifecycle:
         return True, ""
 
     def deploy(self, request: FixtureDeployRequest) -> FixtureDeployResult:
-        """Deploy one fixture and expose its generic handoff request only."""
+        """Deploy one closed fixture and publish only its generic handoff request.
+
+        The request and integration bundle must match the selected profile before
+        image publication or Application State execution. The injected commands then
+        publish/read an immutable image, reconcile one fixture state root, and store
+        the exact Application Handoff Request. Success returns its private path and
+        digest without compiling or registering it; validation, provider, image,
+        deployment, and readback failures return stable least-data blockers.
+        """
 
         definition, blocker = self._definition(request)
         if definition is None:
@@ -408,7 +435,7 @@ class FixtureSuiteLifecycle:
                     environment=request.environment,
                     application_id=definition.application_id,
                     access_mode=definition.access_mode,
-                    catalogue_visibility=request.catalogue_visibility,
+                    catalogue_visibility=definition.catalogue_visibility,
                     source_revision=request.fixture_source_revision,
                     image=image,
                     integration_bundle=bundle,

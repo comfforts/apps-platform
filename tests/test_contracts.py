@@ -208,6 +208,7 @@ class ContractSchemaTest(unittest.TestCase):
             "fixture-project-bootstrap:",
             "platform-connect-project:",
             "application-handoff-check:",
+            "application-handoff:",
             "platform-outputs:",
             "platform-register:",
             "platform-detach:",
@@ -219,6 +220,7 @@ class ContractSchemaTest(unittest.TestCase):
             "platform-member-suspend:",
             "platform-member-reactivate:",
             "platform-member-remove:",
+            "fixture-deploy:",
         ):
             self.assertIn(application_target, makefile)
         self.assertIn(
@@ -230,8 +232,8 @@ class ContractSchemaTest(unittest.TestCase):
             '--catalogue-visibility "$(CATALOGUE_VISIBILITY)"',
             makefile,
         )
-        self.assertNotIn("fixture-deploy:", makefile)
-        self.assertEqual(makefile.count("PYTHONDONTWRITEBYTECODE=1"), 34)
+        self.assertNotIn("fixture-handoff:", makefile)
+        self.assertEqual(makefile.count("PYTHONDONTWRITEBYTECODE=1"), 35)
 
     def test_contract_layer_runs_from_an_extracted_project_copy(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:

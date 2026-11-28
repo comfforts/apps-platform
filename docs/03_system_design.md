@@ -523,11 +523,13 @@ valid pairs are public with `none` or `optional`, authenticated with `required`,
 with `required`. `application-handoff-check` validates the requested pair and the platform,
 application-project, Shared VPC, service, and identity projection without publishing a document.
 `platform-outputs` then writes one application-project-scoped Version 2 Platform Integration
-Bundle. The application or fixture deploy consumes that exact bundle and returns one Version 2
-Application Attachment Bundle plus a Version 2 registration intent. The intent repeats the bundle's
-application, Admission Mode, and Identity Delivery; it cannot define a second identity policy.
-The application-owned intent separately declares Catalogue Visibility. Fixture handoff requires
-that choice explicitly; platform readiness and bundle generation do not accept or infer it.
+Bundle. The application or fixture deploy consumes that exact bundle and returns one Version 1
+Application Handoff Request with application-owned source, catalogue, resource-reference, and route
+facts. The pure `application-handoff` compiler derives project, network, caller, audience,
+Admission Mode, and Identity Delivery posture from the exact integration bundle and emits one
+Version 2 Application Attachment Bundle plus a Version 2 registration intent. The application-owned
+request declares Catalogue Visibility; platform readiness and bundle generation do not accept or
+infer it.
 
 `platform-register` accepts only a matching, same-version three-document family. It validates the
 target readback and compiles one complete immutable Version 2 Registration Generation that
@@ -1008,8 +1010,8 @@ AP-M9 presents one deep Python lifecycle module through thin Make targets. Its e
 limited to these operator operations:
 
 ```text
-preflight  preflight-check  deploy-check  application-handoff-check  prepare  deploy  status  outputs  register  detach  retire  qualify  destroy
- fixture-project-bootstrap  platform-connect-project  fixture-handoff  fixture-status  fixture-destroy
+preflight  preflight-check  deploy-check  application-handoff-check  application-handoff  prepare  deploy  status  outputs  register  detach  retire  qualify  destroy
+ fixture-project-bootstrap  platform-connect-project  fixture-deploy  fixture-status  fixture-destroy
 ```
 
 AP-M9-W10 extends that interface with the separate platform-member bootstrap, status, add,
@@ -1175,26 +1177,30 @@ identity blocker. The bundle includes the exact application project, Shared VPC 
 network, subnet, region, and egress bindings. A fixture may consume a bundle whose
 qualification status is explicitly `unqualified`; real Application Adoption requires the owning
 application to accept the platform's current qualification status. The application deploys through
-Application State and returns an Application Attachment Bundle bound to the platform-bundle digest.
+Application State and returns an Application Handoff Request. The credential-free
+`application-handoff` compiler derives platform-owned posture and emits an Application Attachment
+Bundle bound to the platform-bundle digest plus the registration intent.
 Registration validates the bundle, provider target project and network, owner, ingress, caller
 grant, audience, and current platform state before activating a complete Registration Generation.
 Protected fixture verification failures emit only an allowlisted constant diagnostic code and the
 fixture identifier. Assertions, identities, tokens, provider exceptions, and request values remain
 absent from the fixture log event.
 
-The repository-owned Fixture Application operator acts only as the Application Owner for the three
+The repository-owned Fixture Application operator acts only as the Application Owner for the four
 synthetic fixtures. A one-time `fixture-project-bootstrap` creates or repairs their dedicated
 application project, required services, private versioned state bucket, and image repository.
 `platform-connect-project` attaches that existing project to the platform Shared VPC and records
 the verified connection without creating a runtime or route.
 
 For each fixture, the Platform Operator runs `outputs`, then passes that exact bundle to
-`fixture-handoff`. The handoff builds or reuses the immutable fixture image, plans and applies only
-the selected independent Application State root, emits its attachment bundle and registration
-intent, publishes the canonical files with mode `0600` in ignored operator state, and stops. It is
-an Application State mutation, not read-only preparation. After inspection, the Platform Operator
-runs `register` to activate a complete generation. There is no combined fixture deploy-and-register
-operation. `fixture-status` is read-only and reports all fixtures by default or one optional
+`fixture-deploy`. The deploy step builds or reuses the immutable fixture image, plans and applies
+only the selected independent Application State root, reads its exact Terraform attachment
+references, publishes one canonical Application Handoff Request with mode `0600`, and stops. It is
+an Application State mutation, not read-only preparation. The separate `application-handoff`
+command reads only the exact bundle and request, publishes the canonical three-document family with
+mode `0600`, and performs no provider access. After inspection, the Platform Operator runs
+`register` to validate all targets and activate a complete generation. There is no combined fixture
+deploy-and-register operation. `fixture-status` is read-only and reports all fixtures by default or one optional
 selection. Each row reports the active generation's catalogue visibility independently of target
 and route readiness. `fixture-destroy` requires the route to have been suspended through `detach`, requires
 the fixture-specific destructive confirmation, operates only on the selected fixture Application

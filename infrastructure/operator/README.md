@@ -55,6 +55,15 @@ make platform-outputs \
   ROUTE_INTENT=/fixture-authenticated \
   PLATFORM_SOURCE_REVISION=<40-lowercase-hex> \
   PLATFORM_GENERATION=1
+make fixture-deploy \
+  ENVIRONMENT=staging \
+  APPLICATION_ID=fixture-authenticated \
+  CATALOGUE_VISIBILITY=unlisted \
+  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json
+make application-handoff \
+  ENVIRONMENT=staging \
+  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json \
+  APPLICATION_HANDOFF_REQUEST=/private/path/application-handoff-request.v1.json
 make platform-register \
   ENVIRONMENT=staging \
   INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json \
@@ -73,11 +82,6 @@ make platform-retire \
 make platform-qualify ENVIRONMENT=staging \
   OWNER_MEMBER_REFERENCE=pmr1_<64-lowercase-hex>
 make platform-destroy ENVIRONMENT=staging
-make fixture-handoff \
-  ENVIRONMENT=staging \
-  APPLICATION_ID=fixture-authenticated \
-  CATALOGUE_VISIBILITY=unlisted \
-  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json
 make fixture-status ENVIRONMENT=staging
 make fixture-status ENVIRONMENT=staging APPLICATION_ID=fixture-authenticated
 make fixture-destroy ENVIRONMENT=staging APPLICATION_ID=fixture-authenticated
@@ -95,7 +99,7 @@ Fixture status is read-only. Each returned application includes its active Regis
 Generation `catalogue_visibility` together with lifecycle, aggregate provider-target, per-
 attachment provider-target, and route readiness.
 
-Fixture handoff and destroy always require one fixture application identifier and operate only that
+Fixture deployment and destroy always require one fixture application identifier and operate only that
 fixture's Application State. Destruction additionally requires a prior platform detachment.
 Fixture status is suite-wide by default and accepts the same optional identifier when a
 single-fixture readback is more useful.
@@ -117,19 +121,22 @@ decision to loopback. Any failure attempts cleanup, rereads the baseline, and bl
 rollback unless the owner-only state is exact. A declined or failed browser step is reported and
 no later tab is opened silently.
 
-`fixture-handoff` is the application-owned deployment step. It consumes an existing project-scoped
-Platform Integration Bundle, deploys or reconciles the selected fixture in the dedicated fixture
-project, and prints the canonical Platform Integration Bundle, Application Attachment Bundle, and
-registration-intent paths, but does not register the fixture. Registration remains the separate
-`platform-register` operation. A repeated handoff reuses the exact pair only when every source,
-project connection, generation, image, digest, relationship, and provider binding is unchanged.
+`fixture-deploy` is only the application-owned deployment step. It consumes an existing
+project-scoped Platform Integration Bundle, deploys or reconciles the selected fixture in the
+dedicated fixture project, reads its Terraform attachment references, and publishes one canonical
+Application Handoff Request. `application-handoff` is credential-free and application-neutral: it
+combines that request with the exact integration bundle, derives platform-owned posture, validates
+the complete family, and publishes the canonical Platform Integration Bundle, Application
+Attachment Bundle, and registration intent. Registration remains the separate `platform-register`
+operation.
 The three existing fixtures retain Version 2. `fixture-multi-attachment` requires Version 3 and
 returns the required `web` root plus the optional `api` target as one atomic family. Its candidate
 deployment uses `environment=qualification`; its Accepted Source release deployment uses
 `environment=staging`.
 
-On success, fixture handoff prints a concise human-readable completion message in addition to its
-machine-readable JSON and explicitly says that the fixture is not yet routed. Platform registration
+On success, fixture deployment and application handoff each print a concise human-readable
+completion message in addition to machine-readable JSON and explicitly say that the fixture is not
+yet routed. Platform registration
 reports activation without claiming that registration readback is full live qualification.
 
 Accepted Source is the default and requires exact clean current `main`. To verify a pull request
@@ -193,10 +200,11 @@ rebootstrap.
 `optional` for public admission and `required` for authenticated or restricted admission.
 They emit Version 2 by default; `HANDOFF_VERSION=3` explicitly selects the complete attachment-set
 contract and is required when the application will return any additional attachment.
-`fixture-handoff` consumes that decision from the Version 2 Integration Bundle and requires the
-application-owned `CATALOGUE_VISIBILITY=<listed|unlisted>` registration choice. Catalogue
-visibility is not an input to `application-handoff-check` or `platform-outputs`. The handoff
-preparation identity includes the choice so a visibility change cannot reuse an older intent.
+`fixture-deploy` consumes that decision and requires the application-owned
+`CATALOGUE_VISIBILITY=<listed|unlisted>` registration choice in its Application Handoff Request.
+Catalogue visibility is not an input to `application-handoff-check` or `platform-outputs`.
+`application-handoff` accepts the same request contract for fixtures and real applications, so a
+visibility change produces a different request and compiled family.
 `platform-register` requires one exact V2 or V3 integration, attachment, and intent relationship;
 it accepts no independent identity-policy argument. For V3 it reads every root/additional target,
 returns ordered redacted attachment-ID/code failures, and publishes nothing unless the whole set

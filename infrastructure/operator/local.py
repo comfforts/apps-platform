@@ -1244,6 +1244,32 @@ def build_local_application_handoff_check(
     )
 
 
+def build_local_application_handoff(
+    project_root: Path,
+    state_root: Path,
+):
+    """Construct the credential-free generic handoff compiler and private store.
+
+    This factory performs no source, provider, Terraform, browser, credential, or
+    network discovery.  It only binds the pure contract compiler to the
+    path-bounded atomic filesystem selected by the operator.
+    """
+
+    from infrastructure.operator.application_handoff import (
+        ApplicationHandoffCompiler,
+    )
+    from infrastructure.operator.local_application_handoff import (
+        LocalApplicationHandoffOperator,
+        LocalApplicationHandoffStore,
+    )
+
+    filesystem = LocalFilesystem(project_root.resolve(), state_root.resolve())
+    return LocalApplicationHandoffOperator(
+        ApplicationHandoffCompiler(),
+        LocalApplicationHandoffStore(filesystem),
+    )
+
+
 def _fixture_working_root(state_root: Path, project_id: str) -> Path:
     """Select a project-scoped private workspace without moving prior state."""
 
@@ -1284,8 +1310,8 @@ def build_local_fixture_operator(
         LocalFixtureLifecycleCommands,
         LocalFixtureOperator,
     )
-    from infrastructure.operator.local_fixture_preparations import (
-        LocalFixturePreparations,
+    from infrastructure.operator.local_application_handoff import (
+        LocalApplicationHandoffStore,
     )
     from infrastructure.operator.local_handoffs import LocalApplicationHandoffs
     from infrastructure.operator.local_generation import (
@@ -1386,7 +1412,7 @@ def build_local_fixture_operator(
             executor,
             LocalApplicationHandoffs(filesystem),
             terminal,
-            LocalFixturePreparations(filesystem),
+            LocalApplicationHandoffStore(filesystem),
         ),
         terminal=terminal,
     )
@@ -1656,8 +1682,8 @@ def build_local_fixture_qualification(
         LocalFixtureQualificationEvidence,
         LocalFixtureQualificationStateReader,
     )
-    from infrastructure.operator.local_fixture_preparations import (
-        LocalFixturePreparations,
+    from infrastructure.operator.local_application_handoff import (
+        LocalApplicationHandoffStore,
     )
     from infrastructure.operator.local_generation import (
         LocalRegistrationGenerationControl,
@@ -1704,7 +1730,7 @@ def build_local_fixture_qualification(
         filesystem,
         LocalGit(resolved_project),
         generations,
-        LocalFixturePreparations(filesystem),
+        LocalApplicationHandoffStore(filesystem),
         LocalApplicationHandoffs(filesystem),
         source_authority,
     )

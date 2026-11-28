@@ -67,7 +67,8 @@ platform-preflight       platform-preflight-check  platform-prepare
 platform-cancel          platform-deploy-check     platform-deploy       platform-status
 fixture-project-bootstrap platform-connect-project application-handoff-check platform-outputs
 platform-register        platform-detach           platform-retire       platform-qualify
-platform-destroy         fixture-handoff           fixture-status        fixture-destroy
+platform-destroy         fixture-deploy            application-handoff   fixture-status
+fixture-destroy
 ```
 
 W10 extends that interface with the separately confirmed `platform-member-bootstrap-owner`, the
@@ -76,6 +77,11 @@ read-only browser-bound `platform-member-identify`, `platform-member-status`,
 `platform-member-reactivate`, and `platform-member-remove` operations. They administer only the
 remote member directory and do not deploy the platform, compile a Registration Generation, or
 deploy an application.
+
+W12 supersedes current use of the combined W9 `fixture-handoff` surface: `fixture-deploy` now ends
+after Application State reconciliation and Application Handoff Request publication, while the
+credential-free `application-handoff` compiler publishes the canonical family for either a fixture
+or real application. The historical W9 section below retains the interface as it was delivered.
 
 The local wizard remains active through OAuth and Squarespace work and continues after Enter.
 Rerunning is interruption recovery only. Generated execution facts are private progress rather than

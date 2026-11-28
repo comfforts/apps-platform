@@ -4,7 +4,8 @@ Status: AP-M9-W12 application-neutral staging handoff; the closed staging target
 implemented by Slice 1; ADR-017 Version 3 complete attachment-set contracts are implemented by
 Slice 2, atomic multi-target projection is implemented by Slice 3, and the fourth fixture
 application is implemented by Slice 4; Slice 5 implements its separate qualification interface but
-has not run its Candidate or Accepted operation; no real application is selected or authorized
+has not run its Candidate or Accepted operation; Slice 6 implements the generic Application Handoff
+Request compiler and fixture-deployment decomposition; no real application is selected or authorized
 until matching authority exists in both repositories
 
 This runbook explains how a real application will join one deployed App Platform environment after
@@ -13,7 +14,7 @@ tests, and release. It describes the current platform contract and the responsib
 sides of the handoff. It does not authorize a real deployment merely because the commands and
 contracts exist.
 
-Do not use the Fixture Application Terraform roots or `fixture-handoff` for a real application.
+Do not use the Fixture Application Terraform roots or `fixture-deploy` for a real application.
 Apps Platform does not deploy or destroy a real application's runtime, data, secrets, image,
 Terraform state, or application-specific permissions. The application repository must own those
 operations and produce the application side of the handoff.
@@ -28,8 +29,8 @@ procedure, all of these must be true:
 - the selected Platform Environment is deployed and qualified under the required Source Authority;
 - the application repository has accepted its own adoption and rollback plan;
 - the application project, runtime, state, secrets, data, and release remain application-owned;
-- the application implements the Version 3 integration, complete attachment-set, and
-  registration-intent contracts plus the Version 2 Verified Identity Context contract; and
+- the application emits the Version 1 Application Handoff Request after its own deployment and
+  implements the Version 2 Verified Identity Context contract; and
 - the platform's Cloud Run target readback accepts the closed, project-independent staging target
   stages `environment=qualification` and `environment=staging`, while rejecting a missing or other
   label; and
@@ -52,7 +53,7 @@ that implementation is not provider-backed or Live qualification evidence.
 | --- | --- |
 | Platform Environment deployment and qualification | Application adoption decision and release |
 | Application-project Shared VPC connection | Application project, runtime, image, state, and data |
-| Platform Integration Bundle | Bundle consumption and complete Application Attachment Bundle |
+| Platform Integration Bundle and generic request compiler | Bundle consumption and canonical Application Handoff Request |
 | Shared Edge, route admission, Platform Sessions, and assertion signing | Assertion verification and Application Principal mapping |
 | Registration validation and complete-generation activation | Application users, roles, permissions, and Feature Entitlements |
 | Platform detachment and terminal retirement | Runtime replacement, rollback, and destruction |
@@ -75,7 +76,7 @@ It must:
 The identifier binds all of these values:
 
 - `APPLICATION_ID` passed to platform handoff commands;
-- `application_id` in the Platform Integration Bundle, Application Attachment Bundle, and
+- `application_id` in the Platform Integration Bundle, Application Handoff Request, Application Attachment Bundle, and
   registration intent;
 - `owner_application_id` in the target attachment;
 - the Cloud Run service label `application_id=<application-id>`;
@@ -193,23 +194,37 @@ audience in both places checked by platform readback:
 For public Identity Delivery `none`, both values are absent. Do not invent an audience, use another
 application's audience, or use the Cloud Run invocation-token audience as Visitor identity.
 
-The application returns one Version 3 Application Attachment Bundle containing the exact
-integration-bundle digest, application source revision, and required singular `target` for the
-application root. It may also contain an `additional_attachments` array sorted by stable unique
-`attachment_id`; each additional entry carries one target posture. A canonical Cloud Run target
-is:
+The application returns one Version 1 Application Handoff Request. It contains its exact
+`application_source_revision`, monotonic `attachment_revision`, catalogue visibility/title/summary,
+and a required `root_attachment` with stable `attachment_id`, Cloud Run `resource_reference`, root
+`mount_path=/`, and forwarding mode. It may also contain a complete `additional_attachments` array
+sorted by stable unique `attachment_id`; each entry contains the same four attachment-owned facts.
+A canonical Cloud Run resource reference is:
 
 ```text
 urn:comfforts:app-platform:gcp:cloud-run:<project-number>:<region>:<service-name>
 ```
 
-The Application Owner also returns one Version 3 registration intent containing the application
-ID, Admission Mode, Identity Delivery, catalogue visibility, title, summary, and the required root
-`attachment_id`, `mount_path`, and `forwarding_mode`. The root mount must be `/`. The intent may
-also contain `additional_attachment_bindings`, sorted by `attachment_id`, for the optional targets.
-The two optional attributes must both be absent or contain the exact same additional IDs, cannot
-reuse the root ID, and may contain at most fifteen entries. Duplicate or ambiguous mounts are
-invalid. Omitting both optional attributes is a valid root-only handoff.
+The request does not repeat platform-owned project, network, ingress, caller, audience, Admission
+Mode, or Identity Delivery posture. Duplicate IDs, resource references, or mounts are invalid;
+additional IDs cannot reuse the root ID; and at most fifteen additional entries are allowed.
+Omitting the optional array is a valid root-only handoff.
+
+Transfer the canonical request beside the exact integration bundle, then run the generic compiler
+from this repository:
+
+```bash
+make application-handoff \
+  ENVIRONMENT=<staging-or-production> \
+  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v3.json \
+  APPLICATION_HANDOFF_REQUEST=/private/path/application-handoff-request.v1.json
+```
+
+The command performs no source, credential, Terraform, provider, or network discovery. It derives
+platform-owned posture from the integration bundle, creates the complete Version 3 Application
+Attachment Bundle and registration intent, validates their relationship, writes all canonical files
+atomically beneath private operator state, and stops. Inspect the printed files without editing
+them. Only the later `platform-register` operation reads live targets or activates a route.
 
 A separately deployed frontend and backend remain one Registered Application. A representative
 shape is:

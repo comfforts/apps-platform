@@ -1,4 +1,4 @@
-"""Concrete composition of fixture bundles, image, Terraform, and registration."""
+"""Concrete fixture image, Terraform deployment, request, status, and destroy seams."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import json
 from typing import Any, Callable, Protocol
 
 from contracts.lifecycle import (
-    validate_versioned_lifecycle_document,
+    validate_lifecycle_document,
     versioned_lifecycle_digest,
 )
 from infrastructure.operator._interfaces import StageContext, StageExecution
@@ -20,10 +20,10 @@ from infrastructure.operator.fixture_lifecycle import (
     FixtureApplicationDeployRequest,
     FixtureAttachmentStatus,
     FixtureCommandError,
+    FixtureDeploymentRecord,
     FixtureDeployRequest,
     FixtureImageReadback,
     FixtureImageRequest,
-    FixturePreparation,
     FixtureDestroyReadback,
     FixtureDestroyRequest,
     FixtureStatusResult,
@@ -31,8 +31,6 @@ from infrastructure.operator.fixture_lifecycle import (
 from infrastructure.operator.integration import (
     ApplicationIntegrationLifecycle,
     IntegrationBundleRequest,
-    RegistrationAttachmentBinding,
-    RegistrationIntent,
     PlatformIntegrationReader,
 )
 from infrastructure.operator.source_authority import (
@@ -40,8 +38,8 @@ from infrastructure.operator.source_authority import (
     validate_source_authority,
 )
 from infrastructure.operator.local_handoffs import LocalApplicationHandoffs
-from infrastructure.operator.local_fixture_preparations import (
-    LocalFixturePreparations,
+from infrastructure.operator.local_application_handoff import (
+    LocalApplicationHandoffStore,
 )
 from infrastructure.operator.local_integration import PlatformIntegrationReadbackError
 
@@ -148,16 +146,16 @@ class LocalFixtureLifecycleCommands:
         terraform_executor: FixtureTerraformExecutor,
         handoffs: LocalApplicationHandoffs | None = None,
         terminal: OperatorTerminal | None = None,
-        preparations: LocalFixturePreparations | None = None,
+        handoff_store: LocalApplicationHandoffStore | None = None,
     ) -> None:
-        """Bind fixture image, Terraform, handoff, terminal, and private-state seams."""
+        """Bind fixture image, Terraform, revision, terminal, and request-store seams."""
 
         self._integration = integration
         self._image_provider = image_provider
         self._terraform_executor = terraform_executor
         self._handoffs = handoffs
         self._terminal = terminal
-        self._preparations = preparations
+        self._handoff_store = handoff_store
 
     def build_image(self, request: FixtureImageRequest) -> FixtureImageReadback:
         """Publish one immutable fixture image and require exact provider readback."""
@@ -240,7 +238,7 @@ class LocalFixtureLifecycleCommands:
         self,
         request: FixtureApplicationDeployRequest,
     ) -> FixtureApplicationDeployment:
-        """Deploy one fixture root and construct its complete validated handoff."""
+        """Deploy one fixture root and construct its generic handoff request."""
 
         execution = self._terraform_executor.execute(self._stage(request))
         if execution.outcome != "succeeded":
@@ -256,34 +254,8 @@ class LocalFixtureLifecycleCommands:
             raise FixtureCommandError("FIXTURE_READBACK_MISSING")
         try:
             output = json.loads(execution.outputs[0][1])
-            identity = request.integration_bundle["identity"]
-            attachment_contract = request.integration_bundle["attachment_contract"]
-            application_project = request.integration_bundle["application_project"]
-            network = request.integration_bundle["network"]
-            if (
-                not isinstance(output, dict)
-                or not isinstance(identity, dict)
-                or not isinstance(attachment_contract, dict)
-                or not isinstance(application_project, dict)
-                or not isinstance(network, dict)
-            ):
+            if not isinstance(output, dict):
                 raise TypeError
-
-            def target(reference: dict[str, Any]) -> dict[str, Any]:
-                """Project one typed Terraform attachment reference into V3 target posture."""
-
-                return {
-                    "owner_application_id": reference["owner_id"],
-                    "adapter_kind": reference["adapter_kind"],
-                    "resource_reference": reference["resource_reference"],
-                    "application_project_id": application_project["project_id"],
-                    "network_reference": network["network_reference"],
-                    "subnetwork_reference": network["subnetwork_reference"],
-                    "egress_mode": network["egress_mode"],
-                    "ingress_mode": attachment_contract["ingress_mode"],
-                    "caller_grant": identity["edge_caller_reference"],
-                    "audience": reference["audience"],
-                }
 
             multi_attachment = request.application_id == "fixture-multi-attachment"
             if multi_attachment:
@@ -294,128 +266,80 @@ class LocalFixtureLifecycleCommands:
                 root_reference = output["web"]
             else:
                 root_reference = output
-            attachment = {
-                "contract_version": int(request.integration_bundle["contract_version"]),
-                "document_kind": "application-attachment-bundle",
+            handoff_request: dict[str, Any] = {
+                "contract_version": 1,
+                "document_kind": "application-handoff-request",
                 "environment": request.environment,
                 "application_id": request.application_id,
                 "attachment_revision": self._attachment_revision(
                     request.integration_bundle,
                     request.source_revision,
                 ),
-                "platform_integration_bundle_digest": versioned_lifecycle_digest(
-                    request.integration_bundle,
-                    "platform-integration-bundle",
+                "catalogue_visibility": request.catalogue_visibility,
+                "catalogue_title": {
+                    "fixture-public": "Public fixture",
+                    "fixture-authenticated": "Authenticated fixture",
+                    "fixture-multi-attachment": "Multi-Attachment Fixture",
+                    "fixture-restricted": "Restricted fixture",
+                }[request.application_id],
+                "catalogue_summary": (
+                    "Synthetic authenticated multi-attachment fixture"
+                    if multi_attachment
+                    else "Synthetic App Platform qualification application"
                 ),
                 "application_source_revision": request.source_revision,
-                "target": target(root_reference),
+                "root_attachment": {
+                    "attachment_id": "web" if multi_attachment else "primary",
+                    "resource_reference": root_reference["resource_reference"],
+                    "mount_path": "/",
+                    "forwarding_mode": "strip_application_prefix",
+                },
             }
             if multi_attachment:
-                attachment["additional_attachments"] = [
+                handoff_request["additional_attachments"] = [
                     {
                         "attachment_id": "api",
-                        "target": target(output["api"]),
+                        "resource_reference": output["api"]["resource_reference"],
+                        "mount_path": "/api",
+                        "forwarding_mode": "strip_attachment_mount",
                     }
                 ]
         except (IndexError, KeyError, TypeError, json.JSONDecodeError) as error:
             raise FixtureCommandError("FIXTURE_READBACK_INVALID") from error
-        if validate_versioned_lifecycle_document(
-            attachment,
-            "application-attachment-bundle",
+        if validate_lifecycle_document(
+            handoff_request,
+            "application-handoff-request",
         ):
-            raise FixtureCommandError("ATTACHMENT_BUNDLE_INVALID")
-        validated = self._integration.validate_attachment(
-            request.integration_bundle,
-            attachment,
-            self._intent(
-                request.application_id,
-                str(request.integration_bundle["access_mode"]),
-                str(request.integration_bundle["identity_delivery"]),
-                request.catalogue_visibility,
-            ),
-        )
-        if validated.outcome != "validated":
-            raise FixtureCommandError(
-                validated.blockers[0]
-                if validated.blockers
-                else "ATTACHMENT_READBACK_FAILED"
-            )
+            raise FixtureCommandError("APPLICATION_HANDOFF_REQUEST_INVALID")
         return FixtureApplicationDeployment(
             request.application_id,
             request.image.reference,
-            attachment,
+            handoff_request,
         )
 
-    def prepared_handoff(
+    def record_deployment(
         self,
-        request: FixtureDeployRequest,
-    ) -> FixturePreparation | None:
-        """Reuse only an exact private preparation whose image and targets still read back."""
+        deployment: FixtureApplicationDeployment,
+    ) -> FixtureDeploymentRecord:
+        """Publish one generic request and return exact canonical readback paths."""
 
-        if self._preparations is None:
-            return None
+        if self._handoff_store is None:
+            raise FixtureCommandError("APPLICATION_HANDOFF_REQUEST_STORE_UNAVAILABLE")
         try:
-            preparation = self._preparations.read(request)
-            if preparation is None:
-                return None
-            observed_image = self._image_provider.read_fixture_image(
-                request.fixture_source_revision
-            )
-        except (DeploymentProviderError, OSError, ValueError) as error:
-            raise FixtureCommandError(
-                "FIXTURE_PREPARATION_READBACK_FAILED"
-            ) from error
-        if observed_image != preparation.image.reference:
-            return None
-        validation = self._integration.validate_attachment(
-            preparation.integration_bundle,
-            preparation.deployment.attachment_bundle,
-            self._intent(
-                request.application_id,
-                str(preparation.integration_bundle["access_mode"]),
-                str(preparation.integration_bundle["identity_delivery"]),
-                request.catalogue_visibility,
-            ),
-        )
-        if validation.outcome != "validated":
-            return None
-        return preparation
-
-    def record_prepared_handoff(
-        self,
-        request: FixtureDeployRequest,
-        preparation: FixturePreparation,
-    ) -> FixturePreparation:
-        """Publish the canonical bundle family beneath the private operator root."""
-
-        if self._preparations is None:
-            return preparation
-        try:
-            intent = self._intent(
-                request.application_id,
-                str(preparation.integration_bundle["access_mode"]),
-                str(preparation.integration_bundle["identity_delivery"]),
-                request.catalogue_visibility,
-            )
-            v3_handoff = preparation.integration_bundle.get("contract_version") == 3
-            published = self._preparations.publish(
-                request,
-                preparation.image,
-                preparation.integration_bundle,
-                preparation.deployment,
-                intent if v3_handoff else None,
-            )
-            if v3_handoff:
-                return published
-            return self._preparations.publish_registration_intent(
-                request,
-                published,
-                intent,
+            published = self._handoff_store.publish_request(
+                deployment.handoff_request
             )
         except (FileExistsError, OSError, ValueError) as error:
             raise FixtureCommandError(
-                "FIXTURE_PREPARATION_PUBLICATION_FAILED"
+                "APPLICATION_HANDOFF_REQUEST_PUBLICATION_FAILED"
             ) from error
+        if published.request_digest is None or published.request_path is None:
+            raise FixtureCommandError("APPLICATION_HANDOFF_REQUEST_READBACK_FAILED")
+        return FixtureDeploymentRecord(
+            deployment,
+            published.request_digest,
+            published.request_path,
+        )
 
     def _attachment_revision(
         self,
@@ -445,49 +369,6 @@ class LocalFixtureLifecycleCommands:
         ):
             return previous.attachment_revision
         return previous.attachment_revision + 1
-
-    def _intent(
-        self,
-        application_id: str,
-        access_mode: str,
-        identity_delivery: str,
-        catalogue_visibility: str,
-    ) -> RegistrationIntent:
-        """Build the fixture's exact V2 or V3 intent from reviewed fixture policy."""
-
-        multi_attachment = application_id == "fixture-multi-attachment"
-        return RegistrationIntent(
-            application_id=application_id,
-            access_mode=access_mode,
-            identity_delivery=identity_delivery,
-            catalogue_visibility=catalogue_visibility,
-            catalogue_title={
-                "fixture-public": "Public fixture",
-                "fixture-authenticated": "Authenticated fixture",
-                "fixture-multi-attachment": "Multi-Attachment Fixture",
-                "fixture-restricted": "Restricted fixture",
-            }[application_id],
-            catalogue_summary=(
-                "Synthetic authenticated multi-attachment fixture"
-                if multi_attachment
-                else "Synthetic App Platform qualification application"
-            ),
-            attachment_id="web" if multi_attachment else "primary",
-            mount_path="/",
-            forwarding_mode="strip_application_prefix",
-            contract_version=3 if multi_attachment else 2,
-            additional_attachment_bindings=(
-                (
-                    RegistrationAttachmentBinding(
-                        "api",
-                        "/api",
-                        "strip_attachment_mount",
-                    ),
-                )
-                if multi_attachment
-                else ()
-            ),
-        )
 
     def status(
         self,
@@ -703,7 +584,7 @@ class LocalFixtureOperator:
         self._handoffs = handoffs
         self._source_authority = validate_source_authority(source_authority)
 
-    def handoff(
+    def deploy(
         self,
         environment: str,
         application_id: str,
@@ -711,21 +592,19 @@ class LocalFixtureOperator:
         integration_bundle: dict[str, Any],
         integration_bundle_path: str,
     ):  # type: ignore[no-untyped-def]
-        """Bind repository and platform readback to one explicit fixture intent."""
+        """Bind repository and platform readback to one explicit fixture deployment."""
 
         from infrastructure.operator.fixture_lifecycle import (
             FixtureDeployRequest,
-            FixtureHandoffResult,
+            FixtureDeployResult,
         )
 
         try:
             source = self._git.inspect()
         except Exception:
-            return FixtureHandoffResult(
+            return FixtureDeployResult(
                 "blocked",
                 application_id,
-                None,
-                None,
                 None,
                 None,
                 None,
@@ -734,22 +613,18 @@ class LocalFixtureOperator:
         try:
             platform = self._platform.read_platform(environment)
         except PlatformIntegrationReadbackError as error:
-            return FixtureHandoffResult(
+            return FixtureDeployResult(
                 "blocked",
                 application_id,
-                None,
-                None,
                 None,
                 None,
                 None,
                 blockers=(error.code,),
             )
         except Exception:
-            return FixtureHandoffResult(
+            return FixtureDeployResult(
                 "blocked",
                 application_id,
-                None,
-                None,
                 None,
                 None,
                 None,
@@ -765,17 +640,15 @@ class LocalFixtureOperator:
         if platform.environment != environment or platform.lifecycle_state != "deployed":
             blockers.append("PLATFORM_NOT_DEPLOYED")
         if blockers:
-            return FixtureHandoffResult(
+            return FixtureDeployResult(
                 "blocked",
                 application_id,
                 None,
                 None,
                 None,
-                None,
-                None,
                 blockers=tuple(sorted(set(blockers))),
             )
-        return self._lifecycle.handoff(
+        return self._lifecycle.deploy(
             FixtureDeployRequest(
                 environment=environment,
                 application_id=application_id,

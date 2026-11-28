@@ -7,9 +7,8 @@ import re
 from typing import Any, Protocol
 
 from contracts.lifecycle import (
+    validate_lifecycle_document,
     validate_versioned_lifecycle_document,
-    validate_versioned_lifecycle_relationships,
-    versioned_lifecycle_digest,
 )
 from infrastructure.operator._interfaces import OperatorTerminal
 
@@ -68,52 +67,9 @@ _FIXTURES = (
 _FIXTURE_BY_ID = {item.application_id: item for item in _FIXTURES}
 
 
-def _registration_intent_document(
-    definition: FixtureDefinition,
-    catalogue_visibility: str,
-) -> dict[str, object]:
-    """Return the exact closed fixture intent needed to validate a complete handoff."""
-
-    multi_attachment = definition.handoff_version == 3
-    document: dict[str, object] = {
-        "contract_version": definition.handoff_version,
-        "document_kind": "registration-intent",
-        "application_id": definition.application_id,
-        "access_mode": definition.access_mode,
-        "identity_delivery": definition.identity_deliveries[0],
-        "catalogue_visibility": catalogue_visibility,
-        "catalogue_title": (
-            "Multi-Attachment Fixture"
-            if multi_attachment
-            else {
-                "fixture-public": "Public fixture",
-                "fixture-authenticated": "Authenticated fixture",
-                "fixture-restricted": "Restricted fixture",
-            }[definition.application_id]
-        ),
-        "catalogue_summary": (
-            "Synthetic authenticated multi-attachment fixture"
-            if multi_attachment
-            else "Synthetic App Platform qualification application"
-        ),
-        "attachment_id": definition.root_attachment_id,
-        "mount_path": "/",
-        "forwarding_mode": "strip_application_prefix",
-    }
-    if multi_attachment:
-        document["additional_attachment_bindings"] = [
-            {
-                "attachment_id": "api",
-                "mount_path": "/api",
-                "forwarding_mode": "strip_attachment_mount",
-            }
-        ]
-    return document
-
-
 @dataclass(frozen=True, slots=True)
 class FixtureDeployRequest:
-    """Exact fixture handoff request including application-owned catalogue intent."""
+    """Exact fixture deployment request including application-owned catalogue intent."""
 
     environment: str
     application_id: str
@@ -144,7 +100,7 @@ class FixtureImageReadback:
 
 @dataclass(frozen=True, slots=True)
 class FixtureApplicationDeployRequest:
-    """Exact application-owned deployment input for one fixture handoff."""
+    """Exact application-owned input for one fixture deployment."""
 
     environment: str
     application_id: str
@@ -157,41 +113,32 @@ class FixtureApplicationDeployRequest:
 
 @dataclass(frozen=True, slots=True)
 class FixtureApplicationDeployment:
-    """Complete read-back fixture attachment bundle bound to its immutable image."""
+    """Application-owned handoff request read back from one fixture deployment."""
 
     application_id: str
     image_reference: str
-    attachment_bundle: dict[str, Any]
+    handoff_request: dict[str, Any]
 
 
 @dataclass(frozen=True, slots=True)
-class FixturePreparation:
-    """Private reusable handoff documents and their exact digests and paths."""
-
-    image: FixtureImageReadback
-    integration_bundle: dict[str, Any]
-    deployment: FixtureApplicationDeployment
-    integration_bundle_digest: str
-    attachment_bundle_digest: str
-    integration_bundle_path: str | None = None
-    attachment_bundle_path: str | None = None
-    registration_intent_path: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class FixtureHandoffResult:
-    """Least-data fixture preparation result returned to the operator."""
+class FixtureDeployResult:
+    """Least-data fixture deployment and request-publication result."""
 
     outcome: str
     application_id: str
     image_reference: str | None
-    integration_bundle_digest: str | None
-    integration_bundle_path: str | None
-    attachment_bundle_digest: str | None
-    attachment_bundle_path: str | None
-    registration_intent_path: str | None = None
-    preparation_reused: bool = False
+    handoff_request_digest: str | None
+    handoff_request_path: str | None
     blockers: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class FixtureDeploymentRecord:
+    """Canonical request publication returned by the application deployment adapter."""
+
+    deployment: FixtureApplicationDeployment
+    handoff_request_digest: str
+    handoff_request_path: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -270,24 +217,15 @@ class FixtureCommands(Protocol):
         self,
         request: FixtureApplicationDeployRequest,
     ) -> FixtureApplicationDeployment:
-        """Reconcile one fixture state root and return its complete target set."""
+        """Reconcile one fixture state root and return its generic handoff request."""
 
         ...
 
-    def prepared_handoff(
+    def record_deployment(
         self,
-        request: FixtureDeployRequest,
-    ) -> FixturePreparation | None:
-        """Read an exact reusable private handoff, if one remains current."""
-
-        ...
-
-    def record_prepared_handoff(
-        self,
-        request: FixtureDeployRequest,
-        preparation: FixturePreparation,
-    ) -> FixturePreparation:
-        """Persist and reread one canonical private handoff family."""
+        deployment: FixtureApplicationDeployment,
+    ) -> FixtureDeploymentRecord:
+        """Publish and reread the fixture's generic application handoff request."""
 
         ...
 
@@ -329,21 +267,18 @@ class FixtureSuiteLifecycle:
             self._terminal.write(f"▸ Stage {index}/{total} · {title}")
 
     @staticmethod
-    def _handoff_blocked(
+    def _deploy_blocked(
         request: FixtureDeployRequest,
         *blockers: str,
-    ) -> FixtureHandoffResult:
-        """Return a deduplicated least-data blocked handoff result."""
+    ) -> FixtureDeployResult:
+        """Return a deduplicated least-data blocked deployment result."""
 
-        return FixtureHandoffResult(
+        return FixtureDeployResult(
             outcome="blocked",
             application_id=request.application_id,
             image_reference=None,
-            integration_bundle_digest=None,
-            integration_bundle_path=None,
-            attachment_bundle_digest=None,
-            attachment_bundle_path=None,
-            registration_intent_path=None,
+            handoff_request_digest=None,
+            handoff_request_path=None,
             blockers=tuple(sorted(set(blockers))),
         )
 
@@ -405,30 +340,15 @@ class FixtureSuiteLifecycle:
         deployment: FixtureApplicationDeployment,
         definition: FixtureDefinition,
         image: FixtureImageReadback,
-        bundle: dict[str, Any],
         request: FixtureDeployRequest,
     ) -> tuple[bool, str]:
-        """Validate the complete deployed target set and immutable image binding."""
+        """Validate the deployed request shape and immutable image/source binding."""
 
-        attachment = deployment.attachment_bundle
-        if attachment.get("contract_version") != definition.handoff_version:
-            return False, "ATTACHMENT_BUNDLE_VERSION_UNSUPPORTED"
-        if validate_versioned_lifecycle_document(
-            attachment,
-            "application-attachment-bundle",
-        ):
-            return False, "ATTACHMENT_BUNDLE_INVALID"
-        if validate_versioned_lifecycle_relationships(
-            integration_bundle=bundle,
-            attachment_bundle=attachment,
-            registration_intent=_registration_intent_document(
-                definition,
-                request.catalogue_visibility,
-            ),
-        ):
-            return False, "ATTACHMENT_BUNDLE_MISMATCH"
-        target = attachment.get("target")
-        additional = attachment.get("additional_attachments", [])
+        handoff = deployment.handoff_request
+        if validate_lifecycle_document(handoff, "application-handoff-request"):
+            return False, "APPLICATION_HANDOFF_REQUEST_INVALID"
+        root = handoff.get("root_attachment")
+        additional = handoff.get("additional_attachments", [])
         additional_ids = (
             tuple(
                 item.get("attachment_id")
@@ -438,126 +358,44 @@ class FixtureSuiteLifecycle:
             if isinstance(additional, list)
             else ()
         )
-        additional_owners = (
-            tuple(
-                item.get("target", {}).get("owner_application_id")
-                for item in additional
-                if isinstance(item, dict) and isinstance(item.get("target"), dict)
-            )
-            if isinstance(additional, list)
-            else ()
-        )
         if (
             deployment.application_id != definition.application_id
             or deployment.image_reference != image.reference
-            or attachment.get("environment") != request.environment
-            or attachment.get("application_id") != definition.application_id
-            or attachment.get("application_source_revision")
+            or handoff.get("environment") != request.environment
+            or handoff.get("application_id") != definition.application_id
+            or handoff.get("application_source_revision")
             != request.fixture_source_revision
-            or not isinstance(target, dict)
-            or target.get("owner_application_id") != definition.application_id
+            or not isinstance(root, dict)
+            or root.get("attachment_id") != definition.root_attachment_id
             or additional_ids != definition.additional_attachment_ids
-            or additional_owners
-            != (definition.application_id,) * len(definition.additional_attachment_ids)
         ):
             return False, "FIXTURE_DEPLOYMENT_READBACK_MISMATCH"
         return True, ""
 
-    @classmethod
-    def _preparation_matches(
-        cls,
-        preparation: FixturePreparation,
-        definition: FixtureDefinition,
-        request: FixtureDeployRequest,
-    ) -> tuple[bool, str]:
-        """Validate a reusable preparation, including canonical document digests."""
+    def deploy(self, request: FixtureDeployRequest) -> FixtureDeployResult:
+        """Deploy one fixture and expose its generic handoff request only."""
 
-        if not cls._bundle_matches(
-            preparation.integration_bundle,
-            definition,
-            request,
-        ):
-            return False, "INTEGRATION_BUNDLE_MISMATCH"
-        if (
-            _IMAGE_REFERENCE.fullmatch(preparation.image.reference) is None
-            or preparation.image.source_revision != request.fixture_source_revision
-        ):
-            return False, "FIXTURE_IMAGE_SOURCE_MISMATCH"
-        matched, blocker = cls._deployment_matches(
-            preparation.deployment,
-            definition,
-            preparation.image,
-            preparation.integration_bundle,
-            request,
-        )
-        if not matched:
-            return False, blocker
-        if (
-            preparation.integration_bundle_digest
-            != versioned_lifecycle_digest(
-                preparation.integration_bundle,
-                "platform-integration-bundle",
+        definition, blocker = self._definition(request)
+        if definition is None:
+            return self._deploy_blocked(
+                request,
+                blocker or "FIXTURE_REQUEST_INVALID",
             )
-            or preparation.attachment_bundle_digest
-            != versioned_lifecycle_digest(
-                preparation.deployment.attachment_bundle,
-                "application-attachment-bundle",
-            )
-        ):
-            return False, "FIXTURE_PREPARATION_DIGEST_MISMATCH"
-        return True, ""
-
-    def _prepare(
-        self,
-        request: FixtureDeployRequest,
-        definition: FixtureDefinition,
-        *,
-        total_stages: int,
-        preparation_stage_title: str,
-        reuse_stage_title: str,
-    ) -> tuple[FixturePreparation | None, bool, tuple[str, ...]]:
-        """Reuse or create one complete handoff without registering the application."""
-
-        self._announce_stage(1, total_stages, "Resolve the Platform Handoff")
+        bundle = request.integration_bundle
+        if bundle is None:
+            return self._deploy_blocked(request, "INTEGRATION_BUNDLE_REQUIRED")
+        if not self._bundle_matches(bundle, definition, request):
+            return self._deploy_blocked(request, "INTEGRATION_BUNDLE_MISMATCH")
         try:
-            prepared = self._commands.prepared_handoff(request)
-            if prepared is not None:
-                matched, blocker = self._preparation_matches(
-                    prepared,
-                    definition,
-                    request,
-                )
-                if not matched:
-                    return None, False, (blocker,)
-                self._announce_stage(
-                    2,
-                    total_stages,
-                    reuse_stage_title,
-                )
-                return prepared, True, ()
-
-            bundle = request.integration_bundle
-            if bundle is None:
-                return None, False, ("INTEGRATION_BUNDLE_REQUIRED",)
-            if not self._bundle_matches(bundle, definition, request):
-                return None, False, ("INTEGRATION_BUNDLE_MISMATCH",)
-
-            self._announce_stage(
-                2,
-                total_stages,
-                preparation_stage_title,
-            )
+            self._announce_stage(1, 2, "Build the Fixture Application Image")
             image = self._commands.build_image(
-                FixtureImageRequest(
-                    environment=request.environment,
-                    source_revision=request.fixture_source_revision,
-                )
+                FixtureImageRequest(request.environment, request.fixture_source_revision)
             )
             if _IMAGE_REFERENCE.fullmatch(image.reference) is None:
-                return None, False, ("FIXTURE_IMAGE_NOT_IMMUTABLE",)
+                return self._deploy_blocked(request, "FIXTURE_IMAGE_NOT_IMMUTABLE")
             if image.source_revision != request.fixture_source_revision:
-                return None, False, ("FIXTURE_IMAGE_SOURCE_MISMATCH",)
-
+                return self._deploy_blocked(request, "FIXTURE_IMAGE_SOURCE_MISMATCH")
+            self._announce_stage(2, 2, "Deploy the Fixture Application")
             deployment = self._commands.deploy_application(
                 FixtureApplicationDeployRequest(
                     environment=request.environment,
@@ -569,81 +407,33 @@ class FixtureSuiteLifecycle:
                     integration_bundle=bundle,
                 )
             )
-            matched, blocker = self._deployment_matches(
+            matched, deployment_blocker = self._deployment_matches(
                 deployment,
                 definition,
                 image,
-                bundle,
                 request,
             )
             if not matched:
-                return None, False, (blocker,)
-
-            generated = FixturePreparation(
-                image=image,
-                integration_bundle=bundle,
-                deployment=deployment,
-                integration_bundle_digest=versioned_lifecycle_digest(
-                    bundle,
-                    "platform-integration-bundle",
-                ),
-                attachment_bundle_digest=versioned_lifecycle_digest(
-                    deployment.attachment_bundle,
-                    "application-attachment-bundle",
-                ),
-            )
-            prepared = self._commands.record_prepared_handoff(
-                request,
-                generated,
-            )
-            matched, blocker = self._preparation_matches(
-                prepared,
-                definition,
-                request,
-            )
-            if (
-                not matched
-                or prepared.image != generated.image
-                or prepared.integration_bundle != generated.integration_bundle
-                or prepared.deployment != generated.deployment
-            ):
-                return None, False, (
-                    blocker or "FIXTURE_PREPARATION_READBACK_MISMATCH",
+                return self._deploy_blocked(request, deployment_blocker)
+            record = self._commands.record_deployment(deployment)
+            if record.deployment != deployment:
+                return self._deploy_blocked(
+                    request,
+                    "FIXTURE_DEPLOYMENT_READBACK_MISMATCH",
                 )
-            return prepared, False, ()
         except FixtureCommandError as error:
-            return None, False, (str(error) or "FIXTURE_COMMAND_FAILED",)
-        except ValueError:
-            return None, False, ("FIXTURE_PREPARATION_INVALID",)
-
-    def handoff(self, request: FixtureDeployRequest) -> FixtureHandoffResult:
-        """Deploy one fixture and expose its bundle pair without registration."""
-
-        definition, blocker = self._definition(request)
-        if definition is None:
-            return self._handoff_blocked(
+            return self._deploy_blocked(
                 request,
-                blocker or "FIXTURE_REQUEST_INVALID",
+                str(error) or "FIXTURE_COMMAND_FAILED",
             )
-        preparation, reused, blockers = self._prepare(
-            request,
-            definition,
-            total_stages=2,
-            preparation_stage_title="Prepare the Fixture Application Handoff",
-            reuse_stage_title="Reuse the Prepared Fixture Application Handoff",
-        )
-        if preparation is None:
-            return self._handoff_blocked(request, *blockers)
-        return FixtureHandoffResult(
-            outcome="prepared",
-            application_id=request.application_id,
-            image_reference=preparation.image.reference,
-            integration_bundle_digest=preparation.integration_bundle_digest,
-            integration_bundle_path=preparation.integration_bundle_path,
-            attachment_bundle_digest=preparation.attachment_bundle_digest,
-            attachment_bundle_path=preparation.attachment_bundle_path,
-            registration_intent_path=preparation.registration_intent_path,
-            preparation_reused=reused,
+        except ValueError:
+            return self._deploy_blocked(request, "FIXTURE_DEPLOYMENT_INVALID")
+        return FixtureDeployResult(
+            "deployed",
+            request.application_id,
+            image.reference,
+            record.handoff_request_digest,
+            record.handoff_request_path,
         )
 
     def status(
@@ -725,13 +515,13 @@ __all__ = (
     "FixtureCommands",
     "FixtureDefinition",
     "FixtureDeployRequest",
+    "FixtureDeployResult",
+    "FixtureDeploymentRecord",
     "FixtureDestroyReadback",
     "FixtureDestroyRequest",
     "FixtureDestroyResult",
     "FixtureImageReadback",
     "FixtureImageRequest",
-    "FixtureHandoffResult",
-    "FixturePreparation",
     "FixtureSuiteLifecycle",
     "FixtureStatusResult",
 )

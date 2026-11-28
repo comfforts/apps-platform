@@ -70,17 +70,19 @@ Fixtures use the same cross-owner sequence expected of an external application:
    requested Admission Mode/Identity Delivery readiness without publishing a bundle.
 2. `platform-outputs` writes one application-scoped Version 2 Platform Integration Bundle for an
    existing single-target fixture or the explicit Version 3 bundle for `fixture-multi-attachment`.
-3. `fixture-handoff` consumes that bundle, reconciles only the selected fixture's Application
-   State, requires the explicit `listed` or `unlisted` catalogue choice, and writes the bound
-   same-version Application Attachment Bundle and registration intent.
-   The route is still inactive.
-4. The operator inspects the three canonical documents and invokes `platform-register`.
-5. Registration validates the complete same-version family, reads back every target, compiles one
+3. `fixture-deploy` consumes that bundle, reconciles only the selected fixture's Application State,
+   requires the explicit `listed` or `unlisted` catalogue choice, reads the Terraform attachment
+   references, and writes one canonical Application Handoff Request. The route is still inactive.
+4. `application-handoff` consumes the exact bundle and request, derives platform-owned posture,
+   validates the relationship, and writes the three canonical handoff documents without provider
+   access.
+5. The operator inspects those documents and invokes `platform-register`.
+6. Registration validates the complete same-version family, reads back every target, compiles one
    immutable complete generation, and atomically activates it at the Shared Edge.
-6. `fixture-status` reports the active `listed` or `unlisted` catalogue policy and reports aggregate
+7. `fixture-status` reports the active `listed` or `unlisted` catalogue policy and reports aggregate
    and per-attachment target posture separately from route readiness. Detachment precedes
    `fixture-destroy`; registration recovery and reactivation remain platform operations.
-7. After the plural fixture is active, `fixture-qualify` independently binds the accepted platform
+8. After the plural fixture is active, `fixture-qualify` independently binds the accepted platform
    result, exact Version 3 family, both targets, and active Version 2 generation; it neither reruns
    the three-fixture suite nor exercises Platform Member lifecycle or platform rollback.
 

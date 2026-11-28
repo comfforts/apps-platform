@@ -1643,8 +1643,8 @@ prior deterministic gate passes without credential or mutation.
 #### AP-EVAL-M9-02 · Environment profiles and lifecycle contracts
 
 Verify closed staging and disabled-production profiles, the small private deployment
-specification, atomic progress, truthful status, Version 2 registrations and generations, Version
-1 and Version 2 handoff compatibility, the Version 3 Platform Integration Bundle, Application
+specification, atomic progress, truthful status, Version 2 registrations and generations, the
+Version 1 Application Handoff Request, Version 1 and Version 2 handoff compatibility, the Version 3 Platform Integration Bundle, Application
 Attachment Bundle and registration intent, Verified Identity Context, and Qualification Evidence.
 Verify deterministic migration from Version 1 maps public identity delivery to `none`, maps
 authenticated and restricted delivery to `required`, and removes per-registration members.
@@ -1657,6 +1657,9 @@ multi-attachment registration. Verify root-only handoffs with both optional attr
 Reject a missing root, sixteen additional attachments, only one optional attribute, duplicate or
 mismatched additional identifiers, root-ID reuse, a non-root root mount, ambiguous mounts,
 non-canonical order, and every mixed Version 1/Version 2/Version 3 handoff family.
+For the Application Handoff Request, require one root at `/`; allow zero through fifteen complete
+additional entries; require unique ordered IDs, resource references, and mounts; and reject any
+platform-owned project, network, caller, audience, Admission Mode, or Identity Delivery field.
 Reject placeholders, discoverable/generated facts
 in profiles, cross-environment values, unknown fields, secrets, state, plans, raw provider data,
 mutable references, non-canonical bytes, and stale cross-owner digests.
@@ -1707,9 +1710,12 @@ platform revision or generation, and an invalid application identity projection.
 Prove it succeeds without publishing a bundle, approving or applying a plan, acquiring a state
 lock, changing provider state, or writing operational lifecycle state.
 
-Prove fixture handoff requires explicit listed or unlisted Catalogue Visibility, binds it into the
-private preparation identity and registration intent, and never adds it to platform readiness or
-integration-bundle inputs.
+Prove fixture deployment requires explicit listed or unlisted Catalogue Visibility, binds it into
+the Application Handoff Request, and never adds it to platform readiness or integration-bundle
+inputs. Prove `fixture-deploy` stops after deployment and request publication. Prove the generic
+`application-handoff` compiler performs no Git, credential, Terraform, provider, or network access,
+derives only platform-owned posture from the exact integration bundle, publishes one canonical
+complete family atomically, and leaves route activation to `platform-register`.
 
 #### AP-EVAL-M9-04 · State, Terraform, operator session, plans, and ownership
 
@@ -1756,8 +1762,10 @@ all-traffic egress, explicit Admission Mode and Identity Delivery, least-data pr
 absence of the OAuth client secret or member data. Before each bundle is
 published, run the application handoff check and prove the platform plans, application services,
 project connection, and access-mode projection are ready without mutation. Deploy each selected fixture
-through its separate Application State invocation in that project; validate its returned attachment
-bundle plus target project, network, internal ingress, edge-caller IAM, audience, and readiness;
+through its separate Application State invocation in that project; validate its canonical
+Application Handoff Request, compile the exact three-document family through the generic
+credential-free command, then validate its target project, network, internal ingress, edge-caller
+IAM, audience, and readiness only through registration;
 then separately activate a complete Registration Generation preserving prior registrations after
 each selection, culminating in a generation containing all three fixtures. Exercise attachment replacement, stale bundle
 rejection, detach, redeploy/reactivate,

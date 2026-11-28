@@ -2,29 +2,26 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 import json
 import unittest
 
-from contracts.lifecycle import versioned_lifecycle_digest
 from infrastructure.operator._interfaces import GitSnapshot, StageExecution
 from infrastructure.operator.fixture_lifecycle import (
     FixtureApplicationDeployRequest,
     FixtureApplicationDeployment,
     FixtureApplicationStatus,
     FixtureDeployRequest,
+    FixtureDeploymentRecord,
+    FixtureDeployResult,
     FixtureDestroyReadback,
-    FixtureHandoffResult,
     FixtureImageReadback,
     FixtureImageRequest,
-    FixturePreparation,
     FixtureStatusResult,
     FixtureSuiteLifecycle,
 )
 from tests.environment import FIXTURES_PROJECT_ID
 from infrastructure.operator.integration import PlatformIntegrationState
 from infrastructure.operator.integration import (
-    AttachmentValidationResult,
     RegistrationAttachmentStatus,
     RegistrationApplicationStatus,
     RegistrationStatusResult,
@@ -159,9 +156,6 @@ class Commands:
     def __init__(self) -> None:
         self.deployments = 0
 
-    def prepared_handoff(self, request: FixtureDeployRequest):  # type: ignore[no-untyped-def]
-        return None
-
     def build_image(self, request: FixtureImageRequest) -> FixtureImageReadback:
         return FixtureImageReadback(
             f"us-west1-docker.pkg.dev/{FIXTURES_PROJECT_ID}/"
@@ -174,72 +168,60 @@ class Commands:
         request: FixtureApplicationDeployRequest,
     ) -> FixtureApplicationDeployment:
         self.deployments += 1
-        bundle = request.integration_bundle
         multi_attachment = request.application_id == "fixture-multi-attachment"
-        audience = (
-            "urn:comfforts:app-platform:audience:fixture-multi-attachment"
-            if multi_attachment
-            else None
-        )
-        attachment = {
-            "contract_version": 3 if multi_attachment else 2,
-            "document_kind": "application-attachment-bundle",
+        handoff_request = {
+            "contract_version": 1,
+            "document_kind": "application-handoff-request",
             "environment": "staging",
             "application_id": request.application_id,
             "attachment_revision": 1,
-            "platform_integration_bundle_digest": versioned_lifecycle_digest(
-                bundle, "platform-integration-bundle"
-            ),
             "application_source_revision": request.source_revision,
-            "target": {
-                "owner_application_id": request.application_id,
-                "adapter_kind": "gcp-cloud-run-v1",
+            "catalogue_visibility": request.catalogue_visibility,
+            "catalogue_title": (
+                "Multi-Attachment Fixture" if multi_attachment else "Public fixture"
+            ),
+            "catalogue_summary": (
+                "Synthetic authenticated multi-attachment fixture"
+                if multi_attachment
+                else "Synthetic App Platform qualification application"
+            ),
+            "root_attachment": {
+                "attachment_id": "web" if multi_attachment else "primary",
                 "resource_reference": (
                     "urn:comfforts:app-platform:gcp:cloud-run:123456789012:"
                     f"us-west1:{request.application_id}"
                     + ("-web" if multi_attachment else "")
                 ),
-                "application_project_id": FIXTURES_PROJECT_ID,
-                "network_reference": NETWORK,
-                "subnetwork_reference": SUBNET,
-                "egress_mode": "all-traffic",
-                "ingress_mode": "shared_edge_only",
-                "caller_grant": EDGE_CALLER,
-                "audience": audience,
+                "mount_path": "/",
+                "forwarding_mode": "strip_application_prefix",
             },
         }
         if multi_attachment:
-            attachment["additional_attachments"] = [
+            handoff_request["additional_attachments"] = [
                 {
                     "attachment_id": "api",
-                    "target": {
-                        **attachment["target"],
-                        "resource_reference": (
-                            "urn:comfforts:app-platform:gcp:cloud-run:"
-                            "123456789012:us-west1:fixture-multi-attachment-api"
-                        ),
-                    },
+                    "resource_reference": (
+                        "urn:comfforts:app-platform:gcp:cloud-run:"
+                        "123456789012:us-west1:fixture-multi-attachment-api"
+                    ),
+                    "mount_path": "/api",
+                    "forwarding_mode": "strip_attachment_mount",
                 }
             ]
         return FixtureApplicationDeployment(
             request.application_id,
             request.image.reference,
-            attachment,
+            handoff_request,
         )
 
-    def record_prepared_handoff(
+    def record_deployment(
         self,
-        request: FixtureDeployRequest,
-        preparation: FixturePreparation,
-    ) -> FixturePreparation:
-        version = 3 if request.application_id == "fixture-multi-attachment" else 2
-        return replace(
-            preparation,
-            integration_bundle_path=request.integration_bundle_path,
-            attachment_bundle_path=(
-                f"/private/application-attachment-bundle.v{version}.json"
-            ),
-            registration_intent_path=f"/private/registration-intent.v{version}.json",
+        deployment: FixtureApplicationDeployment,
+    ) -> FixtureDeploymentRecord:
+        return FixtureDeploymentRecord(
+            deployment,
+            "sha256:" + ("9" * 64),
+            "/private/application-handoff-request.v1.json",
         )
 
     def status(
@@ -268,45 +250,40 @@ class Commands:
         return FixtureDestroyReadback("destroyed", request.application_id, 3, "sha256:" + ("6" * 64))
 
 
-class FixtureHandoffLifecycleTest(unittest.TestCase):
-    def test_handoff_requires_operator_generated_platform_bundle(self) -> None:
-        result = FixtureSuiteLifecycle(Commands()).handoff(_request())
+class FixtureDeploymentLifecycleTest(unittest.TestCase):
+    def test_deploy_requires_operator_generated_platform_bundle(self) -> None:
+        result = FixtureSuiteLifecycle(Commands()).deploy(_request())
 
         self.assertEqual(result.outcome, "blocked")
         self.assertEqual(result.blockers, ("INTEGRATION_BUNDLE_REQUIRED",))
 
-    def test_handoff_deploys_runtime_and_stops_before_registration(self) -> None:
+    def test_deploy_publishes_request_and_stops_before_compilation(self) -> None:
         terminal = Terminal()
         commands = Commands()
         lifecycle = FixtureSuiteLifecycle(commands, terminal)
 
-        result = lifecycle.handoff(_request(_bundle()))
+        result = lifecycle.deploy(_request(_bundle()))
 
-        self.assertEqual(result.outcome, "prepared")
+        self.assertEqual(result.outcome, "deployed")
         self.assertEqual(commands.deployments, 1)
         self.assertEqual(
-            result.registration_intent_path,
-            "/private/registration-intent.v2.json",
+            result.handoff_request_path,
+            "/private/application-handoff-request.v1.json",
         )
-        self.assertFalse(hasattr(lifecycle, "deploy"))
+        self.assertFalse(hasattr(lifecycle, "handoff"))
         self.assertEqual(
             terminal.messages,
             [
-                "▸ Stage 1/2 · Resolve the Platform Handoff",
-                "▸ Stage 2/2 · Prepare the Fixture Application Handoff",
+                "▸ Stage 1/2 · Build the Fixture Application Image",
+                "▸ Stage 2/2 · Deploy the Fixture Application",
             ],
         )
 
-    def test_local_fixture_owner_constructs_complete_v3_attachment_set_and_intent(
+    def test_local_fixture_owner_constructs_complete_v3_handoff_request(
         self,
     ) -> None:
         class Integration:
-            intent = None
-
-            def validate_attachment(self, bundle, attachment, intent):  # type: ignore[no-untyped-def]
-                del bundle
-                self.intent = intent
-                return AttachmentValidationResult("validated", attachment)
+            pass
 
         class Executor:
             @staticmethod
@@ -361,34 +338,34 @@ class FixtureHandoffLifecycleTest(unittest.TestCase):
             )
         )
 
-        self.assertEqual(deployment.attachment_bundle["contract_version"], 3)
+        self.assertEqual(deployment.handoff_request["contract_version"], 1)
         self.assertEqual(
-            deployment.attachment_bundle["target"]["resource_reference"],
+            deployment.handoff_request["root_attachment"]["resource_reference"],
             "urn:comfforts:app-platform:gcp:cloud-run:123456789012:"
             "us-west1:fixture-multi-attachment-web",
         )
         self.assertEqual(
-            deployment.attachment_bundle["additional_attachments"][0]["attachment_id"],
+            deployment.handoff_request["additional_attachments"][0]["attachment_id"],
             "api",
         )
-        self.assertIsNotNone(integration.intent)
-        self.assertEqual(integration.intent.contract_version, 3)
-        self.assertEqual(integration.intent.attachment_id, "web")
         self.assertEqual(
-            integration.intent.additional_attachment_bindings[0].mount_path,
+            deployment.handoff_request["additional_attachments"][0]["mount_path"],
             "/api",
         )
-    def test_multi_attachment_handoff_emits_one_complete_v3_family(self) -> None:
+
+    def test_multi_attachment_deploy_emits_one_request_for_both_services(self) -> None:
         commands = Commands()
         bundle = _bundle("fixture-multi-attachment")
 
-        result = FixtureSuiteLifecycle(commands).handoff(
+        result = FixtureSuiteLifecycle(commands).deploy(
             _request(bundle, "fixture-multi-attachment")
         )
 
-        self.assertEqual(result.outcome, "prepared")
-        self.assertEqual(result.attachment_bundle_path, "/private/application-attachment-bundle.v3.json")
-        self.assertEqual(result.registration_intent_path, "/private/registration-intent.v3.json")
+        self.assertEqual(result.outcome, "deployed")
+        self.assertEqual(
+            result.handoff_request_path,
+            "/private/application-handoff-request.v1.json",
+        )
         self.assertEqual(commands.deployments, 1)
 
     def test_status_distinguishes_target_and_route_readiness(self) -> None:
@@ -527,22 +504,20 @@ class LocalFixtureOperatorTest(unittest.TestCase):
         class Lifecycle:
             request: FixtureDeployRequest | None = None
 
-            def handoff(self, request: FixtureDeployRequest) -> FixtureHandoffResult:
+            def deploy(self, request: FixtureDeployRequest) -> FixtureDeployResult:
                 self.request = request
-                return FixtureHandoffResult(
-                    "prepared",
+                return FixtureDeployResult(
+                    "deployed",
                     request.application_id,
                     None,
                     None,
-                    request.integration_bundle_path,
-                    None,
-                    None,
+                    "/private/application-handoff-request.v1.json",
                 )
 
         lifecycle = Lifecycle()
         result = LocalFixtureOperator(
             Git(), Platform(), lifecycle, source_authority="candidate"
-        ).handoff(
+        ).deploy(
             "staging",
             "fixture-public",
             "unlisted",
@@ -550,7 +525,7 @@ class LocalFixtureOperatorTest(unittest.TestCase):
             "/private/platform-integration-bundle.v1.json",
         )
 
-        self.assertEqual(result.outcome, "prepared")
+        self.assertEqual(result.outcome, "deployed")
         assert lifecycle.request is not None
         self.assertEqual(lifecycle.request.integration_bundle, _bundle())
         self.assertEqual(lifecycle.request.catalogue_visibility, "unlisted")

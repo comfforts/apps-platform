@@ -22,8 +22,8 @@ permission to create a resource or perform an external action.
 | `docs/plans/` | canonical implementation-plan index, AP-M3 through AP-M8 origin plan, and milestone directories containing `000-` entry points plus substantial work-package plans |
 | `docs/history/` | superseded delivery records with no action authority |
 | `prompts/` | bounded next-task entry points subordinate to current documents |
-| `contracts/` | readable Version 1 predecessors, active Version 2 schemas and compilers, and implemented Version 3 application-handoff contracts |
-| `contracts/lifecycle/` | AP-M9 profiles plus readable Version 1, Version 2, and Version 3 handoff schemas, vectors, digests, and cross-document validation |
+| `contracts/` | generic Version 1 Application Handoff Request, readable Version 1 predecessors, active Version 2 schemas and compilers, and implemented Version 3 application-handoff contracts |
+| `contracts/lifecycle/` | AP-M9 profiles plus the generic request and readable Version 1, Version 2, and Version 3 handoff schemas, vectors, digests, and cross-document validation |
 | [`fixtures/`](../fixtures/README.md) | current networked synthetic applications plus the retained deterministic Version 1 reference harness |
 | [`edge/`](../edge/README.md) | network Shared Edge and production-adapter implementation |
 | `integrations/` | inactive application-adoption drafts |
@@ -113,6 +113,13 @@ two-target destruction readback. Slice 5 adds the closed `fixture-qualify` lifec
 readback, browser/route/provider/failure seams, and separate fixture result/status storage. Ordered
 failures retain only attachment IDs and stable codes. These slices add no generic real-application
 deploy/destroy command or Live evidence.
+
+Slice 6 adds `application-handoff-request.v1`, the pure application-neutral compiler, generic
+private compiled-family storage, and shallow `application-handoff`. It replaces current
+`fixture-handoff` usage with `fixture-deploy`, which owns only fixture image/Application State
+reconciliation and request publication. Fixture qualification consumes the generic compiled-family
+store; accepted registration handoff records retain their separate namespace. No application
+runtime deployer, target provider read, route activation, or external operation is added.
 
 AP-M9-W12 implements a fourth `fixture-multi-attachment` profile and one independent
 `infrastructure/terraform/fixtures/fixture-multi-attachment/` root. That root owns both the

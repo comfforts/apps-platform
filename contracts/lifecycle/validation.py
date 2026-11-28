@@ -30,6 +30,7 @@ SCHEMA_FILES = (
     "application-attachment-bundle.v1.schema.json",
     "application-attachment-bundle.v2.schema.json",
     "application-attachment-bundle.v3.schema.json",
+    "application-handoff-request.v1.schema.json",
     "deployment-specification.v1.schema.json",
     "environment-profile.v1.schema.json",
     "platform-integration-bundle.v1.schema.json",
@@ -42,6 +43,9 @@ SCHEMA_FILES = (
 SCHEMA_IDS = {
     "application-attachment-bundle": (
         "urn:comfforts:app-platform:lifecycle:application-attachment-bundle:v1"
+    ),
+    "application-handoff-request": (
+        "urn:comfforts:app-platform:lifecycle:application-handoff-request:v1"
     ),
     "deployment-specification": (
         "urn:comfforts:app-platform:lifecycle:deployment-specification:v1"
@@ -535,6 +539,56 @@ def _registration_intent_violations(value: dict[str, Any]) -> list[Violation]:
     return violations
 
 
+def _application_handoff_request_violations(
+    value: dict[str, Any],
+) -> list[Violation]:
+    """Require one unique root plus an ordered, non-overlapping optional set."""
+
+    root = value.get("root_attachment")
+    additional = value.get("additional_attachments", [])
+    if not isinstance(root, dict) or not isinstance(additional, list):
+        return []
+    root_id = root.get("attachment_id")
+    root_reference = root.get("resource_reference")
+    identifiers: list[str] = []
+    seen_identifiers = {root_id} if isinstance(root_id, str) else set()
+    references = {root_reference} if isinstance(root_reference, str) else set()
+    mounts = {"/"}
+    violations: list[Violation] = []
+    for index, item in enumerate(additional):
+        if not isinstance(item, dict):
+            continue
+        identifier = item.get("attachment_id")
+        reference = item.get("resource_reference")
+        mount = item.get("mount_path")
+        candidates = (
+            (seen_identifiers, identifier, "ATTACHMENT_ID_CONFLICT", "attachment_id", "attachment identifier is already used"),
+            (references, reference, "ATTACHMENT_RESOURCE_CONFLICT", "resource_reference", "attachment resource is already used"),
+            (mounts, mount, "ATTACHMENT_MOUNT_CONFLICT", "mount_path", "attachment mount is already used"),
+        )
+        for seen, candidate, code, field, message in candidates:
+            if isinstance(candidate, str) and candidate in seen:
+                violations.append(
+                    Violation(code, f"/additional_attachments/{index}/{field}", message)
+                )
+        if isinstance(identifier, str):
+            identifiers.append(identifier)
+            seen_identifiers.add(identifier)
+        if isinstance(reference, str):
+            references.add(reference)
+        if isinstance(mount, str):
+            mounts.add(mount)
+    if identifiers != sorted(identifiers):
+        violations.append(
+            Violation(
+                "ATTACHMENT_ORDER_INVALID",
+                "/additional_attachments",
+                "additional attachments must be sorted by attachment_id",
+            )
+        )
+    return violations
+
+
 _QUALIFICATION_CHECKS = {
     "admission-identity",
     "assertion-jwks",
@@ -656,6 +710,7 @@ _POLICY = {
     "deployment-specification": _specification_violations,
     "platform-integration-bundle": _integration_violations,
     "application-attachment-bundle": _attachment_violations,
+    "application-handoff-request": _application_handoff_request_violations,
     "qualification-evidence": _qualification_violations,
     "registration-intent": _registration_intent_violations,
 }

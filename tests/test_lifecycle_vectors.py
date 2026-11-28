@@ -32,6 +32,14 @@ VECTORS = {
         "application-attachment-bundle",
         "sha256:d4f64aa2b2a13736f74fd8e86cd9bb6e4fdba5df27540b0375eca2bfffa7780d",
     ),
+    "application-handoff-request.staging.multi.synthetic.v1.json": (
+        "application-handoff-request",
+        "sha256:61a6365773db503c6878ea734ee4c5bc102ca02f394014eb95c842bfd7229616",
+    ),
+    "application-handoff-request.staging.synthetic.v1.json": (
+        "application-handoff-request",
+        "sha256:12b5711930f1f2b5e5f9d4c6b39eb64bbeb93118ad0659594f772021855a967f",
+    ),
     "platform-integration-bundle.staging.synthetic.v1.json": (
         "platform-integration-bundle",
         "sha256:7108636efee7842b364f2d4605dbfe89f4da1bed5e56d872c9e09733bc0494c1",

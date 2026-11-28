@@ -67,8 +67,8 @@ make fixture-project-bootstrap ENVIRONMENT=staging \
 make platform-deploy ENVIRONMENT=staging
 make platform-connect-project ENVIRONMENT=staging \
   APPLICATION_PROJECT_ID=comfforts-fixtures-nonprod
-# For each fixture: application-handoff-check, platform-outputs, fixture-handoff,
-# inspect, then platform-register.
+# For each fixture: application-handoff-check, platform-outputs, fixture-deploy,
+# application-handoff, inspect, then platform-register.
 make fixture-status ENVIRONMENT=staging
 make platform-qualify ENVIRONMENT=staging \
   OWNER_MEMBER_REFERENCE=<reviewed-owner-member-reference>
@@ -318,11 +318,11 @@ and target readback pass, and always activate one complete Version 2 Registratio
 Applications remain responsible for their own runtime, data, state, secrets, and feature
 authorization. The platform and application exchange non-secret, digest-bound bundles:
 
-> **Real-application complete-set boundary:** The commands below retain the qualified Version 2
-> single-target fixture handoff and implement the repository-tested Version 3 atomic adapter for
+> **Real-application complete-set boundary:** The commands below retain Version 2 single-target
+> compatibility and implement the repository-tested Version 3 atomic adapter for
 > one required root plus up to fifteen optional additional targets. Do not begin a real adoption
 > until the fourth-fixture and fixture-qualification slices merge and pass their required gates.
-> The fixture procedure later in this runbook remains Version 2.
+> The three original fixtures use Version 2; the plural fixture uses Version 3.
 
 1. Run `platform-connect-project` once for the application project in this environment. It attaches
    only that existing project to the platform Shared VPC and verifies subnet access for its Cloud
@@ -333,10 +333,13 @@ authorization. The platform and application exchange non-secret, digest-bound bu
 3. Run `platform-outputs` with the same values and `HANDOFF_VERSION=3`.
 4. Give the resulting Platform Integration Bundle to the Application Owner.
 5. The Application Owner deploys the application through its own lifecycle and state.
-6. The Application Owner returns an Application Attachment Bundle and registration intent bound to
-   the integration-bundle digest. Version 3 returns the complete target and binding sets.
-7. Run `platform-register` with those bundles and the reviewed registration intent.
-8. The platform validates every relationship and target's project, environment, network, ingress,
+6. The Application Owner returns a canonical Application Handoff Request containing the required
+   root and any complete optional additional resource references and route bindings.
+7. Run `application-handoff` with that request and the exact integration bundle. It derives
+   platform-owned posture, validates, and publishes the canonical Version 3 attachment bundle and
+   registration intent without provider access.
+8. Inspect the compiled family, then run `platform-register` with its printed paths.
+9. The platform validates every relationship and target's project, environment, network, ingress,
    egress, IAM, audience, ownership, readiness, and posture and activates one complete immutable
    registration generation only when the whole set passes.
 
@@ -393,13 +396,18 @@ make platform-outputs \
   PLATFORM_SOURCE_REVISION=<active-platform-revision> \
   PLATFORM_GENERATION=<active-registration-generation>
 
-make fixture-handoff \
+make fixture-deploy \
   ENVIRONMENT=staging \
   APPLICATION_ID=fixture-public \
   CATALOGUE_VISIBILITY=listed \
   INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json
 
-# Inspect all three printed files without editing them.
+make application-handoff \
+  ENVIRONMENT=staging \
+  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json \
+  APPLICATION_HANDOFF_REQUEST=/private/path/application-handoff-request.v1.json
+
+# Inspect all three compiled files without editing them.
 make platform-register \
   ENVIRONMENT=staging \
   INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json \
@@ -421,12 +429,12 @@ means run and review `platform-deploy` before attempting the application handoff
 Repeat for the authenticated and restricted fixture with the matching admission mode and route,
 using `IDENTITY_DELIVERY=required`. Public handoffs may use `none` or explicit `optional`; no
 public opt-in is inferred from a Platform Session.
-Each fixture handoff also requires the application-owned
+Each fixture deployment also requires the application-owned
 `CATALOGUE_VISIBILITY=<listed|unlisted>` choice. Catalogue visibility is absent from
 `application-handoff-check` and `platform-outputs` because it belongs to the reviewed registration
 intent rather than platform readiness or the integration bundle. Changing visibility requires a
-fresh current-generation bundle family and registration intent, while an unchanged live fixture
-runtime and image may be reused.
+fresh Application Handoff Request and compiled family, while an unchanged live fixture runtime and
+image may be reconciled without changing its target.
 Each fixture root uses an independent prefix in the fixture-project state bucket and creates only
 that fixture's Application State. `platform-register` reads back the target before activating a
 complete Registration Generation that preserves the other registrations.
@@ -463,16 +471,19 @@ binds both revisions independently. Run `platform-deploy` first only when platfo
 state must change. Accepted qualification is a separate claim and requires an Accepted Source
 platform deployment.
 
-`fixture-handoff` is not read-only preparation. It builds or reuses the immutable image, plans and
-applies the selected fixture's Application State, validates provider posture, and writes the two
-canonical non-secret bundle files and registration intent beneath `.platform-operator/`; it does
-not activate a Registration Generation or make the route available. It labels the steps as stage
-1/2 and 2/2.
-Stage 2/2 is `Prepare the Fixture Application Handoff`: it may deploy or reconcile Application
-State, but it never registers or activates the route. Inspect the files without editing them.
+`fixture-deploy` is not read-only preparation. It builds or reuses the immutable image, plans and
+applies the selected fixture's Application State, reads the exact Terraform attachment references,
+and writes one canonical Application Handoff Request beneath `.platform-operator/`; it does not
+compile a handoff family, validate a live provider target for registration, activate a Registration
+Generation, or make the route available. Stage 2/2 deploys or reconciles the Fixture Application.
+
+`application-handoff` is credential-free and non-provider-mutating. It consumes only the exact
+Platform Integration Bundle and Application Handoff Request, derives platform-owned posture,
+validates the complete relationship, and publishes the canonical three-document family. Inspect
+those files without editing them.
 
 Registration is always the separate `platform-register` step. If the handoff must be regenerated,
-rerun it with the current Platform Integration Bundle and inspect the newly printed files before
+rerun the compiler with the current Platform Integration Bundle and request, then inspect the newly printed files before
 registration. There is no combined fixture deploy-and-register shortcut.
 
 ### One-time transition from the former same-project fixture
@@ -485,13 +496,13 @@ and then run its former `fixture-destroy`. A detached commit does not satisfy Ca
 admission. Confirm with provider and Terraform-state readback that the old Cloud Run service and
 its Application State are gone. Do not delete the old service or edit its state by hand. Then
 return to the cross-project revision and run `fixture-project-bootstrap`,
-`platform-deploy`, `platform-connect-project`, `application-handoff-check`, `platform-outputs`, `fixture-handoff`, and
+`platform-deploy`, `platform-connect-project`, `application-handoff-check`, `platform-outputs`, `fixture-deploy`, `application-handoff`, and
 `platform-register` in the documented order. The route remains reserved during this transition and
 is unavailable until the new attachment is registered.
 
 This transition is needed only for fixture state that predates the dedicated fixture project. New
 fixture revisions remain in `comfforts-fixtures-nonprod` and use the normal detach, destroy,
-handoff, and register lifecycle.
+deployment, handoff, and register lifecycle.
 
 The first `platform-deploy` from the cross-project revision also reconciles the former bootstrap
 state. Review its bootstrap plan carefully. It must show the existing platform-state bucket as an
@@ -760,10 +771,13 @@ make platform-outputs ENVIRONMENT=staging SOURCE_AUTHORITY=candidate \
   ROUTE_INTENT=/fixture-public \
   PLATFORM_SOURCE_REVISION=<active-platform-revision> \
   PLATFORM_GENERATION=<active-registration-generation>
-make fixture-handoff ENVIRONMENT=staging SOURCE_AUTHORITY=candidate \
+make fixture-deploy ENVIRONMENT=staging SOURCE_AUTHORITY=candidate \
   APPLICATION_ID=fixture-public \
   CATALOGUE_VISIBILITY=listed \
   INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json
+make application-handoff ENVIRONMENT=staging SOURCE_AUTHORITY=candidate \
+  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json \
+  APPLICATION_HANDOFF_REQUEST=/private/path/application-handoff-request.v1.json
 # Inspect the integration bundle, attachment bundle, and registration intent without editing them.
 make platform-register ENVIRONMENT=staging SOURCE_AUTHORITY=candidate \
   INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json \
@@ -774,7 +788,7 @@ make fixture-status ENVIRONMENT=staging SOURCE_AUTHORITY=candidate \
 make platform-status ENVIRONMENT=staging SOURCE_AUTHORITY=candidate
 ```
 
-Repeat that exact check, output, fixture handoff, inspection, registration, fixture status, and
+Repeat that exact check, output, fixture deployment, application handoff, inspection, registration, fixture status, and
 platform status sequence for:
 
 | Fixture | `ACCESS_MODE` | `IDENTITY_DELIVERY` | `ROUTE_INTENT` |

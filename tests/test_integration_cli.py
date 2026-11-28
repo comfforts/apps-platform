@@ -13,7 +13,7 @@ from contracts.lifecycle import versioned_lifecycle_digest
 from infrastructure.operator.cli import main
 from infrastructure.operator.fixture_lifecycle import (
     FixtureApplicationStatus,
-    FixtureHandoffResult,
+    FixtureDeployResult,
     FixtureStatusResult,
 )
 from infrastructure.operator.integration import (
@@ -21,6 +21,9 @@ from infrastructure.operator.integration import (
     IntegrationBundleResult,
     RegistrationIntent,
     RegistrationLifecycleResult,
+)
+from infrastructure.operator.local_application_handoff import (
+    ApplicationHandoffPublication,
 )
 from infrastructure.operator.project_connections import ProjectLifecycleResult
 from tests.environment import FIXTURES_PROJECT_ID
@@ -69,33 +72,30 @@ class Integration:
 
 class Fixture:
     def __init__(self) -> None:
-        self.handoff_arguments: tuple[object, ...] | None = None
+        self.deploy_arguments: tuple[object, ...] | None = None
 
-    def handoff(
+    def deploy(
         self,
         environment: str,
         application_id: str,
         catalogue_visibility: str,
         integration_bundle: dict[str, object],
         integration_bundle_path: str,
-    ) -> FixtureHandoffResult:
-        self.handoff_arguments = (
+    ) -> FixtureDeployResult:
+        self.deploy_arguments = (
             environment,
             application_id,
             catalogue_visibility,
             integration_bundle,
             integration_bundle_path,
         )
-        return FixtureHandoffResult(
-            "prepared",
+        return FixtureDeployResult(
+            "deployed",
             application_id,
             f"us-west1-docker.pkg.dev/{FIXTURES_PROJECT_ID}/"
             "app-platform-images/fixture@sha256:" + ("1" * 64),
             "sha256:" + ("2" * 64),
-            integration_bundle_path,
-            "sha256:" + ("3" * 64),
-            "/private/application-attachment-bundle.v2.json",
-            "/private/registration-intent.v2.json",
+            "/private/application-handoff-request.v1.json",
         )
 
     def status(
@@ -118,6 +118,26 @@ class Fixture:
                     True,
                 ),
             ),
+        )
+
+
+class Handoff:
+    def __init__(self) -> None:
+        self.arguments: tuple[object, object] | None = None
+
+    def prepare(self, integration_bundle, handoff_request):  # type: ignore[no-untyped-def]
+        self.arguments = (integration_bundle, handoff_request)
+        return ApplicationHandoffPublication(
+            "prepared",
+            "fixture-multi-attachment",
+            "sha256:" + ("1" * 64),
+            "/private/application-handoff-request.v1.json",
+            "sha256:" + ("2" * 64),
+            "/private/platform-integration-bundle.v3.json",
+            "sha256:" + ("3" * 64),
+            "/private/application-attachment-bundle.v3.json",
+            "sha256:" + ("4" * 64),
+            "/private/registration-intent.v3.json",
         )
 
 
@@ -196,7 +216,7 @@ class IntegrationCliTest(unittest.TestCase):
         self.assertEqual(integration.output_requests[0].handoff_version, 3)
         self.assertTrue(result["bundle_path"].endswith(".v3.json"))
 
-    def test_fixture_handoff_consumes_existing_bundle_and_stops(self) -> None:
+    def test_fixture_deploy_consumes_existing_bundle_and_stops_at_request(self) -> None:
         fixture = Fixture()
         bundle_path = VECTORS / "platform-integration-bundle.staging.synthetic.v2.json"
         output = io.StringIO()
@@ -204,7 +224,7 @@ class IntegrationCliTest(unittest.TestCase):
         with redirect_stdout(output), redirect_stderr(diagnostics):
             code = main(
                 [
-                    "fixture-handoff",
+                    "fixture-deploy",
                     "--environment", "staging",
                     "--application-id", "fixture-authenticated",
                     "--catalogue-visibility", "listed",
@@ -215,13 +235,74 @@ class IntegrationCliTest(unittest.TestCase):
         result = json.loads(output.getvalue())
         self.assertEqual(code, 0)
         self.assertEqual(
-            result["registration_intent_path"],
-            "/private/registration-intent.v2.json",
+            result["handoff_request_path"],
+            "/private/application-handoff-request.v1.json",
         )
-        self.assertIn("route is inactive", diagnostics.getvalue())
-        assert fixture.handoff_arguments is not None
-        self.assertEqual(fixture.handoff_arguments[1], "fixture-authenticated")
-        self.assertEqual(fixture.handoff_arguments[2], "listed")
+        self.assertIn("no handoff family or route is active", diagnostics.getvalue())
+        assert fixture.deploy_arguments is not None
+        self.assertEqual(fixture.deploy_arguments[1], "fixture-authenticated")
+        self.assertEqual(fixture.deploy_arguments[2], "listed")
+
+    def test_application_handoff_compiles_existing_bundle_and_request(self) -> None:
+        handoff = Handoff()
+        output = io.StringIO()
+        diagnostics = io.StringIO()
+        with redirect_stdout(output), redirect_stderr(diagnostics):
+            code = main(
+                [
+                    "application-handoff",
+                    "--environment", "staging",
+                    "--integration-bundle",
+                    str(
+                        VECTORS
+                        / "platform-integration-bundle.staging.synthetic.v3.json"
+                    ),
+                    "--application-handoff-request",
+                    str(
+                        VECTORS
+                        / "application-handoff-request.staging.multi.synthetic.v1.json"
+                    ),
+                ],
+                application_handoff_factory=lambda _path, _authority: handoff,
+            )
+        result = json.loads(output.getvalue())
+
+        self.assertEqual(code, 0)
+        self.assertEqual(result["outcome"], "prepared")
+        self.assertEqual(
+            result["attachment_bundle_path"],
+            "/private/application-attachment-bundle.v3.json",
+        )
+        self.assertIn("No provider or route was changed", diagnostics.getvalue())
+        self.assertIsNotNone(handoff.arguments)
+
+    def test_application_handoff_rejects_invocation_authority_mismatch(self) -> None:
+        handoff = Handoff()
+        output = io.StringIO()
+        with redirect_stdout(output), redirect_stderr(io.StringIO()):
+            code = main(
+                [
+                    "application-handoff",
+                    "--environment", "staging",
+                    "--source-authority", "candidate",
+                    "--integration-bundle",
+                    str(
+                        VECTORS
+                        / "platform-integration-bundle.staging.synthetic.v3.json"
+                    ),
+                    "--application-handoff-request",
+                    str(
+                        VECTORS
+                        / "application-handoff-request.staging.multi.synthetic.v1.json"
+                    ),
+                ],
+                application_handoff_factory=lambda _path, _authority: handoff,
+            )
+        result = json.loads(output.getvalue())
+
+        self.assertEqual(code, 2)
+        self.assertEqual(result["blockers"], ["APPLICATION_HANDOFF_INPUT_INVALID"])
+        self.assertIsNone(handoff.arguments)
 
     def test_platform_register_is_the_only_route_activation_command(self) -> None:
         integration = Integration()

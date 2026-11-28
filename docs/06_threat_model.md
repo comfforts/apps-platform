@@ -984,6 +984,14 @@ those arrays, unique segment-bounded mounts, and rejection of mixed handoff vers
 provider work. Absence of both optional attributes is a valid root-only handoff; presence of only
 one is an invalid partial handoff.
 
+The Version 1 Application Handoff Request is a separate cross-owner input. It must always contain a
+root at `/`, may contain only the complete optional set, and may carry only application-owned source,
+revision, catalogue, resource-reference, and route facts. The generic compiler derives project,
+network, caller, audience, Admission Mode, and Identity Delivery posture only from the exact
+validated integration bundle. Unknown fields, duplicate IDs/resources/mounts, mixed application or
+environment bindings, and Version 2 requests with additional attachments fail before publication.
+The compiler has no credential, Terraform, provider, network, Git, or activation interface.
+
 AP-TM-007 and AP-TM-009 require the registration module to validate and read back every target
 before producing one complete candidate. No per-target publication or activation path may exist.
 A stale, missing, extra, unready, wrongly owned, directly public, incorrectly connected, wrongly
@@ -1005,7 +1013,8 @@ fourth authenticated application with a required frontend root and additional du
 both owned by one independent Application State root. The three already qualified fixtures remain
 unchanged so a plural-handoff test cannot silently rewrite their established policy or evidence.
 The repository implementation binds both services to one application audience, emits only safe
-target markers, reads both targets before handoff or status, and requires both absent after that
+target markers, reads both target references during fixture deployment and both provider targets
+during registration or status, and requires both absent after that
 single root is destroyed. These deterministic controls do not prove provider posture, direct-origin
 denial, routing, or identity behavior until fixture qualification runs.
 

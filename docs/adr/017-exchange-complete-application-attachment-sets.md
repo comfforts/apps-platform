@@ -1,7 +1,7 @@
 # ADR-017 · Exchange complete application attachment sets
 
 Status: Accepted; repository contract and atomic operator behavior implemented by AP-M9-W12
-Slices 2–3; not deployed or qualified
+Slices 2–6; not deployed or qualified
 
 Requirements: AP-PR-002, AP-PR-003, AP-PR-007, AP-PR-009, AP-PR-011, AP-PR-012,
 AP-QR-001 through AP-QR-004, AP-QR-006 through AP-QR-009
@@ -47,6 +47,14 @@ must not appear in either optional array. Duplicate identifiers, duplicate or am
 missing or extra binding, an unsupported forwarding mode, or a partially returned optional set
 fails closed. Total cardinality remains one through sixteen.
 
+The application reports its complete application-owned portion through one
+`application-handoff-request.v1` document. The request always contains the root attachment's stable
+identifier, Cloud Run resource reference, `/` binding, and forwarding mode. Its optional
+`additional_attachments` array contains the complete additional identifier, resource-reference,
+mount, and forwarding set in stable identifier order. It also owns the application source revision,
+attachment revision, and catalogue choices. It does not repeat platform-owned project, network,
+caller, audience, Admission Mode, or Identity Delivery posture.
+
 All attachments in the initial Version 3 handoff share the application-level project, region,
 Shared VPC connection, application owner, edge-caller identity, Admission Mode, Identity Delivery
 policy, and assertion audience. Each target is nevertheless read back independently for its exact
@@ -54,14 +62,20 @@ Cloud Run service, internal ingress, Direct VPC egress, readiness, ownership lab
 and identity-audience posture. Per-attachment admission, identity delivery, audience, project,
 region, or network policy is outside this decision and requires separate authority.
 
-The application-handoff module is the ownership seam. Its Version 3 interface is plural, while the
-Cloud Run provider adapter remains target-specific. `platform-register` must validate the complete
-relationship and read back every target before compiling or publishing anything. One failed or
-stale target prevents the whole application update; no subset may activate. After validation, an
-adapter projects the Version 3 handoff into the existing Version 2 Application Registration,
-whose `attachments` array already supports the required cardinality, and activates one complete
-Version 2 Registration Generation. Handoff and compiled-generation major versions are independent
-interfaces and do not advance merely to keep their numbers equal.
+The application-handoff compiler is the ownership seam. It consumes one exact Platform Integration
+Bundle plus one Application Handoff Request, derives the platform-owned posture, and emits the
+complete same-version three-document handoff family without credentials, filesystem discovery,
+Terraform, provider, network, or route activation. Version 2 accepts only the required root;
+Version 3 accepts the root plus the optional complete additional set. The compiler's private
+publication is a pre-registration artifact rather than an accepted registration record.
+
+The Cloud Run provider adapter remains target-specific. `platform-register` validates the complete
+generated relationship and reads back every target before compiling or activating a Registration
+Generation. One failed or stale target prevents the whole application update; no subset may
+activate. After validation, an adapter projects the Version 3 handoff into the existing Version 2
+Application Registration, whose `attachments` array already supports the required cardinality, and
+activates one complete Version 2 Registration Generation. Handoff and compiled-generation major
+versions are independent interfaces and do not advance merely to keep their numbers equal.
 
 Version 2 handoff documents remain readable and supported for the already qualified single-target
 fixtures. One registration invocation accepts either a complete same-version Version 2 family or
@@ -71,11 +85,12 @@ Version 3 is required when an application returns an additional attachment. The 
 Registration Set, Compiled Shared Edge, Verified Identity Context, and State Ownership Manifest
 meanings remain unchanged.
 
-An active application update always returns the required root attachment and, when any additional
-attachment is desired, the complete `additional_attachments` and
-`additional_attachment_bindings` arrays including every unchanged entry. Removing one additional
-attachment is therefore an explicit full-optional-set registration change rather than a missing
-partial document. A replaced or removed target remains available for the accepted
+An application update always reports the required root attachment and, when any additional
+attachment is desired, the complete request `additional_attachments` array including every
+unchanged entry. The compiler emits matching complete `additional_attachments` and
+`additional_attachment_bindings` arrays. Removing one additional attachment is therefore an
+explicit full-optional-set registration change rather than a missing partial document. A replaced
+or removed target remains available for the accepted
 rollback-retention window. `platform-detach` continues to suspend the whole application; it is not
 a per-attachment lifecycle.
 
@@ -105,8 +120,9 @@ reusable platform behavior.
 - One application can attach separately deployed frontend and backend Cloud Run services without
   transferring either runtime or state to the platform.
 - The cross-owner interface becomes deep enough to represent the existing registration model, at
-  the cost of a new handoff schema family, compatibility loading, vectors, validation, operator
-  changes, provider readback aggregation, and deterministic tests in AP-M9-W12.
+  the cost of a new handoff schema family, one application-owned request contract, a generic pure
+  compiler, compatibility loading, vectors, validation, operator changes, provider readback
+  aggregation, and deterministic tests in AP-M9-W12.
 - Root-only Version 3 handoffs remain valid. AP-M9-W12 adds a fourth
   `fixture-multi-attachment` application while leaving `fixture-public`,
   `fixture-authenticated`, and `fixture-restricted` unchanged. The fourth fixture uses

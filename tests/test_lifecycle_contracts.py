@@ -43,6 +43,7 @@ class LifecycleContractTest(unittest.TestCase):
                 "urn:comfforts:app-platform:lifecycle:application-attachment-bundle:v1",
                 "urn:comfforts:app-platform:lifecycle:application-attachment-bundle:v2",
                 "urn:comfforts:app-platform:lifecycle:application-attachment-bundle:v3",
+                "urn:comfforts:app-platform:lifecycle:application-handoff-request:v1",
                 "urn:comfforts:app-platform:lifecycle:deployment-specification:v1",
                 "urn:comfforts:app-platform:lifecycle:environment-profile:v1",
                 "urn:comfforts:app-platform:lifecycle:platform-integration-bundle:v1",
@@ -65,6 +66,14 @@ class LifecycleContractTest(unittest.TestCase):
             (
                 VECTORS / "application-attachment-bundle.staging.synthetic.v1.json",
                 "application-attachment-bundle",
+            ),
+            (
+                VECTORS / "application-handoff-request.staging.synthetic.v1.json",
+                "application-handoff-request",
+            ),
+            (
+                VECTORS / "application-handoff-request.staging.multi.synthetic.v1.json",
+                "application-handoff-request",
             ),
             (
                 VECTORS / "qualification-evidence.staging.synthetic.v1.json",
@@ -217,6 +226,38 @@ class LifecycleContractTest(unittest.TestCase):
                         )
                     },
                 )
+
+    def test_application_handoff_request_rejects_duplicate_routes_and_resources(self) -> None:
+        request = _vector(
+            "application-handoff-request.staging.multi.synthetic.v1.json"
+        )
+        duplicate = copy.deepcopy(request["additional_attachments"][0])  # type: ignore[index]
+        duplicate["attachment_id"] = "worker"
+        request["additional_attachments"].append(duplicate)  # type: ignore[union-attr]
+
+        codes = {
+            item.code
+            for item in validate_lifecycle_document(
+                request,
+                "application-handoff-request",
+            )
+        }
+
+        self.assertIn("ATTACHMENT_RESOURCE_CONFLICT", codes)
+        self.assertIn("ATTACHMENT_MOUNT_CONFLICT", codes)
+
+    def test_application_handoff_request_schema_errors_do_not_escape_policy(self) -> None:
+        request = _vector(
+            "application-handoff-request.staging.multi.synthetic.v1.json"
+        )
+        request["additional_attachments"][0]["attachment_id"] = {"invalid": True}  # type: ignore[index]
+
+        violations = validate_lifecycle_document(
+            request,
+            "application-handoff-request",
+        )
+
+        self.assertIn("FIELD_TYPE", {item.code for item in violations})
 
     def test_v3_fifteen_additional_attachments_are_valid(self) -> None:
         integration = _vector(

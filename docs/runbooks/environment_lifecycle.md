@@ -67,8 +67,9 @@ make fixture-project-bootstrap ENVIRONMENT=staging \
 make platform-deploy ENVIRONMENT=staging
 make platform-connect-project ENVIRONMENT=staging \
   APPLICATION_PROJECT_ID=comfforts-fixtures-nonprod
-# For each fixture: application-handoff-check, platform-outputs, fixture-handoff,
-# inspect, then platform-register.
+# For each fixture: application-integration-check, platform-outputs, fixture-deploy,
+# application-handoff-check, application-handoff, inspect, then platform-register.
+# W12 fixture operations explicitly use HANDOFF_VERSION=3 and register the multi-attachment fixture first.
 make fixture-status ENVIRONMENT=staging
 make platform-qualify ENVIRONMENT=staging \
   OWNER_MEMBER_REFERENCE=<reviewed-owner-member-reference>
@@ -242,6 +243,7 @@ Run:
 
 ```bash
 make platform-status ENVIRONMENT=staging
+make platform-generation-status ENVIRONMENT=staging
 ```
 
 Status reports the current checkout source, the source recorded by the last deployment operation,
@@ -251,6 +253,21 @@ repository. These three source revisions can legitimately differ during candidat
 status reports their alignment as diagnostics rather than treating every difference as a failed
 read. An unreadable or internally inconsistent record remains a blocker. A deployed resource is
 not necessarily qualified; status reports those states separately.
+
+`platform-generation-status` reads only private operator files and prints
+`current_progress_generation` from the completed deployment's `runtime-activation` output plus
+`current_generation` parsed directly from the revision named in `generations/current.v1.json`.
+It does not follow that pointer into a proposal or reconcile either value against another record.
+The numbers can legitimately differ after one or more application registrations advance the
+active Registration Generation without another platform deployment. Missing, malformed, or
+duplicate records fail with a source-specific blocker; a missing `current-progress.v1.json` or
+`generations/current.v1.json` fails immediately and reports neither value. The command does not use
+credentials, access a provider, or change state.
+
+`ENVIRONMENT` selects the independent staging or production record family. Candidate Source and
+Accepted Source are authorities over operations in the same staging environment, not separate
+`staging-candidate` and `staging-release` environments, so they do not select different generation
+pointers. Their qualification evidence remains separated by Source Authority.
 
 ## Administer platform members
 
@@ -318,25 +335,31 @@ and target readback pass, and always activate one complete Version 2 Registratio
 Applications remain responsible for their own runtime, data, state, secrets, and feature
 authorization. The platform and application exchange non-secret, digest-bound bundles:
 
-> **Real-application complete-set boundary:** The commands below retain the qualified Version 2
-> single-target fixture handoff and implement the repository-tested Version 3 atomic adapter for
+> **Real-application complete-set boundary:** The commands below retain Version 2 single-target
+> compatibility and implement the repository-tested Version 3 atomic adapter for
 > one required root plus up to fifteen optional additional targets. Do not begin a real adoption
 > until the fourth-fixture and fixture-qualification slices merge and pass their required gates.
-> The fixture procedure later in this runbook remains Version 2.
+> All four W12 fixture operations use Version 3. The three original fixtures are root-only and
+> retain explicit Version 2 compatibility; the plural fixture requires Version 3.
 
 1. Run `platform-connect-project` once for the application project in this environment. It attaches
    only that existing project to the platform Shared VPC and verifies subnet access for its Cloud
    Run service agent.
-2. Run `application-handoff-check` with the intended application, route, admission mode, active
+2. Run `application-integration-check` with the intended application, route, admission mode, active
    platform revision, Registration Generation, and `HANDOFF_VERSION=3`. Resolve every blocker
    before publishing a handoff.
 3. Run `platform-outputs` with the same values and `HANDOFF_VERSION=3`.
 4. Give the resulting Platform Integration Bundle to the Application Owner.
 5. The Application Owner deploys the application through its own lifecycle and state.
-6. The Application Owner returns an Application Attachment Bundle and registration intent bound to
-   the integration-bundle digest. Version 3 returns the complete target and binding sets.
-7. Run `platform-register` with those bundles and the reviewed registration intent.
-8. The platform validates every relationship and target's project, environment, network, ingress,
+6. The Application Owner returns a canonical Application Handoff Request containing the required
+   root and any complete optional additional resource references and route bindings.
+7. Run `application-handoff-check` with that request and the exact integration bundle. It validates
+   the compiler inputs without publishing files or reading a provider.
+8. Run `application-handoff` with the same exact inputs. It derives
+   platform-owned posture, validates, and publishes the canonical Version 3 attachment bundle and
+   registration intent without provider access.
+9. Inspect the compiled family, then run `platform-register` with its printed paths.
+10. The platform validates every relationship and target's project, environment, network, ingress,
    egress, IAM, audience, ownership, readiness, and posture and activates one complete immutable
    registration generation only when the whole set passes.
 
@@ -373,12 +396,13 @@ For each fixture, generate its project-scoped bundle, deploy its application-own
 the handoff, and register it explicitly. For example:
 
 ```bash
-make application-handoff-check \
+make application-integration-check \
   ENVIRONMENT=staging \
   APPLICATION_PROJECT_ID=comfforts-fixtures-nonprod \
   APPLICATION_ID=fixture-public \
   ACCESS_MODE=public \
   IDENTITY_DELIVERY=none \
+  HANDOFF_VERSION=3 \
   ROUTE_INTENT=/fixture-public \
   PLATFORM_SOURCE_REVISION=<active-platform-revision> \
   PLATFORM_GENERATION=<active-registration-generation>
@@ -389,27 +413,38 @@ make platform-outputs \
   APPLICATION_ID=fixture-public \
   ACCESS_MODE=public \
   IDENTITY_DELIVERY=none \
+  HANDOFF_VERSION=3 \
   ROUTE_INTENT=/fixture-public \
   PLATFORM_SOURCE_REVISION=<active-platform-revision> \
   PLATFORM_GENERATION=<active-registration-generation>
 
-make fixture-handoff \
+make fixture-deploy \
   ENVIRONMENT=staging \
   APPLICATION_ID=fixture-public \
   CATALOGUE_VISIBILITY=listed \
-  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json
+  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v3.json
 
-# Inspect all three printed files without editing them.
+make application-handoff-check \
+  ENVIRONMENT=staging \
+  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v3.json \
+  APPLICATION_HANDOFF_REQUEST=/private/path/application-handoff-request.v1.json
+
+make application-handoff \
+  ENVIRONMENT=staging \
+  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v3.json \
+  APPLICATION_HANDOFF_REQUEST=/private/path/application-handoff-request.v1.json
+
+# Inspect all three compiled files without editing them.
 make platform-register \
   ENVIRONMENT=staging \
-  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json \
-  ATTACHMENT_BUNDLE=/private/path/application-attachment-bundle.v2.json \
-  REGISTRATION_INTENT=/private/path/registration-intent.v2.json
+  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v3.json \
+  ATTACHMENT_BUNDLE=/private/path/application-attachment-bundle.v3.json \
+  REGISTRATION_INTENT=/private/path/registration-intent.v3.json
 
 make fixture-status ENVIRONMENT=staging APPLICATION_ID=fixture-public
 ```
 
-`application-handoff-check` is read-only. It consumes the explicit platform-ready result rather
+`application-integration-check` is read-only. It consumes the explicit platform-ready result rather
 than interpreting internal deployment stages. It then verifies that the application project exists
 with Cloud Resource Manager, Compute, IAM, Cloud Run, and Service Usage enabled; that its Shared VPC
 connection and subnet grants remain exact; that the requested bundle can be compiled; and, for
@@ -418,15 +453,16 @@ exact platform endpoints, OAuth client identifier, and application audience. It
 publishes no bundle and writes no operational lifecycle state. `PLATFORM_RECONCILIATION_REQUIRED`
 means run and review `platform-deploy` before attempting the application handoff.
 
-Repeat for the authenticated and restricted fixture with the matching admission mode and route,
-using `IDENTITY_DELIVERY=required`. Public handoffs may use `none` or explicit `optional`; no
+For W12, register `fixture-multi-attachment` first, then repeat for the public, authenticated, and
+restricted fixtures with `HANDOFF_VERSION=3`, the matching admission mode and route, and
+`IDENTITY_DELIVERY=required` for the protected fixtures. Public handoffs may use `none` or explicit `optional`; no
 public opt-in is inferred from a Platform Session.
-Each fixture handoff also requires the application-owned
-`CATALOGUE_VISIBILITY=<listed|unlisted>` choice. Catalogue visibility is absent from
-`application-handoff-check` and `platform-outputs` because it belongs to the reviewed registration
+Each fixture deployment also requires the reviewed application-owned
+`CATALOGUE_VISIBILITY=<listed|unlisted>` choice matching its closed fixture profile. Catalogue visibility is absent from
+`application-integration-check` and `platform-outputs` because it belongs to the reviewed registration
 intent rather than platform readiness or the integration bundle. Changing visibility requires a
-fresh current-generation bundle family and registration intent, while an unchanged live fixture
-runtime and image may be reused.
+fresh Application Handoff Request and compiled family, while an unchanged live fixture runtime and
+image may be reconciled without changing its target.
 Each fixture root uses an independent prefix in the fixture-project state bucket and creates only
 that fixture's Application State. `platform-register` reads back the target before activating a
 complete Registration Generation that preserves the other registrations.
@@ -463,16 +499,20 @@ binds both revisions independently. Run `platform-deploy` first only when platfo
 state must change. Accepted qualification is a separate claim and requires an Accepted Source
 platform deployment.
 
-`fixture-handoff` is not read-only preparation. It builds or reuses the immutable image, plans and
-applies the selected fixture's Application State, validates provider posture, and writes the two
-canonical non-secret bundle files and registration intent beneath `.platform-operator/`; it does
-not activate a Registration Generation or make the route available. It labels the steps as stage
-1/2 and 2/2.
-Stage 2/2 is `Prepare the Fixture Application Handoff`: it may deploy or reconcile Application
-State, but it never registers or activates the route. Inspect the files without editing them.
+`fixture-deploy` is not read-only preparation. It builds or reuses the immutable image, plans and
+applies the selected fixture's Application State, reads the exact Terraform attachment references,
+and writes one canonical Application Handoff Request beneath `.platform-operator/`; it does not
+compile a handoff family, validate a live provider target for registration, activate a Registration
+Generation, or make the route available. Stage 2/2 deploys or reconciles the Fixture Application.
+
+`application-handoff-check` is credential-free, non-provider-mutating, and non-writing. It consumes
+only the exact Platform Integration Bundle and Application Handoff Request and runs the same
+compiler used by publication. `application-handoff` repeats that compiler path, derives
+platform-owned posture, validates the complete relationship, and publishes the canonical
+three-document family. Inspect those files without editing them.
 
 Registration is always the separate `platform-register` step. If the handoff must be regenerated,
-rerun it with the current Platform Integration Bundle and inspect the newly printed files before
+rerun the compiler with the current Platform Integration Bundle and request, then inspect the newly printed files before
 registration. There is no combined fixture deploy-and-register shortcut.
 
 ### One-time transition from the former same-project fixture
@@ -485,13 +525,14 @@ and then run its former `fixture-destroy`. A detached commit does not satisfy Ca
 admission. Confirm with provider and Terraform-state readback that the old Cloud Run service and
 its Application State are gone. Do not delete the old service or edit its state by hand. Then
 return to the cross-project revision and run `fixture-project-bootstrap`,
-`platform-deploy`, `platform-connect-project`, `application-handoff-check`, `platform-outputs`, `fixture-handoff`, and
+`platform-deploy`, `platform-connect-project`, `application-integration-check`, `platform-outputs`,
+`fixture-deploy`, `application-handoff-check`, `application-handoff`, and
 `platform-register` in the documented order. The route remains reserved during this transition and
 is unavailable until the new attachment is registered.
 
 This transition is needed only for fixture state that predates the dedicated fixture project. New
 fixture revisions remain in `comfforts-fixtures-nonprod` and use the normal detach, destroy,
-handoff, and register lifecycle.
+deployment, handoff, and register lifecycle.
 
 The first `platform-deploy` from the cross-project revision also reconciles the former bootstrap
 state. Review its bootstrap plan carefully. It must show the existing platform-state bucket as an
@@ -540,6 +581,9 @@ Qualification checks the exact source, specification, final deployment progress,
 resources, DNS and TLS behavior, catalogue and routing, admission and identity, assertion
 verification, direct-origin denial, isolation, streaming behavior, rollback readiness, and
 redaction. It records only approved, redacted evidence.
+The platform-wide suite selects only `fixture-public`, `fixture-authenticated`, and
+`fixture-restricted`. An active `fixture-multi-attachment` remains in the complete Registration
+Generation but neither enters nor blocks this result; qualify it later with `fixture-qualify`.
 
 The owner reference is the opaque value returned by the separately confirmed owner-bootstrap
 operation and retained privately by the operator. Qualification first verifies that it identifies
@@ -712,7 +756,8 @@ make platform-deploy-check ENVIRONMENT=staging SOURCE_AUTHORITY=candidate
 
 Resolve every blocker before continuing. The deploy check is diagnostic and does not replace the
 reviewed deployment. Bootstrap or read back the dedicated fixture project, then deploy the shared
-platform and its Version 2 directory/runtime support:
+platform and its Version 2 directory/runtime support. `platform-deploy` does not select an
+application-handoff version; the later application-scoped check and output commands select V3:
 
 ```bash
 make fixture-project-bootstrap ENVIRONMENT=staging SOURCE_AUTHORITY=candidate \
@@ -745,61 +790,73 @@ make platform-status ENVIRONMENT=staging SOURCE_AUTHORITY=candidate
 ```
 
 For each fixture, replace the placeholders with those exact status values and with the paths
-printed by the preceding command. Start with the public fixture:
+printed by the preceding command. Start with `fixture-multi-attachment` so the new plural path
+fails early before the three root-only compatibility profiles:
 
 ```bash
-make application-handoff-check ENVIRONMENT=staging SOURCE_AUTHORITY=candidate \
+make application-integration-check ENVIRONMENT=staging SOURCE_AUTHORITY=candidate \
   APPLICATION_PROJECT_ID=comfforts-fixtures-nonprod \
-  APPLICATION_ID=fixture-public ACCESS_MODE=public IDENTITY_DELIVERY=none \
-  ROUTE_INTENT=/fixture-public \
+  APPLICATION_ID=fixture-multi-attachment ACCESS_MODE=authenticated \
+  IDENTITY_DELIVERY=required HANDOFF_VERSION=3 \
+  ROUTE_INTENT=/fixture-multi-attachment \
   PLATFORM_SOURCE_REVISION=<active-platform-revision> \
   PLATFORM_GENERATION=<active-registration-generation>
 make platform-outputs ENVIRONMENT=staging SOURCE_AUTHORITY=candidate \
   APPLICATION_PROJECT_ID=comfforts-fixtures-nonprod \
-  APPLICATION_ID=fixture-public ACCESS_MODE=public IDENTITY_DELIVERY=none \
-  ROUTE_INTENT=/fixture-public \
+  APPLICATION_ID=fixture-multi-attachment ACCESS_MODE=authenticated \
+  IDENTITY_DELIVERY=required HANDOFF_VERSION=3 \
+  ROUTE_INTENT=/fixture-multi-attachment \
   PLATFORM_SOURCE_REVISION=<active-platform-revision> \
   PLATFORM_GENERATION=<active-registration-generation>
-make fixture-handoff ENVIRONMENT=staging SOURCE_AUTHORITY=candidate \
-  APPLICATION_ID=fixture-public \
-  CATALOGUE_VISIBILITY=listed \
-  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json
+make fixture-deploy ENVIRONMENT=staging SOURCE_AUTHORITY=candidate \
+  APPLICATION_ID=fixture-multi-attachment \
+  CATALOGUE_VISIBILITY=unlisted \
+  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v3.json
+make application-handoff-check ENVIRONMENT=staging SOURCE_AUTHORITY=candidate \
+  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v3.json \
+  APPLICATION_HANDOFF_REQUEST=/private/path/application-handoff-request.v1.json
+make application-handoff ENVIRONMENT=staging SOURCE_AUTHORITY=candidate \
+  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v3.json \
+  APPLICATION_HANDOFF_REQUEST=/private/path/application-handoff-request.v1.json
 # Inspect the integration bundle, attachment bundle, and registration intent without editing them.
 make platform-register ENVIRONMENT=staging SOURCE_AUTHORITY=candidate \
-  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json \
-  ATTACHMENT_BUNDLE=/private/path/application-attachment-bundle.v2.json \
-  REGISTRATION_INTENT=/private/path/registration-intent.v2.json
+  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v3.json \
+  ATTACHMENT_BUNDLE=/private/path/application-attachment-bundle.v3.json \
+  REGISTRATION_INTENT=/private/path/registration-intent.v3.json
 make fixture-status ENVIRONMENT=staging SOURCE_AUTHORITY=candidate \
-  APPLICATION_ID=fixture-public
+  APPLICATION_ID=fixture-multi-attachment
 make platform-status ENVIRONMENT=staging SOURCE_AUTHORITY=candidate
 ```
 
-Repeat that exact check, output, fixture handoff, inspection, registration, fixture status, and
+Repeat that exact check, output, fixture deployment, application handoff, inspection, registration, fixture status, and
 platform status sequence for:
 
-| Fixture | `ACCESS_MODE` | `IDENTITY_DELIVERY` | `ROUTE_INTENT` |
-| --- | --- | --- | --- |
-| `fixture-authenticated` | `authenticated` | `required` | `/fixture-authenticated` |
-| `fixture-restricted` | `restricted` | `required` | `/fixture-restricted` |
+| Fixture | `ACCESS_MODE` | `IDENTITY_DELIVERY` | `CATALOGUE_VISIBILITY` | `ROUTE_INTENT` |
+| --- | --- | --- | --- | --- |
+| `fixture-public` | `public` | `none`, then `optional` | `listed` | `/fixture-public` |
+| `fixture-authenticated` | `authenticated` | `required` | `unlisted` | `/fixture-authenticated` |
+| `fixture-restricted` | `restricted` | `required` | `listed` | `/fixture-restricted` |
 
-Use the newly reported active Registration Generation after each successful registration; do not
-reuse the generation number from the preceding fixture. The first reviewed Version 2 registration
-migrates the readable Version 1 predecessor without copying its member list and activates one
-complete Version 2 successor. Later registrations preserve every unaffected Version 2 route. A
+Use the exact `CATALOGUE_VISIBILITY` in each row; the closed fixture profile rejects a mismatch
+before deployment. Use `HANDOFF_VERSION=3` for every row. Use the newly reported active
+Registration Generation after each successful registration; do not
+reuse the generation number from the preceding fixture. Each Version 3 fixture handoff projects
+into one complete Version 2 successor generation and preserves every unaffected Version 2 route. A
 mixed-version bundle family, stale generation, edited artifact, or failed target readback is a stop
 condition.
 
-After all three fixtures are active under public `none`, perform the public sequence one more time
-with the latest platform generation and `IDENTITY_DELIVERY=optional`. Generate and inspect a fresh
-integration bundle, attachment bundle, and registration intent; keep
+After all four fixtures are active, with `fixture-public` using public `none`, perform the public
+sequence one more time with the latest platform generation, `HANDOFF_VERSION=3`, and
+`IDENTITY_DELIVERY=optional`. Generate and inspect a fresh integration bundle, attachment bundle,
+and registration intent; keep
 `CATALOGUE_VISIBILITY=listed`; then register and verify `fixture-public` again. The unchanged
 runtime may be reused, but the new complete Registration Generation must become active. This final
 registration makes public `optional` the active policy and retains the immediately preceding
 complete public-`none` generation for the qualification rollback exercise.
 
-After all three routes pass `fixture-status`, run the Slice 7 qualification command and keep it
-open through every separately confirmed browser, member-lifecycle, generation, rollback, and
-restoration checkpoint:
+After the three original platform-qualification routes pass `fixture-status`, run the platform
+qualification command and keep it open through every separately confirmed browser,
+member-lifecycle, generation, rollback, and restoration checkpoint:
 
 ```bash
 make platform-qualify ENVIRONMENT=staging SOURCE_AUTHORITY=candidate \
@@ -808,6 +865,9 @@ make platform-member-status ENVIRONMENT=staging SOURCE_AUTHORITY=candidate \
   MEMBER_REFERENCE=<owner-member-reference>
 make fixture-status ENVIRONMENT=staging SOURCE_AUTHORITY=candidate
 make platform-status ENVIRONMENT=staging SOURCE_AUTHORITY=candidate
+# The fixture qualifier remains bound to the exact readable Accepted Source platform result.
+make fixture-qualify ENVIRONMENT=staging SOURCE_AUTHORITY=candidate \
+  APPLICATION_ID=fixture-multi-attachment
 ```
 
 Qualification must prove active public `optional` identity delivery and, during reviewed rollback,
@@ -819,17 +879,20 @@ intended Version 2 Registration Generation active. A successful command records 
 revision-bound evidence; it never turns Candidate Source into Accepted Source.
 
 Candidate mode is staging-only. Candidate specifications, progress, bundles, status, and evidence
-remain separate from accepted results and cannot qualify production. Freeze the exact qualified
-integration revision before opening its cumulative pull request to `main`. W11 repeats deployment
-and qualification from clean current `main` using the default Accepted Source after that merge.
+remain separate from accepted results and cannot qualify production. Freeze the exact revision
+that passed both platform qualification and the separate fourth-fixture qualification before
+opening its cumulative pull request to `main`. After that merge, repeat the same four-fixture
+Version 3 deployment, platform qualification, and separate fourth-fixture qualification from
+clean current `main` using the default Accepted Source.
 
 Only one staging operation may run at a time because candidate and accepted operations target the
 same staging environment.
 
 ## Implemented fixture handoff and multi-attachment qualification interface
 
-The implemented multi-attachment handoff adds `fixture-multi-attachment` as a fourth fixture without
-changing the three fixtures above. It is authenticated with required Identity Delivery and an
+The implemented multi-attachment handoff adds `fixture-multi-attachment` as a fourth fixture while
+the three fixtures above move through root-only Version 3 families without changing their
+application behavior. It is authenticated with required Identity Delivery and an
 unlisted catalogue entry. One independent fixture state root owns two Cloud Run services: the
 required `web` frontend mounted at `/` and a distinct dummy `api` backend mounted at `/api`.
 
@@ -840,10 +903,11 @@ deployed and registered the fourth fixture:
 ```bash
 make fixture-qualify \
   ENVIRONMENT=staging \
+  SOURCE_AUTHORITY=<candidate-or-accepted> \
   APPLICATION_ID=fixture-multi-attachment
 ```
 
-Run it only after the accepted platform qualification remains exactly readable and the fourth
+Run it only after the Accepted Source platform qualification remains exactly readable and the fourth
 fixture has been deployed through its own state, handed off with one complete Version 3 family,
 registered, and read back. The qualifier proves authenticated login and verified identity at the
 fixture root and `/api`, `/apix` selection of the frontend, target-specific response markers,

@@ -32,6 +32,11 @@ _FIXTURE_ADMISSION = {
     "fixture-public": "public",
     "fixture-restricted": "restricted",
 }
+_FIXTURE_VISIBILITY = {
+    "fixture-authenticated": "unlisted",
+    "fixture-public": "listed",
+    "fixture-restricted": "listed",
+}
 
 
 class EnvironmentStatusReader(Protocol):
@@ -60,7 +65,13 @@ class QualificationProviderReader(Protocol):
 
 
 class LocalQualificationStateReader:
-    """Join exact local authority with provider facts, never Application State."""
+    """Join the original platform suite with provider facts, never Application State.
+
+    The platform-wide result remains scoped to the public, authenticated, and
+    restricted fixtures. Other active registrations, including the separately
+    qualified multi-attachment fixture, stay bound through the active generation
+    digest but do not enter this suite's policies or fixture revisions.
+    """
 
     def __init__(
         self,
@@ -78,7 +89,12 @@ class LocalQualificationStateReader:
     def _fixture_policy(
         registration: dict[str, object],
     ) -> FixtureQualificationPolicy:
-        """Project one validated active fixture into least-data expectations."""
+        """Return one closed original-fixture policy or reject any mismatch.
+
+        The input must be an active single-target registration with the exact
+        admission, identity, route, catalogue, ownership, and audience posture.
+        Invalid input raises :class:`ValueError` and produces no partial policy.
+        """
 
         application_id = registration.get("application_id")
         admission = registration.get("admission")
@@ -94,7 +110,8 @@ class LocalQualificationStateReader:
             or admission.get("mode") != _FIXTURE_ADMISSION[application_id]
             or identity_delivery not in {"none", "optional", "required"}
             or not isinstance(catalogue, dict)
-            or catalogue.get("visibility") not in {"listed", "unlisted"}
+            or catalogue.get("visibility")
+            != _FIXTURE_VISIBILITY[application_id]
             or not isinstance(catalogue.get("title"), str)
             or lifecycle != "active"
             or route_prefix != f"/{application_id}"
@@ -135,7 +152,16 @@ class LocalQualificationStateReader:
         )
 
     def read_current(self, environment: str) -> QualificationReadback:
-        """Join deployed state, active policy, handoffs, and provider readback."""
+        """Join deployed state, the original suite, handoffs, and provider readback.
+
+        All three required fixtures must be active with their closed policies.
+        Unrelated registrations and the separately qualified fourth fixture remain
+        untouched and excluded from this platform-wide fixture projection. The method
+        reads environment status, the active generation, local handoff records, and
+        provider component revisions, then returns an exact immutable readback. Any
+        missing, conflicting, stale, malformed, or provider-mismatched input raises
+        :class:`ValueError`; it never reads or mutates Application State.
+        """
 
         status_result = self._status_reader.status(environment)
         if status_result.conflicts:
@@ -170,11 +196,7 @@ class LocalQualificationStateReader:
                 raise ValueError("active registration generation is invalid")
             application_id = registration.get("application_id")
             lifecycle = registration.get("lifecycle")
-            if (
-                isinstance(application_id, str)
-                and application_id.startswith("fixture-")
-                and lifecycle == "active"
-            ):
+            if application_id in _REQUIRED_FIXTURES and lifecycle == "active":
                 active_fixtures.add(application_id)
                 fixture_policies.append(self._fixture_policy(registration))
         if active_fixtures != _REQUIRED_FIXTURES:

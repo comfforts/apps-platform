@@ -1,11 +1,11 @@
 # App Platform repository layout
 
-Version 2.22 | Status: canonical dedicated repository; ADR-015 implemented and Candidate-qualified
+Version 2.26 | Status: canonical dedicated repository; ADR-015 implemented and Candidate-qualified
 by AP-M9-W10; AP-M9-W11 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; AP-M9-W12 target-stage validation, ADR-017 Version 3
-contracts, atomic multi-target projection, the fourth fixture application, and its separate
-qualification module are implemented, while Live fixture qualification and later slices remain
-planned
+contracts, atomic multi-target projection, the fourth fixture application, its separate
+qualification module, all-fixture Version 3 compatibility, and the split integration/handoff checks
+are implemented, while Live fixture qualification and later slices remain planned
 
 Paths are relative to the dedicated repository root. A path records ownership; it does not grant
 permission to create a resource or perform an external action.
@@ -22,15 +22,15 @@ permission to create a resource or perform an external action.
 | `docs/plans/` | canonical implementation-plan index, AP-M3 through AP-M8 origin plan, and milestone directories containing `000-` entry points plus substantial work-package plans |
 | `docs/history/` | superseded delivery records with no action authority |
 | `prompts/` | bounded next-task entry points subordinate to current documents |
-| `contracts/` | readable Version 1 predecessors, active Version 2 schemas and compilers, and implemented Version 3 application-handoff contracts |
-| `contracts/lifecycle/` | AP-M9 profiles plus readable Version 1, Version 2, and Version 3 handoff schemas, vectors, digests, and cross-document validation |
+| `contracts/` | generic Version 1 Application Handoff Request, readable Version 1 predecessors, active Version 2 schemas and compilers, and implemented Version 3 application-handoff contracts |
+| `contracts/lifecycle/` | AP-M9 profiles plus the generic request and readable Version 1, Version 2, and Version 3 handoff schemas, vectors, digests, and cross-document validation |
 | [`fixtures/`](../fixtures/README.md) | current networked synthetic applications plus the retained deterministic Version 1 reference harness |
 | [`edge/`](../edge/README.md) | network Shared Edge and production-adapter implementation |
 | `integrations/` | inactive application-adoption drafts |
 | `infrastructure/tools/` | credential-free dependency setup and static validation |
 | `infrastructure/config/` | AP-M7 non-secret configuration contracts and deterministic validation |
 | `infrastructure/config/profiles/` | small reviewed staging and disabled-production environment profiles |
-| [`infrastructure/operator/`](../infrastructure/operator/README.md) | linear Python preflight, preparation, local-only active-operation cancellation, exact-plan deployment, application integration, member lifecycle, cleanup-safe member qualification, atomic progress, status, resume, external-effect adapters, and thin CLI |
+| [`infrastructure/operator/`](../infrastructure/operator/README.md) | linear Python preflight, preparation, local-only active-operation cancellation, exact-plan deployment, application integration, member lifecycle, cleanup-safe member qualification, atomic progress, credential-free generation status, resume, external-effect adapters, and thin CLI |
 | `infrastructure/backend/` | AP-M9-W5 backend rendering, lineage, operation authority, plan policy, and fake command integration |
 | `infrastructure/terraform/bootstrap/` | state-bucket owner root with closed bootstrap phase output |
 | `infrastructure/terraform/platform/` | phased foundation and Shared Edge configuration on one Platform State lineage |
@@ -114,14 +114,27 @@ readback, browser/route/provider/failure seams, and separate fixture result/stat
 failures retain only attachment IDs and stable codes. These slices add no generic real-application
 deploy/destroy command or Live evidence.
 
+Slice 6 adds `application-handoff-request.v1`, the pure application-neutral compiler, generic
+private compiled-family storage, the provider-backed `application-integration-check`, and shallow
+`application-handoff-check` plus `application-handoff` compiler interfaces. It replaces current
+`fixture-handoff` usage with `fixture-deploy`, which owns only fixture image/Application State
+reconciliation and request publication. The handoff check writes no files; publication repeats the
+same compiler path. Fixture qualification consumes the generic compiled-family store; accepted
+registration handoff records retain their separate namespace. No application runtime deployer,
+target provider read, route activation, or external operation is added.
+
 AP-M9-W12 implements a fourth `fixture-multi-attachment` profile and one independent
 `infrastructure/terraform/fixtures/fixture-multi-attachment/` root. That root owns both the
 frontend and dummy API Cloud Run services and uses the existing fixture project's private state
 bucket with the distinct `fixtures/fixture-multi-attachment` prefix. The implemented
 `fixture-qualify` target sits over a fixture-scoped qualification module and writes its result and
-status separately from `platform-qualify`. The existing three fixture roots, handoffs, and
-qualification record remain unchanged. The slice did not invoke a provider or produce Live
-qualification evidence; those Candidate and Accepted operations remain separate gates.
+status separately from `platform-qualify`. The existing three fixture roots and qualification
+record remain unchanged; their fixture profiles now accept root-only Version 3 while retaining
+Version 2 compatibility. Closed fixture catalogue policy is enforced in the fixture lifecycle and
+platform qualification readback. The original platform suite selects only those three fixtures;
+the active fourth remains exclusively under the separate qualifier. The slice did not invoke a
+provider or produce Live qualification
+evidence; those Candidate and Accepted operations remain separate gates.
 
 ## AP-M9 capability locations
 

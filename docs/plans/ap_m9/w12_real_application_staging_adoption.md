@@ -1,10 +1,13 @@
 # AP-M9-W12 · First real-application staging adoption qualification
 
-Version 0.8 | Status: in progress after Accepted Source staging platform and fixture qualification
-completed at `b43333756b509d0f35cb82938a13f6abc459f7c4`; Slices 1–5 implement target-stage validation,
+Version 0.14 | Status: in progress after Accepted Source staging platform and fixture qualification
+completed at `b43333756b509d0f35cb82938a13f6abc459f7c4`; Slices 1–6 implement target-stage validation,
 ADR-017 Version 3 contracts, atomic multi-target registration projection, and the fourth fixture
-application plus its separate qualification interface; no fourth-fixture Candidate or Accepted
-qualification has run, later slices remain planned, no real application is selected, and no
+application plus its separate qualification interface, then decompose fixture deployment from the
+application-neutral handoff compiler, make every fixture profile Version 3 compatible, and separate
+provider-backed integration readiness from the non-writing compiler check; no fourth-fixture
+Candidate or Accepted qualification has run, later
+slices remain planned, no real application is selected, and no
 external operation is authorized by this plan
 
 Requirements: AP-PR-001 through AP-PR-012; AP-QR-001 through AP-QR-009
@@ -20,17 +23,21 @@ Threats: AP-TM-001 through AP-TM-014
 AP-M9-W12 qualifies one named, independently owned application on the already qualified staging
 Platform Environment. The application consumes one Version 3 Platform Integration Bundle, deploys
 and reads back one required root target plus zero through fifteen optional additional targets
-through its own repository, returns one complete Version 3 Application Attachment Bundle and one
-complete Version 3 registration intent, and is registered through one complete immutable Version
-2 Registration Generation. The handoff and generation versions are independent interfaces:
-Version 3 represents the optional plural cross-owner exchange, while the existing Version 2
-Application Registration already represents multiple attachments.
+through its own repository, and returns one Version 1 Application Handoff Request. The generic
+compiler emits one complete Version 3 Application Attachment Bundle and one complete Version 3
+registration intent, and registration activates one complete immutable Version 2 Registration
+Generation. The handoff and generation versions are independent interfaces: Version 3 represents
+the optional plural cross-owner exchange, while the existing Version 2 Application Registration
+already represents multiple attachments.
 
-Before that real-application handoff, W12 adds and separately qualifies one fourth
+Before that real-application handoff, W12 exchanges Version 3 handoffs for all four fixtures and
+adds and separately qualifies one fourth
 `fixture-multi-attachment` application. It uses authenticated admission, required Identity
 Delivery, unlisted catalogue visibility, a frontend root Cloud Run service at `/`, and a distinct
 dummy API Cloud Run service at `/api`. The fixture result is separate from `platform-qualify` and
-does not change the existing three fixtures or their Accepted Source evidence.
+does not change the existing three fixtures' application behavior or rewrite their prior Accepted
+Source evidence. The three single-target fixtures use root-only Version 3 families in the new
+Candidate and Accepted operations; their Version 2 evidence remains compatibility history.
 
 A frontend/backend application remains one Registered Application. A representative shape uses
 the required root target as the `web` attachment at mount `/` and adds an optional `api` attachment
@@ -62,8 +69,8 @@ does not select it. Before application-specific work begins, record all of the f
    and any additional attachment IDs and mount paths;
 2. the application repository accepts its own adoption requirements, architecture, implementation,
    state, deployment, rollback, and evidence plan, including every returned target;
-3. both repositories name the Version 3 application-handoff family and the existing Version 2
-   registration-generation projection;
+3. both repositories name the Version 1 Application Handoff Request, Version 3
+   application-handoff family, and existing Version 2 registration-generation projection;
 4. every attachment uses the same application project, region, Shared VPC connection, owner,
    edge-caller identity, Admission Mode, Identity Delivery, and application audience;
 5. the application remains the sole owner of its runtimes, images, secrets, data, Terraform state,
@@ -82,6 +89,10 @@ identity, project, region, or network policy is outside W12 and requires new aut
 ADR-017 corrects the shallow Version 2 lifecycle seam without changing the qualified core
 registration meaning:
 
+- one Version 1 Application Handoff Request carries application-owned source, attachment revision,
+  catalogue intent, the required root Cloud Run resource reference and route binding, plus an
+  optional complete additional attachment set; it never duplicates platform-owned project,
+  network, caller, audience, Admission Mode, or Identity Delivery posture;
 - one Version 3 Platform Integration Bundle describes the application-level environment, project,
   network, caller, identity, source, and generation bindings and declares one required root plus at
   most fifteen optional additional attachments;
@@ -99,19 +110,22 @@ registration meaning:
 - publication and activation are atomic: one target failure, stale relationship, or posture
   mismatch activates none of the application change and preserves the reviewed predecessor.
 
-Version 2 handoff documents remain readable for the three already qualified single-target
-fixtures. One invocation accepts either one complete Version 2 family or one complete Version 3
-family; it rejects mixed versions. A root-only Version 3 family is valid when both optional arrays
-are absent. Version 3 is mandatory when the application returns an additional attachment. The
-operator now accepts an explicitly selected complete Version 3 family, validates and reads every
-target, and projects only a fully valid set into one Version 2 generation. Merge and runtime
-qualification remain separate evidence states.
+`application-handoff` validates that request with one exact Version 2 or Version 3 Platform
+Integration Bundle, derives the platform-owned posture, validates the complete three-document
+family, and publishes canonical private files without provider access. Version 2 handoff documents
+remain readable for the three already qualified single-target fixtures. One invocation accepts
+either one complete Version 2 family or one complete Version 3 family; it rejects mixed versions. A
+root-only Version 3 family is valid when both optional arrays are absent. Version 3 is mandatory
+when the application returns an additional attachment. `platform-register` remains the only target
+readback and route-activation command. Merge and runtime qualification remain separate evidence
+states.
 
-An update always returns the required root target. When additional attachments are present, it
-returns the complete optional target and binding arrays, including unchanged entries. Removing or
-replacing an additional target is an explicit full-optional-set registration change; an absent
-optional attribute means a deliberate root-only application, not permission to activate a partial
-document. Replaced targets remain available for the accepted rollback-retention window.
+An update always reports the required root target in the Application Handoff Request. When
+additional attachments are present, it reports the complete optional attachment set, including
+unchanged entries, and the compiler emits the matching complete target and binding arrays.
+Removing or replacing an additional target is an explicit full-optional-set registration change;
+an absent optional attribute means a deliberate root-only application, not permission to activate
+a partial document. Replaced targets remain available for the accepted rollback-retention window.
 `platform-detach` remains an application-wide lifecycle and does not become a per-attachment
 operation.
 
@@ -121,17 +135,17 @@ W12 uses one bounded integration-branch exception for the Apps Platform governan
 implementation slices. Create `feat/real-application-staging-adoption` from updated clean `main`
 only while local `main`, `origin/main`, and the selected base revision are exact. The initial
 `docs/multi-attachment-adoption-handoff` governance slice starts from that clean integration base
-and targets the integration branch. Slices 1 through 5 then start from and target the latest clean
+and targets the integration branch. Slices 1 through 6 then start from and target the latest clean
 `feat/real-application-staging-adoption`, merge in order, and become the base for their successor.
 No partial W12 platform implementation targets `main`.
 
 Each slice is independently reviewable and passes focused tests plus `make check`. After Slices 1
-through 5 merge, Candidate-qualify the exact complete integration revision, freeze it, and open one
+through 6 merge, Candidate-qualify the exact complete integration revision, freeze it, and open one
 cumulative pull request from `feat/real-application-staging-adoption` to `main`. Any later tracked
 change invalidates that qualification and requires the documented Candidate gate to run again.
 After the cumulative merge, repeat the fourth-fixture deployment and fixture-scoped qualification
-from clean Accepted Source before the application-owned Slice 6 or joint Slice 7 operation begins.
-Slice 6 remains in the selected application's repository. Slice 7 starts from updated clean `main`
+from clean Accepted Source before the application-owned Slice 7 or joint Slice 8 operation begins.
+Slice 7 remains in the selected application's repository. Slice 8 starts from updated clean `main`
 after both repositories have merged their implementation and is not merged back into the already
 closed integration branch. Five to eight coherent commits is a scope signal for each implementation
 slice, not a requirement to split an atomic change artificially.
@@ -199,10 +213,15 @@ Pull-request target: `feat/real-application-staging-adoption`
 Implementation status: repository behavior implemented on the Slice 4 branch; merge, provider
 operation, and qualification remain separate states.
 
-Keep the existing `fixture-public`, `fixture-authenticated`, and `fixture-restricted` deployments,
-Version 2 handoffs, and evidence unchanged. Add `fixture-multi-attachment` as a fourth application
-with route `/fixture-multi-attachment`, authenticated admission, required Identity Delivery, and
-unlisted catalogue visibility. Its required `web` attachment owns the
+Keep the existing `fixture-public`, `fixture-authenticated`, and `fixture-restricted` application
+behavior, routes, admission, identity policy, runtimes, state roots, and prior evidence unchanged.
+Preserve their closed catalogue visibility: public and restricted remain listed, while
+authenticated remains unlisted. Reject an operator-supplied mismatch before fixture deployment.
+Make each fixture profile accept a Version 3 Platform Integration Bundle and emit a root-only
+Version 3 family while retaining explicit Version 2 compatibility. Add
+`fixture-multi-attachment` as a fourth application with route `/fixture-multi-attachment`,
+authenticated admission, required Identity Delivery, and unlisted catalogue visibility. Its
+required `web` attachment owns the
 `fixture-multi-attachment-web` frontend Cloud Run service at `/`; its optional `api` attachment
 owns the distinct `fixture-multi-attachment-api` dummy backend Cloud Run service at `/api`.
 
@@ -231,24 +250,65 @@ exercise Platform Member lifecycle, or claim platform-wide rollback.
 
 Deterministically test the interface with injected provider, browser, route, and evidence adapters.
 After the slice merges into the integration branch, a separately authorized Candidate Source
-fixture operation deploys and registers the fourth fixture, then proves authenticated login and
+fixture operation deploys and registers the fourth fixture first with Version 3, then deploys and
+registers the three root-only fixtures with Version 3. The platform-wide qualification remains
+responsible for the original three fixtures; the separate fourth-fixture operation then proves authenticated login and
 verified identity at the root and `/api`, target-specific markers, `/apix` selection of the root,
 direct-origin denial for both services, and rejection of a candidate whose root or API target is
 invalid or unavailable without publication, traffic change, fallback, or partial activation.
 Freeze that exact passing integration revision before the cumulative pull request. After it merges
 to `main`, rerun the same operation from clean Accepted Source and require the accepted result
-before Slice 6. Either result qualifies only the plural fixture interface under its named Source
+before Slice 7. Either result qualifies only the plural fixture interface under its named Source
 Authority; it does not qualify Finance Assistant or any other real application.
+The fourth fixture remains active in the complete Registration Generation while the platform-wide
+reader selects only the original three fixture policies and revisions. Its presence must neither
+block that result nor enter its browser, membership, rollback, or evidence claims.
 
-### Slice 6 · Selected application-owned adoption implementation
+### Slice 6 · Generic application handoff compiler and fixture deployment decomposition
+
+Suggested branch: `feat/application-handoff-compiler`
+
+Pull-request target: `feat/real-application-staging-adoption`
+
+Replace the combined `fixture-handoff` command with two ownership-aligned commands. `fixture-deploy`
+uses the closed fixture profile, deploys or reconciles only the selected fixture Application State,
+reads the exact Terraform attachment references, and publishes one canonical Version 1 Application
+Handoff Request. It does not construct an attachment bundle or registration intent and does not
+read or activate Platform State. The credential-free, application-neutral `application-handoff`
+command consumes one exact Platform Integration Bundle and one Application Handoff Request,
+derives platform-owned posture, validates the complete Version 2 or Version 3 family, and atomically
+publishes the canonical integration bundle, attachment bundle, and registration intent in private
+operator state. It performs no Git, Terraform, credential, provider, or network discovery.
+
+Rename the provider-backed pre-bundle readiness command to `application-integration-check` so its
+name reflects that it verifies the platform, application project, connection, and proposed bundle
+inputs before `platform-outputs`. Add `application-handoff-check` after application deployment: it
+consumes the exact integration bundle and request, executes the same generic compiler as
+`application-handoff`, reports deterministic readiness or blockers, and writes no canonical files.
+The subsequent publication command repeats that compiler path so the check cannot become an
+alternate handoff authority. Neither check reads or validates a live application target.
+
+Point fixture-scoped qualification at the generic compiled-family store while preserving the
+separate accepted-registration record and exact digest joins. Update schemas, vectors, Make targets,
+operator documentation, runbooks, fakes, and deterministic tests together. Preserve
+`platform-register` as the only provider-read target validator and route activator. This slice runs
+no external operation and does not add a generic application deployer.
+
+Expose a credential-free `platform-generation-status` reader for application handoff preparation.
+It reports the generation retained by completed deployment progress separately from the active
+generation parsed directly from the current pointer's revision without proposal reconciliation,
+permits their expected post-registration difference, fails fast if either required pointer file
+is absent, and fails each malformed private binding independently.
+
+### Slice 7 · Selected application-owned adoption implementation
 
 This slice occurs only in the selected application's repository under its own branch convention
 and accepted authority. The Application Owner consumes the exact Version 3 integration bundle,
 deploys or reconciles every target from its own state, verifies platform assertions when enabled,
-tests application permissions, and emits the canonical complete attachment bundle and registration
-intent. For a frontend/backend application, both services must independently satisfy the required
-network, ingress, IAM, label, readiness, and audience posture. Apps Platform does not implement or
-execute this application lifecycle.
+tests application permissions, and emits one canonical Version 1 Application Handoff Request. For
+a frontend/backend application, both services must independently satisfy the required network,
+ingress, IAM, label, readiness, and audience posture. Apps Platform does not implement or execute
+this application lifecycle.
 
 Before this slice merges, a separately authorized joint Candidate Source operation uses
 `environment=qualification` on every selected target, registers the complete candidate set,
@@ -256,13 +316,13 @@ executes the declared real-application checks, records revision-bound Candidate 
 both repositories, and restores the reviewed predecessor. Failure blocks the application merge.
 The target label alone is never candidate evidence.
 
-### Slice 7 · Joint staging adoption and evidence
+### Slice 8 · Joint staging adoption and evidence
 
 Suggested platform branch: `evidence/multi-attachment-staging-adoption`
 
 Pull-request target: updated clean `main` after the cumulative integration pull request merges
 
-Only after Slices 1 through 6 merge, the separate fourth-fixture qualification and real-application
+Only after Slices 1 through 7 merge, the separate fourth-fixture qualification and real-application
 Candidate Qualification pass, and both owners deliberately authorize the operation, execute the
 Accepted Source release journey below. Record the least-data AP-EVAL-M9-10 release result in each
 repository under its own evidence rules. A discovered software defect returns to a reviewed fix
@@ -279,20 +339,22 @@ through their respective authorities and the separate fourth-fixture result rema
    Registration Generation, owner-only member baseline, and application-project connection.
 2. Connect the existing application project once with `platform-connect-project`; do not create an
    application runtime or route in that step.
-3. Run `application-handoff-check` with the exact application and complete attachment intent and
+3. Run `application-integration-check` with the exact application and complete attachment intent and
    resolve every platform, project, network, IAM, service, source, generation, identity, and
    attachment-bound blocker.
 4. Run `platform-outputs` with the same values and transfer the exact canonical Version 3 Platform
    Integration Bundle through the application repository's approved private handoff.
 5. The Application Owner deploys or reconciles the Accepted Source application targets and
    Application State with `environment=staging`, independently verifies Platform Identity where
-   enabled, tests application permissions, and returns the required root target plus any complete
-   optional additional target and binding arrays in the exact canonical Version 3 Application
-   Attachment Bundle and registration intent. A fixture or real project may carry this release
-   label; the prior Candidate Qualification, not project identity, authorizes this phase.
-6. The Platform Operator inspects the three-document family, runs `platform-register`, and verifies
-   that every target readback passed before the new complete Version 2 Registration Generation
-   became active without changing another application.
+   enabled, tests application permissions, and returns the required root resource and route plus any
+   complete optional additional attachment set in one canonical Version 1 Application Handoff
+   Request. A fixture or real project may carry this release label; the prior Candidate
+   Qualification, not project identity, authorizes this phase.
+6. The Platform Operator runs `application-handoff-check` with the exact integration bundle and
+   request, resolves every deterministic compiler blocker, then runs `application-handoff` with the
+   same inputs and inspects the resulting three-document family. The operator runs
+   `platform-register` and verifies that every target readback passed before the new complete
+   Version 2 Registration Generation became active without changing another application.
 7. Exercise every attachment mount, longest-match selection, catalogue policy, anonymous or login
    behavior, admission, assertion verification, direct-origin denial, application-owned permission
    decisions, target-specific failure isolation, complete-generation rollback, and restoration
@@ -315,14 +377,22 @@ The repository-only slices must deterministically verify:
   staging release qualification, with neither target label accepted as evidence by itself;
 - independent provider posture validation for every target and no activation after any target
   fails;
+- provider-backed `application-integration-check` before bundle publication plus the credential-free,
+  non-writing `application-handoff-check` before canonical family publication;
 - projection of one root-only or root-plus-optionals Version 3 handoff into one valid Version 2
   multi-attachment registration and generation;
 - `/` plus a more-specific mount such as `/api`, including segment-boundary and closed-route cases;
 - unchanged validity and behavior for the three existing fixtures;
+- root-only Version 3 deployment, compilation, registration, and qualification for each of the
+  three existing fixtures while their explicit Version 2 compatibility remains readable;
+- exact closed catalogue visibility for all four fixture profiles, rejected before deployment and
+  reread by qualification;
 - the fourth fixture's authenticated `web` root plus distinct dummy `api` backend, one Application
   State root, complete Version 3 handoff, `/api` longest-match selection, and `/apix` root selection;
 - separate `fixture-qualify` evidence and status that cannot overwrite or broaden
   `platform-qualify`;
+- platform qualification of only the original three fixtures while the separately qualified
+  fourth fixture remains active in the bound generation;
 - full-set replacement, retained predecessor, app-wide detach, rollback, and preservation of
   unrelated registrations; and
 - credential-free, network-free, non-mutating default verification.

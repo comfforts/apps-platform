@@ -5,12 +5,10 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-from pathlib import Path
 from typing import Any, Protocol
 
 from contracts.lifecycle import (
     load_lifecycle_document,
-    load_versioned_lifecycle_document,
     validate_versioned_lifecycle_relationships,
     versioned_lifecycle_digest,
 )
@@ -32,8 +30,8 @@ from infrastructure.operator.integration import (
     RegistrationIntent,
 )
 from infrastructure.operator.local import LocalFilesystem
-from infrastructure.operator.local_fixture_preparations import (
-    LocalFixturePreparations,
+from infrastructure.operator.local_application_handoff import (
+    LocalApplicationHandoffStore,
 )
 from infrastructure.operator.local_handoffs import LocalApplicationHandoffs
 from infrastructure.operator.local_qualification import RegistrationGenerationReader
@@ -79,7 +77,7 @@ class LocalFixtureQualificationStateReader:
         filesystem: LocalFilesystem,
         git: GitAdapter,
         generations: RegistrationGenerationReader,
-        preparations: LocalFixturePreparations,
+        handoff_store: LocalApplicationHandoffStore,
         handoffs: LocalApplicationHandoffs,
         source_authority: str,
     ) -> None:
@@ -88,7 +86,7 @@ class LocalFixtureQualificationStateReader:
         self._filesystem = filesystem
         self._git = git
         self._generations = generations
-        self._preparations = preparations
+        self._handoff_store = handoff_store
         self._handoffs = handoffs
         self._source_authority = validate_source_authority(source_authority)
 
@@ -133,21 +131,6 @@ class LocalFixtureQualificationStateReader:
         ):
             raise ValueError("accepted platform qualification binding is invalid")
         return digest, loaded.value
-
-    @staticmethod
-    def _intent(path: str | None) -> RegistrationIntent:
-        """Load one canonical prepared intent from its private absolute path."""
-
-        if path is None:
-            raise ValueError("fixture registration intent is unavailable")
-        loaded = load_versioned_lifecycle_document(
-            Path(path),
-            "registration-intent",
-            max_bytes=65_536,
-        )
-        if loaded.value is None or loaded.violations:
-            raise ValueError("fixture registration intent is invalid")
-        return RegistrationIntent.from_document(loaded.value)
 
     @staticmethod
     def _targets(
@@ -284,19 +267,18 @@ class LocalFixtureQualificationStateReader:
         if len(selected) != 1:
             raise ValueError("fixture registration is not uniquely active")
 
-        prepared = self._preparations.read_current(environment, application_id)
-        if prepared is None:
-            raise ValueError("fixture preparation is unavailable")
-        request, preparation = prepared
-        integration = preparation.integration_bundle
-        attachment = preparation.deployment.attachment_bundle
-        intent = self._intent(preparation.registration_intent_path)
-        intent_document = intent.document()
+        compiled = self._handoff_store.read_current(environment, application_id)
+        if compiled is None:
+            raise ValueError("application handoff is unavailable")
+        request = compiled.request
+        integration = compiled.integration_bundle
+        attachment = compiled.attachment_bundle
+        intent_document = compiled.registration_intent
+        intent = RegistrationIntent.from_document(intent_document)
         qualified_platform_source = platform_evidence.get("source_revision")
         platform_source = integration.get("platform_source_revision")
         if (
-            request.source_authority != self._source_authority
-            or request.fixture_source_revision != source.revision
+            request.get("application_source_revision") != source.revision
             or integration.get("contract_version") != 3
             or attachment.get("contract_version") != 3
             or intent.contract_version != 3
@@ -308,7 +290,6 @@ class LocalFixtureQualificationStateReader:
             != self._source_authority
             or not isinstance(qualified_platform_source, str)
             or not isinstance(platform_source, str)
-            or request.expected_platform_source_revision != platform_source
             or attachment.get("application_source_revision") != source.revision
             or validate_versioned_lifecycle_relationships(
                 integration_bundle=integration,
@@ -326,8 +307,8 @@ class LocalFixtureQualificationStateReader:
             "application-attachment-bundle",
         )
         if (
-            integration_digest != preparation.integration_bundle_digest
-            or attachment_digest != preparation.attachment_bundle_digest
+            integration_digest != compiled.integration_bundle_digest
+            or attachment_digest != compiled.attachment_bundle_digest
         ):
             raise ValueError("fixture handoff digest is invalid")
         handoff = self._handoffs.latest_for_application(

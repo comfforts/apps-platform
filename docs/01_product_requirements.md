@@ -1,7 +1,7 @@
 # <u>App Platform product requirements</u>
 
-Version 0.10 | Status: requirements authority through the AP-M9 operator lifecycle; ADR-015 is
-implemented; ADR-017 is accepted and planned for AP-M9-W12; AP-M9-W11 Accepted Source staging
+Version 0.12 | Status: requirements authority through the AP-M9 operator lifecycle; ADR-015 is
+implemented; ADR-017 and Version 3 fixture compatibility are implemented for AP-M9-W12; AP-M9-W11 Accepted Source staging
 platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; real-application adoption, destructive recovery, and
 production readiness remain W12, W13, and W14 work
@@ -125,13 +125,23 @@ failure closes restricted admission without changing public or authenticated pol
 the reviewed member baseline before completion.
 
 The complete attachment-set handoff must be qualified with a fourth provider-backed Fixture
-Application without changing the three already qualified fixtures. That fixture must use
-authenticated admission and required Identity Delivery, manage a frontend root target and dummy
-API target through one independent Application State root, bind the frontend to `/` and the API to
-`/api`, and prove both targets through the same application-scoped identity and ownership policy.
+Application without changing the existing three fixtures' application behavior, routes, admission,
+identity policy, runtime ownership, or Application State. The W12 candidate and accepted fixture
+operations must exchange Version 3 handoffs for all four fixtures: the existing three use valid
+root-only families, while the fourth uses a root-plus-additional family. Prior Version 2 evidence
+remains truthful compatibility evidence and does not substitute for the Version 3 operation. The
+fourth fixture must use authenticated admission and required Identity Delivery, manage a frontend
+root target and dummy API target through one independent Application State root, bind the frontend
+to `/` and the API to `/api`, and prove both targets through the same application-scoped identity
+and ownership policy.
 Its qualification must use a fixture-scoped operator action and source-bound result separate from
 platform-wide qualification. It must consume the exact platform qualification as a read-only
 prerequisite and must not rerun, overwrite, or broaden that platform result.
+The original three-fixture platform qualification must continue to select only the public,
+authenticated, and restricted fixtures while the fourth fixture remains active in the same
+Registration Generation.
+Fixture deployment and qualification must preserve the established catalogue policy: public and
+restricted are listed; authenticated and multi-attachment are unlisted.
 
 ### AP-PR-009 · Explicit application adoption
 

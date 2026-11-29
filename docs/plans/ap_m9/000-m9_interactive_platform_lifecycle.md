@@ -60,14 +60,15 @@ synthetic Fixture Applications, generates versioned application handoffs, suppor
 detachment and terminal retirement, and prepares production ownership transfer without changing
 the existing Finance-owned production deployment.
 
-The implemented W9 operator interface is:
+The current operator interface is:
 
 ```text
 platform-preflight       platform-preflight-check  platform-prepare
 platform-cancel          platform-deploy-check     platform-deploy       platform-status
-fixture-project-bootstrap platform-connect-project application-handoff-check platform-outputs
+fixture-project-bootstrap platform-connect-project application-integration-check platform-outputs
 platform-register        platform-detach           platform-retire       platform-qualify
-platform-destroy         fixture-handoff           fixture-status        fixture-destroy
+platform-destroy         fixture-deploy            application-handoff-check application-handoff
+fixture-status           fixture-destroy
 ```
 
 W10 extends that interface with the separately confirmed `platform-member-bootstrap-owner`, the
@@ -76,6 +77,14 @@ read-only browser-bound `platform-member-identify`, `platform-member-status`,
 `platform-member-reactivate`, and `platform-member-remove` operations. They administer only the
 remote member directory and do not deploy the platform, compile a Registration Generation, or
 deploy an application.
+
+W12 supersedes current use of the combined W9 `fixture-handoff` surface and renames the provider-
+backed W9 `application-handoff-check` to `application-integration-check`. `fixture-deploy` now ends
+after Application State reconciliation and Application Handoff Request publication. The new
+credential-free `application-handoff-check` runs the application-neutral compiler without writing
+files, while `application-handoff` repeats the compiler path and publishes the canonical family for
+either a fixture or real application. The historical W9 section below retains the interface as it
+was delivered.
 
 The local wizard remains active through OAuth and Squarespace work and continues after Enter.
 Rerunning is interruption recovery only. Generated execution facts are private progress rather than
@@ -366,8 +375,9 @@ candidate/release target-stage validation. Implement
 ADR-017 as a closed Version 3 application-handoff family containing one required root target plus
 optional complete additional target and binding sets, validate and read back every target
 atomically, and project the result into the existing Version 2 multi-attachment registration and
-complete-generation flow. Keep the qualified Version 2 single-target fixture path readable, keep
-root-only Version 3 valid, and leave the three qualified fixtures unchanged. Add a fourth
+complete-generation flow. Keep the qualified Version 2 single-target fixture path readable, use
+root-only Version 3 for the three existing fixtures without changing their application behavior,
+and add a fourth
 authenticated `fixture-multi-attachment` application with one frontend root service, one dummy
 `/api` backend service, and one independent Application State root. Qualify it through a
 fixture-scoped command, evidence record, and status separate from `platform-qualify`. Then use the
@@ -448,9 +458,9 @@ AP-M9 is accepted only when:
    operator-attested status.
 4. Preparation asks only genuine decisions and produces one complete approved specification.
 5. Interruption resumes from the last closed stage without repeating a successful mutation.
-6. Public, authenticated, and restricted fixtures consume real Version 2 platform bundles, deploy
-   in separate Application State, register, route, detach, redeploy, reactivate, and retain terminal
-   retirement.
+6. Public, authenticated, and restricted fixtures retain Version 2 compatibility and consume real
+   root-only Version 3 platform bundles for W12 qualification, deploy in separate Application State,
+   register, route, detach, redeploy, reactivate, and retain terminal retirement.
 7. Public `none` and `optional` identity delivery, authenticated membership-independent admission,
    restricted active-member admission, owner bootstrap, second-member suspension/reactivation/removal,
    directory failure, and application-owned Feature Entitlements pass deterministic, Candidate

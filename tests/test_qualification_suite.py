@@ -53,7 +53,9 @@ def readback() -> QualificationReadback:
                 application_id=f"fixture-{mode}",
                 admission_mode=mode,
                 identity_delivery=("optional" if mode == "public" else "required"),
-                catalogue_visibility="listed",
+                catalogue_visibility=(
+                    "unlisted" if mode == "authenticated" else "listed"
+                ),
                 catalogue_title=f"{mode.title()} fixture",
                 route_prefix=f"/fixture-{mode}",
                 target_reference=(

@@ -17,6 +17,7 @@ PLATFORM_SOURCE_REVISION ?=
 PLATFORM_GENERATION ?=
 GENERATION_DIGEST ?=
 INTEGRATION_BUNDLE ?=
+APPLICATION_HANDOFF_REQUEST ?=
 ATTACHMENT_BUNDLE ?=
 REGISTRATION_INTENT ?=
 MEMBER_REFERENCE ?=
@@ -24,7 +25,7 @@ OWNER_MEMBER_REFERENCE ?=
 
 export FIXTURES_PROJECT_ID FIXTURES_PROJECT_NAME
 
-.PHONY: check governance-check contract-check fixture-check runtime-check terraform-check terraform-setup operator-check platform-preflight platform-preflight-check platform-prepare platform-cancel platform-deploy platform-deploy-check platform-status fixture-project-bootstrap platform-connect-project application-handoff-check platform-outputs platform-register platform-detach platform-retire platform-qualify platform-destroy platform-member-status platform-member-identify platform-member-bootstrap-owner platform-member-add platform-member-suspend platform-member-reactivate platform-member-remove fixture-handoff fixture-qualify fixture-status fixture-destroy
+.PHONY: check governance-check contract-check fixture-check runtime-check terraform-check terraform-setup operator-check platform-preflight platform-preflight-check platform-prepare platform-cancel platform-deploy platform-deploy-check platform-status platform-generation-status fixture-project-bootstrap platform-connect-project application-integration-check application-handoff-check application-handoff platform-outputs platform-register platform-detach platform-retire platform-qualify platform-destroy platform-member-status platform-member-identify platform-member-bootstrap-owner platform-member-add platform-member-suspend platform-member-reactivate platform-member-remove fixture-deploy fixture-qualify fixture-status fixture-destroy
 
 ## Install pinned Terraform dependencies into the ignored project-local mirror.
 terraform-setup:
@@ -57,7 +58,7 @@ terraform-check:
 
 ## Verify the credential-free interactive lifecycle core with deterministic adapters.
 operator-check:
-	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m unittest tests.test_source_authority tests.test_operator_lifecycle tests.test_platform_deployment tests.test_operator_commands tests.test_local_deployment_inputs tests.test_local_deployment_commands tests.test_deployment_provider_commands tests.test_deployment_dns tests.test_application_integration tests.test_application_handoff_check tests.test_registration_lifecycle tests.test_integration_cli tests.test_local_integration tests.test_local_handoffs tests.test_local_generation_control tests.test_generation_provider_commands tests.test_project_connections tests.test_fixture_deployment_lifecycle tests.test_local_fixture_deployment tests.test_fixture_qualification tests.test_local_fixture_qualification tests.test_live_fixture_qualification tests.test_member_lifecycle tests.test_member_browser tests.test_member_cli tests.test_local_members tests.test_member_qualification tests.test_qualification_lifecycle tests.test_qualification_suite tests.test_local_qualification tests.test_live_qualification_browser tests.test_live_qualification_probe tests.test_qualification_destruction_cli tests.test_generation_rollback tests.test_destruction_specification tests.test_destruction_lifecycle tests.test_local_destruction_control tests.test_local_destruction_commands
+	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m unittest tests.test_source_authority tests.test_operator_lifecycle tests.test_platform_deployment tests.test_operator_commands tests.test_local_deployment_inputs tests.test_local_deployment_commands tests.test_deployment_provider_commands tests.test_deployment_dns tests.test_application_integration tests.test_application_integration_check tests.test_application_handoff tests.test_registration_lifecycle tests.test_integration_cli tests.test_local_integration tests.test_local_handoffs tests.test_local_generation_control tests.test_local_generation_status tests.test_generation_provider_commands tests.test_project_connections tests.test_fixture_deployment_lifecycle tests.test_local_fixture_deployment tests.test_fixture_qualification tests.test_local_fixture_qualification tests.test_live_fixture_qualification tests.test_member_lifecycle tests.test_member_browser tests.test_member_cli tests.test_local_members tests.test_member_qualification tests.test_qualification_lifecycle tests.test_qualification_suite tests.test_local_qualification tests.test_live_qualification_browser tests.test_live_qualification_probe tests.test_qualification_destruction_cli tests.test_generation_rollback tests.test_destruction_specification tests.test_local_destruction_control tests.test_local_destruction_commands
 
 
 ## Platform management commands.
@@ -90,19 +91,31 @@ platform-deploy: terraform-setup
 platform-status:
 	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m infrastructure.operator status --environment "$(ENVIRONMENT)" --state-directory "$(OPERATOR_STATE_DIRECTORY)" --source-authority "$(SOURCE_AUTHORITY)"
 
+## Print the deployment-progress and active-registration generation numbers from private state.
+platform-generation-status:
+	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m infrastructure.operator generation-status --environment "$(ENVIRONMENT)" --state-directory "$(OPERATOR_STATE_DIRECTORY)" --source-authority "$(SOURCE_AUTHORITY)"
+
 ## Platform application management commands.
 
 ## Attach one existing application project to the platform Shared VPC; creates no runtime or route.
 platform-connect-project:
 	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m infrastructure.operator platform-connect-project --environment "$(ENVIRONMENT)" --state-directory "$(OPERATOR_STATE_DIRECTORY)" --source-authority "$(SOURCE_AUTHORITY)" --application-project-id "$(APPLICATION_PROJECT_ID)"
 
-## Require platform readiness, then check project connection, services, and handoff inputs.
-application-handoff-check: terraform-setup
-	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m infrastructure.operator application-handoff-check --environment "$(ENVIRONMENT)" --state-directory "$(OPERATOR_STATE_DIRECTORY)" --source-authority "$(SOURCE_AUTHORITY)" --application-id "$(APPLICATION_ID)" --application-project-id "$(APPLICATION_PROJECT_ID)" --access-mode "$(ACCESS_MODE)" --identity-delivery "$(IDENTITY_DELIVERY)" --handoff-version "$(HANDOFF_VERSION)" --route-intent "$(ROUTE_INTENT)" --platform-source-revision "$(PLATFORM_SOURCE_REVISION)" --platform-generation "$(PLATFORM_GENERATION)"
+## Require platform readiness, then check project connection, services, and integration inputs.
+application-integration-check: terraform-setup
+	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m infrastructure.operator application-integration-check --environment "$(ENVIRONMENT)" --state-directory "$(OPERATOR_STATE_DIRECTORY)" --source-authority "$(SOURCE_AUTHORITY)" --application-id "$(APPLICATION_ID)" --application-project-id "$(APPLICATION_PROJECT_ID)" --access-mode "$(ACCESS_MODE)" --identity-delivery "$(IDENTITY_DELIVERY)" --handoff-version "$(HANDOFF_VERSION)" --route-intent "$(ROUTE_INTENT)" --platform-source-revision "$(PLATFORM_SOURCE_REVISION)" --platform-generation "$(PLATFORM_GENERATION)"
 
 ## Generate one application-scoped non-secret integration bundle.
 platform-outputs:
 	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m infrastructure.operator outputs --environment "$(ENVIRONMENT)" --state-directory "$(OPERATOR_STATE_DIRECTORY)" --source-authority "$(SOURCE_AUTHORITY)" --application-id "$(APPLICATION_ID)" --application-project-id "$(APPLICATION_PROJECT_ID)" --access-mode "$(ACCESS_MODE)" --identity-delivery "$(IDENTITY_DELIVERY)" --handoff-version "$(HANDOFF_VERSION)" --route-intent "$(ROUTE_INTENT)" --platform-source-revision "$(PLATFORM_SOURCE_REVISION)" --platform-generation "$(PLATFORM_GENERATION)"
+
+## Validate one application handoff through the shared compiler without publishing files.
+application-handoff-check:
+	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m infrastructure.operator application-handoff-check --environment "$(ENVIRONMENT)" --state-directory "$(OPERATOR_STATE_DIRECTORY)" --source-authority "$(SOURCE_AUTHORITY)" --integration-bundle "$(INTEGRATION_BUNDLE)" --application-handoff-request "$(APPLICATION_HANDOFF_REQUEST)"
+
+## Compile and publish one canonical handoff family without provider interaction.
+application-handoff:
+	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m infrastructure.operator application-handoff --environment "$(ENVIRONMENT)" --state-directory "$(OPERATOR_STATE_DIRECTORY)" --source-authority "$(SOURCE_AUTHORITY)" --integration-bundle "$(INTEGRATION_BUNDLE)" --application-handoff-request "$(APPLICATION_HANDOFF_REQUEST)"
 
 ## Validate one complete attachment set and propose an immutable whole registration generation.
 platform-register:
@@ -152,9 +165,9 @@ platform-member-remove:
 fixture-project-bootstrap:
 	FIXTURES_PROJECT_ID="$(FIXTURES_PROJECT_ID)" FIXTURES_PROJECT_NAME="$(FIXTURES_PROJECT_NAME)" PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m infrastructure.operator fixture-project-bootstrap --environment "$(ENVIRONMENT)" --state-directory "$(OPERATOR_STATE_DIRECTORY)" --source-authority "$(SOURCE_AUTHORITY)" --application-project-id "$(FIXTURES_PROJECT_ID)"
 
-## Deploy one selected fixture from an existing integration bundle and stop before registration.
-fixture-handoff: terraform-setup
-	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m infrastructure.operator fixture-handoff --environment "$(ENVIRONMENT)" --state-directory "$(OPERATOR_STATE_DIRECTORY)" --source-authority "$(SOURCE_AUTHORITY)" --application-id "$(APPLICATION_ID)" --catalogue-visibility "$(CATALOGUE_VISIBILITY)" --integration-bundle "$(INTEGRATION_BUNDLE)"
+## Deploy one selected fixture and publish only its generic application handoff request.
+fixture-deploy: terraform-setup
+	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m infrastructure.operator fixture-deploy --environment "$(ENVIRONMENT)" --state-directory "$(OPERATOR_STATE_DIRECTORY)" --source-authority "$(SOURCE_AUTHORITY)" --application-id "$(APPLICATION_ID)" --catalogue-visibility "$(CATALOGUE_VISIBILITY)" --integration-bundle "$(INTEGRATION_BUNDLE)"
 
 ## Reconcile all fixtures, or APPLICATION_ID when supplied, without mutation.
 fixture-status:

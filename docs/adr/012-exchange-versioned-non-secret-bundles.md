@@ -23,10 +23,12 @@ the owners and weaken provenance.
 
 The platform produces one Platform Integration Bundle for a named application, environment,
 Admission Mode, Identity Delivery policy, and platform revision. The application consumes it under
-its own authority and returns an Application Attachment Bundle bound to the exact platform-bundle
-digest. Both bundles are closed, versioned, canonical, non-secret contracts. ADR-017 requires a
-new handoff version to return the application's complete attachment set when more than one target
-participates in the application route.
+its own authority and returns an Application Handoff Request containing only application-owned
+deployment readback, catalogue choices, and route bindings. A credential-free generic compiler
+combines those exact inputs and emits the Application Attachment Bundle and registration intent
+bound to the platform-bundle digest. All four documents are closed, canonical, and non-secret; the
+three-document handoff family remains independently versioned. ADR-017 requires Version 3 of that
+family when more than one target participates in the application route.
 
 The platform bundle contains only values the application needs, such as hostname, explicit identity
 delivery, login/logout endpoints when applicable, assertion issuer, JWKS URI, application audience,
@@ -34,20 +36,24 @@ edge-caller identity, attachment contract, and qualification status. An OAuth cl
 appears only when the consumer interface requires it. No bundle contains a member record, member
 list, OAuth client secret, or application-readable reference to that secret.
 
-Registration validates the returned bundle, target metadata, owner, ingress, caller grant,
-audience, and current platform-bundle digest before activation. Neither bundle grants state access
-or transfers resource ownership.
+The compiler derives project, network, ingress, caller, audience, Admission Mode, and Identity
+Delivery fields from the exact Platform Integration Bundle rather than accepting them from the
+application. Registration validates the generated family, every target's provider posture, owner,
+caller grant, audience, and current platform-bundle digest before activation. No document grants
+state access or transfers resource ownership.
 
-The repository-owned fixture operator may persist an exact canonical bundle pair in ignored private
-operator state after deploying and reading back one fixture but before registration. It exposes the
-two paths and digests for inspection. A later end-to-end fixture deployment may reuse the pair only
-after revalidating its complete source, platform-generation, image, digest, relationship, and live
-target bindings; otherwise it regenerates the handoff through the normal lifecycle.
+An application deployer may persist an exact Application Handoff Request in ignored private
+operator state after deployment readback. The generic compiler may then persist that request and
+the exact generated handoff family in a distinct pre-registration namespace and expose their paths
+and digests for inspection. Registration acceptance records remain separate. Reuse requires exact
+source, platform-generation, digest, relationship, and live-target validation through the normal
+lifecycle.
 
 ## Consequences
 
 - Applications can deploy and destroy independently using an explicit platform contract.
 - Bundle digests expose stale handoffs without coupling either owner to another backend.
-- Optional fixture inspection does not activate a route, weaken registration validation, or make a
-  prepared bundle an authority record.
+- Fixture deployment and generic compilation are independently executable ownership steps.
+- Inspection of a compiled family does not activate a route, weaken registration validation, or
+  make the pre-registration family an authority record.
 - Application Adoption remains application-owned and cannot be inferred from bundle generation.

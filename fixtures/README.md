@@ -17,7 +17,7 @@ There are two deliberately different fixture layers:
 | Layer | Files | Purpose |
 | --- | --- | --- |
 | Networked fixtures | `networked.py` plus the independent Terraform roots under `infrastructure/terraform/fixtures/` | Current cross-project application runtimes used by the operator handoff and staging qualification journeys |
-| Deterministic reference harness | `applications.py`, `identity.py`, `reference_edge.py`, and `registrations/` | Historical in-process Version 1 contract and lifecycle regression evidence; it opens no socket and is not the deployed Shared Edge or the current Version 2 handoff path |
+| Deterministic reference harness | `applications.py`, `identity.py`, `reference_edge.py`, and `registrations/` | Historical in-process Version 1 contract and lifecycle regression evidence; it opens no socket and is not the deployed Shared Edge or the current Version 3 fixture handoff path |
 
 The networked layer is the application-side boundary for current work. One immutable fixture image
 selects exactly one profile from environment variables and exposes a small Starlette application.
@@ -35,16 +35,18 @@ provider-backed rollout.
 
 ## Fixture profiles
 
-| Application ID | Admission Mode | Identity Delivery | Expected application behavior |
-| --- | --- | --- | --- |
-| `fixture-public` | `public` | `none` or `optional` | `none` accepts anonymous requests and receives no platform assertion. `optional` still accepts anonymous requests and independently verifies an assertion when a visitor deliberately establishes Platform Identity. |
-| `fixture-authenticated` | `authenticated` | `required` | Requires and independently verifies Platform Identity. Platform Membership is irrelevant. |
-| `fixture-restricted` | `restricted` | `required` | Receives requests only after the Shared Edge verifies Platform Identity and current active Platform Membership; the fixture still independently verifies the resulting assertion. |
-| `fixture-multi-attachment` | `authenticated` | `required` | Uses one application identity and audience across distinct `web` and `api` targets, each returning only its safe target marker after independent assertion verification. |
+| Application ID | Admission Mode | Identity Delivery | Catalogue | Expected application behavior |
+| --- | --- | --- | --- | --- |
+| `fixture-public` | `public` | `none` or `optional` | `listed` | `none` accepts anonymous requests and receives no platform assertion. `optional` still accepts anonymous requests and independently verifies an assertion when a visitor deliberately establishes Platform Identity. |
+| `fixture-authenticated` | `authenticated` | `required` | `unlisted` | Requires and independently verifies Platform Identity. Platform Membership is irrelevant. |
+| `fixture-restricted` | `restricted` | `required` | `listed` | Receives requests only after the Shared Edge verifies Platform Identity and current active Platform Membership; the fixture still independently verifies the resulting assertion. |
+| `fixture-multi-attachment` | `authenticated` | `required` | `unlisted` | Uses one application identity and audience across distinct `web` and `api` targets, each returning only its safe target marker after independent assertion verification. |
 
 Admission is not application feature authorization. A `fixture-ready` response proves only that
 the request reached the synthetic runtime under the selected platform policy. The fixtures contain
 no real user database, provider authorization, product role, or Feature Entitlement.
+`fixture-deploy` rejects a catalogue choice that differs from this closed qualification profile
+before it builds or deploys the fixture.
 
 ### Multi-attachment fixture
 
@@ -54,7 +56,7 @@ root. That root owns a `fixture-multi-attachment-web` frontend Cloud Run service
 required `web` attachment at `/` and a distinct `fixture-multi-attachment-api` dummy backend
 returned as the optional `api` attachment at `/api`. Both services independently verify the same
 application audience and expose distinct safe `web` and `api` markers. The existing three profiles
-and their Version 2 handoffs remain unchanged.
+accept root-only Version 3 without changing their runtime behavior and retain Version 2 compatibility.
 
 The runtime, Terraform root, Version 3 handoff, status, destruction behavior, and separate
 fixture-scoped qualification interface are implemented and deterministically tested. No provider
@@ -66,21 +68,25 @@ result replaces the other.
 
 Fixtures use the same cross-owner sequence expected of an external application:
 
-1. `application-handoff-check` verifies platform, application-project, Shared VPC, service, and
+1. `application-integration-check` verifies platform, application-project, Shared VPC, service, and
    requested Admission Mode/Identity Delivery readiness without publishing a bundle.
-2. `platform-outputs` writes one application-scoped Version 2 Platform Integration Bundle for an
-   existing single-target fixture or the explicit Version 3 bundle for `fixture-multi-attachment`.
-3. `fixture-handoff` consumes that bundle, reconciles only the selected fixture's Application
-   State, requires the explicit `listed` or `unlisted` catalogue choice, and writes the bound
-   same-version Application Attachment Bundle and registration intent.
-   The route is still inactive.
-4. The operator inspects the three canonical documents and invokes `platform-register`.
-5. Registration validates the complete same-version family, reads back every target, compiles one
+2. `platform-outputs` writes one application-scoped Version 3 Platform Integration Bundle for every
+   W12 fixture operation. The existing single-target fixtures use root-only V3; the fourth declares
+   its complete root-plus-additional bounds.
+3. `fixture-deploy` consumes that bundle, reconciles only the selected fixture's Application State,
+   requires the explicit `listed` or `unlisted` catalogue choice, reads the Terraform attachment
+   references, and writes one canonical Application Handoff Request. The route is still inactive.
+4. `application-handoff-check` consumes the exact bundle and request and runs the shared compiler
+   without writing files or reading a provider.
+5. `application-handoff` repeats that compiler path, derives platform-owned posture, validates the
+   relationship, and writes the three canonical handoff documents without provider access.
+6. The operator inspects those documents and invokes `platform-register`.
+7. Registration validates the complete same-version family, reads back every target, compiles one
    immutable complete generation, and atomically activates it at the Shared Edge.
-6. `fixture-status` reports the active `listed` or `unlisted` catalogue policy and reports aggregate
+8. `fixture-status` reports the active `listed` or `unlisted` catalogue policy and reports aggregate
    and per-attachment target posture separately from route readiness. Detachment precedes
    `fixture-destroy`; registration recovery and reactivation remain platform operations.
-7. After the plural fixture is active, `fixture-qualify` independently binds the accepted platform
+9. After the plural fixture is active, `fixture-qualify` independently binds the accepted platform
    result, exact Version 3 family, both targets, and active Version 2 generation; it neither reruns
    the three-fixture suite nor exercises Platform Member lifecycle or platform rollback.
 
@@ -143,7 +149,7 @@ the repository-wide credential-free gate with `make check`.
 
 Deterministic fixture tests are Contract or Fixture evidence only. They do not prove a deployed
 provider resource, DNS/TLS, direct-origin isolation, live IAM, member data, production readiness,
-Version 2 activation, or adoption by a real application. The existing W9 staging fixtures remain
-Version 1 predecessor evidence until the separately governed operator
-qualification journey described in the
+Version 3 fixture activation, or adoption by a real application. The existing Accepted Source W11
+fixture results remain Version 2 compatibility evidence until the separately governed W12
+Version 3 operator qualification journey described in the
 [environment lifecycle runbook](../docs/runbooks/environment_lifecycle.md).

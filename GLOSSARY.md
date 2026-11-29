@@ -155,28 +155,46 @@ application project, application, and environment. It contains only the platform
 identity values, caller reference, Shared VPC host/network/subnet binding, attachment contract, and
 qualification status the application is authorized to consume.
 
+## Application Integration Check
+
+A read-only, provider-backed readiness evaluation performed before a **Platform Integration
+Bundle** is published. It verifies that one connected application project and proposed integration
+can consume the platform, but it does not validate an **Application Handoff Request**.
+
+_Avoid_: Application handoff readiness check
+
+## Application Handoff Check
+
+A credential-free validation of one exact **Platform Integration Bundle** and **Application Handoff
+Request** through the application-handoff compiler. It proves the candidate **Application Handoff
+Family** is valid without publishing canonical files or reading live targets.
+
 ## Application Attachment Bundle
 
-A versioned, non-secret handoff generated under Application Owner authority after application
-deployment. Version 2 binds one application-owned target and owner to the exact Platform
+A versioned, non-secret handoff compiled from one **Application Handoff Request** under Application
+Owner authority after application deployment. Version 2 binds one application-owned target and owner to the exact Platform
 Integration Bundle it consumed. Version 3 preserves that target as the required root
 attachment and adds an optional `additional_attachments` attribute. Validation does not transfer
 target ownership to Platform State.
 
+## Application Handoff Request
+
+A versioned, non-secret application-owned handoff containing deployment readback, catalogue intent,
+one required root attachment and zero through fifteen optional additional attachments. It excludes
+platform-owned project, network, caller, audience, admission, and identity-delivery posture.
+
 ## Registration Intent
 
-The application-owned, versioned handoff that declares catalogue and registration choices without
-activating them. Version 3 keeps one required root attachment ID at mount `/` and adds an
+The application-owned, versioned handoff compiled from an **Application Handoff Request** that
+declares catalogue and registration choices without activating them. Version 3 keeps one required root attachment ID at mount `/` and adds an
 optional `additional_attachment_bindings` attribute whose identifiers must exactly match the
 Application Attachment Bundle's optional additional attachments.
 
-## Fixture Handoff Preparation
+## Application Handoff Family
 
-An inspectable private set of canonical Platform Integration and Application Attachment
-Bundles plus a registration intent, produced after one Fixture Application is deployed and read
-back but before it is registered. It does not activate routing and may be reused only while every
-recorded source, project connection, generation, digest, image, relationship, and provider binding
-remains exact.
+The exact canonical **Platform Integration Bundle**, **Application Handoff Request**, **Application
+Attachment Bundle**, and **Registration Intent** prepared before registration. It is valid for a
+fixture or real application and does not activate routing.
 
 ## Application Project Connection
 

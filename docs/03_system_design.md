@@ -1,10 +1,11 @@
 # <u>App Platform system design</u>
 
-Version 1.28 | Status: ADR-015 implemented and Candidate-qualified by AP-M9-W10; AP-M9-W11
+Version 1.31 | Status: ADR-015 implemented and Candidate-qualified by AP-M9-W10; AP-M9-W11
 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 Version 3 schemas, relationship validation,
 every-target readback, atomic Version 2 projection, and the fourth fixture application are
-implemented for AP-M9-W12 together with the separate fixture qualification module; its Live
+implemented for AP-M9-W12 together with all-fixture Version 3 compatibility, the separate fixture
+qualification module, and distinct integration-readiness and handoff-compiler checks; its Live
 Candidate/Accepted operations and real-application adoption remain planned
 
 This document defines the smallest logical design that can support the App Platform requirements
@@ -520,14 +521,17 @@ affected Visitor to supply their own credentials to the Platform Operator.
 
 Every new application handoff declares Admission Mode and Identity Delivery together. The only
 valid pairs are public with `none` or `optional`, authenticated with `required`, and restricted
-with `required`. `application-handoff-check` validates the requested pair and the platform,
+with `required`. `application-integration-check` validates the requested pair and the platform,
 application-project, Shared VPC, service, and identity projection without publishing a document.
 `platform-outputs` then writes one application-project-scoped Version 2 Platform Integration
-Bundle. The application or fixture deploy consumes that exact bundle and returns one Version 2
-Application Attachment Bundle plus a Version 2 registration intent. The intent repeats the bundle's
-application, Admission Mode, and Identity Delivery; it cannot define a second identity policy.
-The application-owned intent separately declares Catalogue Visibility. Fixture handoff requires
-that choice explicitly; platform readiness and bundle generation do not accept or infer it.
+Bundle. The application or fixture deploy consumes that exact bundle and returns one Version 1
+Application Handoff Request with application-owned source, catalogue, resource-reference, and route
+facts. `application-handoff-check` runs the pure compiler without writing files or reading a
+provider. `application-handoff` repeats that compiler path and derives project, network, caller,
+audience, Admission Mode, and Identity Delivery posture from the exact integration bundle and emits one
+Version 2 Application Attachment Bundle plus a Version 2 registration intent. The application-owned
+request declares Catalogue Visibility; platform readiness and bundle generation do not accept or
+infer it.
 
 `platform-register` accepts only a matching, same-version three-document family. It validates the
 target readback and compiles one complete immutable Version 2 Registration Generation that
@@ -588,9 +592,9 @@ number-only core migration.
 
 The lifecycle-contract seam accepts one complete same-version Version 2 family or one complete
 same-version Version 3 family and rejects any mixed family. Operator outputs default to Version 2
-and require explicit V3 selection for a plural handoff. Version 2 remains the qualified
-single-target fixture compatibility path. Version 3 without either optional array is a valid
-root-only handoff, so all existing fixture shapes remain valid. Version 3 is required for an
+and require explicit V3 selection for W12 fixture operation or a plural handoff. Version 2 remains
+the readable single-target fixture compatibility path. Version 3 without either optional array is
+a valid root-only handoff, so all existing fixture shapes remain valid. Version 3 is required for an
 additional returned attachment. A frontend/backend application can preserve its frontend as the
 required root target and add a backend binding such as `/api`; existing longest segment-bounded
 mount selection chooses the backend without creating a second application or catalogue entry.
@@ -601,9 +605,10 @@ replacement is therefore explicit, and replaced targets remain available for the
 generation rollback window. `platform-detach` suspends the application and all of its attachments
 together. No per-attachment lifecycle state or partial activation is introduced.
 
-The W12 platform fixture proves both shapes without changing any of the three already qualified
-fixtures. `fixture-public`, `fixture-authenticated`, and `fixture-restricted` retain their current
-single-target deployments and readable Version 2 handoffs. A fourth
+The W12 platform fixture proves both shapes without changing the existing three fixtures'
+application behavior, policy, runtime ownership, or state. `fixture-public`,
+`fixture-authenticated`, and `fixture-restricted` exchange root-only Version 3 families during W12
+candidate and accepted operation while retaining readable Version 2 compatibility. A fourth
 `fixture-multi-attachment` application uses authenticated admission, required Identity Delivery,
 and unlisted catalogue visibility. Its required `web` attachment is a frontend Cloud Run service
 at `/`; its optional `api` attachment is a distinct dummy backend Cloud Run service at `/api`.
@@ -635,6 +640,14 @@ or claim that the successor Registration Generation was platform-qualified. Cros
 readiness is the conjunction of the exact prior platform result and the exact fourth-fixture
 result; neither record is rewritten to imply the other. This qualifies the plural platform
 interface without making the fixture a model for Finance Assistant behavior.
+
+The platform-wide qualification reader selects exactly `fixture-public`,
+`fixture-authenticated`, and `fixture-restricted` from the complete active Registration
+Generation. `fixture-multi-attachment` and unrelated applications remain active and digest-bound
+but do not enter that result's fixture policies or revisions. The closed fixture deployment and
+qualification profiles require public and restricted catalogue visibility to be `listed`, and
+authenticated and multi-attachment visibility to be `unlisted`; an operator-supplied mismatch
+fails before an Application State deployment begins.
 
 ## <u>Lifecycle and atomic change</u>
 
@@ -1008,8 +1021,8 @@ AP-M9 presents one deep Python lifecycle module through thin Make targets. Its e
 limited to these operator operations:
 
 ```text
-preflight  preflight-check  deploy-check  application-handoff-check  prepare  deploy  status  outputs  register  detach  retire  qualify  destroy
- fixture-project-bootstrap  platform-connect-project  fixture-handoff  fixture-status  fixture-destroy
+preflight  preflight-check  deploy-check  application-integration-check  application-handoff-check  application-handoff  prepare  deploy  status  outputs  register  detach  retire  qualify  destroy
+ fixture-project-bootstrap  platform-connect-project  fixture-deploy  fixture-status  fixture-destroy
 ```
 
 AP-M9-W10 extends that interface with the separate platform-member bootstrap, status, add,
@@ -1058,7 +1071,7 @@ platform services and the platform-owned foundation, network egress, Shared Edge
 TLS, and final readback. The checker exposes reads and plan creation only and cannot approve,
 apply, execute a provider action, complete a checkpoint, or write operational lifecycle state.
 
-`application-handoff-check` is the application-scoped readiness boundary immediately before
+`application-integration-check` is the application-scoped readiness boundary immediately before
 `outputs`. It consumes the deployment check's explicit platform-ready result without interpreting
 deployment-stage names, then performs fresh provider readback for the named application project,
 its required services, Shared VPC host association, host-network viewer grant, and subnet-user
@@ -1169,32 +1182,39 @@ provider output as reviewed authority.
 After environment deployment and explicit application-project connection, `outputs` compiles a
 Platform Integration Bundle for one application project, application, environment, access mode,
 Identity Delivery, route intent, and platform revision. The operator first runs
-`application-handoff-check` with those
+`application-integration-check` with those
 same values and resolves any platform-reconciliation, project-service, connection, or protected-
 identity blocker. The bundle includes the exact application project, Shared VPC host,
 network, subnet, region, and egress bindings. A fixture may consume a bundle whose
 qualification status is explicitly `unqualified`; real Application Adoption requires the owning
 application to accept the platform's current qualification status. The application deploys through
-Application State and returns an Application Attachment Bundle bound to the platform-bundle digest.
+Application State and returns an Application Handoff Request. The credential-free
+`application-handoff-check` validates the exact integration bundle and request through the shared
+compiler without provider access or publication. `application-handoff` repeats that compiler path,
+derives platform-owned posture, and emits an Application Attachment
+Bundle bound to the platform-bundle digest plus the registration intent.
 Registration validates the bundle, provider target project and network, owner, ingress, caller
 grant, audience, and current platform state before activating a complete Registration Generation.
 Protected fixture verification failures emit only an allowlisted constant diagnostic code and the
 fixture identifier. Assertions, identities, tokens, provider exceptions, and request values remain
 absent from the fixture log event.
 
-The repository-owned Fixture Application operator acts only as the Application Owner for the three
+The repository-owned Fixture Application operator acts only as the Application Owner for the four
 synthetic fixtures. A one-time `fixture-project-bootstrap` creates or repairs their dedicated
 application project, required services, private versioned state bucket, and image repository.
 `platform-connect-project` attaches that existing project to the platform Shared VPC and records
 the verified connection without creating a runtime or route.
 
 For each fixture, the Platform Operator runs `outputs`, then passes that exact bundle to
-`fixture-handoff`. The handoff builds or reuses the immutable fixture image, plans and applies only
-the selected independent Application State root, emits its attachment bundle and registration
-intent, publishes the canonical files with mode `0600` in ignored operator state, and stops. It is
-an Application State mutation, not read-only preparation. After inspection, the Platform Operator
-runs `register` to activate a complete generation. There is no combined fixture deploy-and-register
-operation. `fixture-status` is read-only and reports all fixtures by default or one optional
+`fixture-deploy`. The deploy step builds or reuses the immutable fixture image, plans and applies
+only the selected independent Application State root, reads its exact Terraform attachment
+references, publishes one canonical Application Handoff Request with mode `0600`, and stops. It is
+an Application State mutation, not read-only preparation. The separate `application-handoff-check`
+reads only the exact bundle and request and runs the shared compiler without writing state. The
+following `application-handoff` repeats that compiler path and publishes the canonical
+three-document family with mode `0600`, and performs no provider access. After inspection, the Platform Operator runs
+`register` to validate all targets and activate a complete generation. There is no combined fixture
+deploy-and-register operation. `fixture-status` is read-only and reports all fixtures by default or one optional
 selection. Each row reports the active generation's catalogue visibility independently of target
 and route readiness. `fixture-destroy` requires the route to have been suspended through `detach`, requires
 the fixture-specific destructive confirmation, operates only on the selected fixture Application
@@ -1724,8 +1744,9 @@ evidence, not AP-M6 behavior.
 ## <u>Fixture boundary</u>
 
 Fixture Applications are contract consumers, not internal compiler branches or privileged platform
-runtimes. Each networked fixture registers and attaches through the same active Version 2 handoff
-contracts as any other application. Its runtime, synthetic data, Application Principals, Feature
+runtimes. Each networked fixture registers and attaches through the same Version 3 handoff boundary
+expected of the first real application while Version 2 remains readable compatibility. Its runtime,
+synthetic data, Application Principals, Feature
 Entitlements, and Fixture Application State remain outside Platform State. The in-process
 reference fixture and committed Version 1 registration sequence remain historical deterministic
 regression evidence; they are not the current deployed handoff path.

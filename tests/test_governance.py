@@ -460,7 +460,8 @@ class ProjectAuthorityTest(unittest.TestCase):
         self.assertIn("Static Terraform, process-local loopback", requirements)
         self.assertIn("a separate destructive-recovery\nqualification", requirements)
         self.assertIn("platform destruction without real-application mutation", requirements)
-        self.assertIn("`fixture-handoff`", design)
+        self.assertIn("`fixture-deploy`", design)
+        self.assertIn("`application-handoff`", design)
         self.assertIn("`fixture-project-bootstrap`", design)
         self.assertIn("`platform-connect-project`", design)
         self.assertIn("`fixture-status`", design)
@@ -544,13 +545,16 @@ class ProjectAuthorityTest(unittest.TestCase):
         self.assertIn("Applications using\n`authenticated` or `restricted` admission", overview)
         self.assertIn("including a public one, accepts traffic only from the Shared Edge", overview)
         self.assertNotIn("Protected applications", overview)
-        self.assertIn("There is intentionally no\ncombined `fixture-deploy` command", overview)
+        self.assertIn("`fixture-deploy` is only the application-owned deployment step", overview)
         self.assertIn(
-            "make fixture-handoff \\\n  ENVIRONMENT=staging \\\n  APPLICATION_ID=fixture-public",
+            "make fixture-deploy \\\n  ENVIRONMENT=staging \\\n  APPLICATION_ID=fixture-public",
             overview,
         )
-        self.assertIn("writes the canonical bundle pair and registration intent", normalized_overview)
-        self.assertIn("It never registers or routes the fixture", overview)
+        self.assertIn("writes one canonical Application Handoff Request", normalized_overview)
+        self.assertIn(
+            "Only `platform-register` validates live targets or routes the fixture",
+            normalized_overview,
+        )
         self.assertIn("FIXTURES_PROJECT_ID=comfforts-fixtures-nonprod", overview)
         self.assertIn('FIXTURES_PROJECT_NAME="Comfforts Fixtures Non-Prod"', overview)
         self.assertIn("APPLICATION_PROJECT_ID=comfforts-fixtures-nonprod", overview)
@@ -564,7 +568,7 @@ class ProjectAuthorityTest(unittest.TestCase):
             "`fixture-status` is suite-wide by default, or narrowed with an optional `APPLICATION_ID`",
             overview,
         )
-        self.assertIn("keeping `platform-outputs`, fixture runtime deployment, and", overview)
+        self.assertIn("same generic compiler used by real applications", overview)
         self.assertIn("There is no App Platform Make target for deploying a real application", overview)
         self.assertIn("The complete handoff sequence is", overview)
         self.assertIn("Readiness preflight", overview)
@@ -926,7 +930,7 @@ class ProjectAuthorityTest(unittest.TestCase):
             "optional `additional_attachments` attribute",
             "requires the root mount to be `/`",
             "exact same unique identifier set",
-            "read back every target before compiling or publishing anything",
+            "reads back every target before compiling or activating a Registration Generation",
             "existing Version 2 Application Registration",
             "Version 2 handoff documents remain readable",
             "Version 3 root-only family is also valid",
@@ -973,6 +977,8 @@ class ProjectAuthorityTest(unittest.TestCase):
             "fixture-qualify",
             "separate from platform-wide qualification",
             "does not call `platform-qualify`",
+            "fourth fixture remains active",
+            "original three-fixture platform qualification",
             "/fixture-multi-attachment/api",
             "/fixture-multi-attachment/apix",
         ):
@@ -1030,7 +1036,7 @@ class ProjectAuthorityTest(unittest.TestCase):
         self.assertIn("ADR-016", index)
         self.assertIn("ADR-017", index)
         self.assertIn(
-            "Accepted; contract and atomic operator behavior implemented by AP-M9-W12",
+            "Accepted; request contract, compiler, all-fixture Version 3 compatibility, and atomic operator behavior implemented by AP-M9-W12",
             index,
         )
         self.assertIn("Proposed; still in discussion", index)
@@ -1094,6 +1100,7 @@ class ProjectAuthorityTest(unittest.TestCase):
             "environment=staging",
             "project ownership must not select the label",
             "Candidate Qualification before Accepted Source staging release qualification",
+            "application-integration-check",
             "application-handoff-check",
             "Platform Integration Bundle",
             "Application Attachment Bundle",
@@ -1242,8 +1249,9 @@ class ProjectAuthorityTest(unittest.TestCase):
             "### Slice 3 · Atomic multi-target registration adapter",
             "### Slice 4 · Fourth multi-attachment fixture application",
             "### Slice 5 · Fixture-scoped multi-attachment qualification",
-            "### Slice 6 · Selected application-owned adoption implementation",
-            "### Slice 7 · Joint staging adoption and evidence",
+            "### Slice 6 · Generic application handoff compiler and fixture deployment decomposition",
+            "### Slice 7 · Selected application-owned adoption implementation",
+            "### Slice 8 · Joint staging adoption and evidence",
             "## Ordered cross-owner journey",
             "## Verification strategy",
             "## Completion evidence",
@@ -1345,7 +1353,7 @@ class ProjectAuthorityTest(unittest.TestCase):
         normalized_recovery = " ".join(recovery.split())
 
         self.assertIn(
-            "ADR-015 is implemented; ADR-017 is accepted and planned for AP-M9-W12; AP-M9-W11 Accepted Source staging platform and fixture qualification completed",
+            "ADR-015 is implemented; ADR-017 and Version 3 fixture compatibility are implemented for AP-M9-W12; AP-M9-W11 Accepted Source staging platform and fixture qualification completed",
             normalized_requirements,
         )
         self.assertIn(
@@ -2232,15 +2240,18 @@ class ProjectAuthorityTest(unittest.TestCase):
             "Candidate evidence is bound to that exact branch revision",
             "make platform-preflight ENVIRONMENT=staging SOURCE_AUTHORITY=candidate",
             "make platform-member-bootstrap-owner ENVIRONMENT=staging SOURCE_AUTHORITY=candidate",
-            "APPLICATION_ID=fixture-public ACCESS_MODE=public IDENTITY_DELIVERY=none",
-            "fixture-authenticated` | `authenticated` | `required`",
+            "Start with `fixture-multi-attachment`",
+            "fixture-public` | `public` | `none`, then `optional`",
+            "fixture-authenticated` | `authenticated` | `required` | `unlisted`",
             "fixture-restricted` | `restricted` | `required`",
+            "closed fixture profile rejects a mismatch",
+            "Use `HANDOFF_VERSION=3` for every row",
             "Use the newly reported active Registration Generation after each successful registration",
             "reviewed owner-only member baseline",
             "Documentation work performs none of these provider commands",
         ):
             self.assertIn(candidate_handoff, normalized_runbook)
-        self.assertIn("platform-integration-bundle.v2.json", overview)
+        self.assertIn("platform-integration-bundle.v3.json", overview)
         self.assertNotIn("platform-integration-bundle.json", overview)
         self.assertIn("## Destroy a platform environment", runbook)
         self.assertIn("OWNERSHIP_TRANSFER_REQUIRED", runbook)
@@ -2261,6 +2272,7 @@ class ProjectAuthorityTest(unittest.TestCase):
             "matching adoption authority",
             "environment=qualification",
             "environment=staging",
+            "application-integration-check",
             "application-handoff-check",
             "Application Attachment Bundle",
             "Do not perform platform destruction",

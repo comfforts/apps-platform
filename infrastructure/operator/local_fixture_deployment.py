@@ -70,7 +70,15 @@ class FixtureConfigurationRenderer:
         context: StageContext,
         request: PhasePlanRequest,
     ) -> RenderedTerraformInput:
-        """Render one private fixture-root input bound to its exact handoff family."""
+        """Validate and render one fixture root without calling an external provider.
+
+        The stage context and phase request must name the same closed staging fixture,
+        source revision, project, and policy. All profiles accept a schema-valid V3
+        integration bundle; only single-target profiles also accept V2. The method
+        writes mode-``0600`` Terraform input in the private workspace and returns its
+        paths and digest. Invalid, incomplete, or cross-profile input raises
+        :class:`LocalDeploymentInputError` before a Terraform action can be planned.
+        """
 
         if context.environment != "staging" or request.environment != "staging":
             raise LocalDeploymentInputError("FIXTURE_ENVIRONMENT_UNAVAILABLE")
@@ -112,9 +120,13 @@ class FixtureConfigurationRenderer:
             project_number = application_project["project_number"]
         except (KeyError, TypeError) as error:
             raise LocalDeploymentInputError("FIXTURE_INPUT_INCOMPLETE") from error
+        contract_version = bundle.get("contract_version")
+        version_matches = contract_version == 3 or (
+            contract_version == 2
+            and request.owner_id != "fixture-multi-attachment"
+        )
         if (
-            bundle.get("contract_version")
-            != (3 if request.owner_id == "fixture-multi-attachment" else 2)
+            not version_matches
             or validate_versioned_lifecycle_document(
                 bundle,
                 "platform-integration-bundle",

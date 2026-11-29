@@ -74,7 +74,7 @@ class Http:
             return QualificationHttpResponse(
                 200,
                 {},
-                b"Authenticated fixture Public fixture Restricted fixture",
+                b"Public fixture Restricted fixture",
             )
         if path == "/fixture-public/upload":
             return QualificationHttpResponse(204, {}, b"")
@@ -258,7 +258,7 @@ class LiveQualificationProbeTest(unittest.TestCase):
     def test_live_posture_and_catalogue_follow_the_active_generation_policy(
         self,
     ) -> None:
-        """Accept reviewed public-optional and all-listed fixture configuration."""
+        """Accept public optional plus the closed fixture catalogue visibility."""
 
         class ActiveTargets(Targets):
             def read_target(self, environment, resource_reference):  # type: ignore[no-untyped-def]
@@ -278,9 +278,7 @@ class LiveQualificationProbeTest(unittest.TestCase):
                 if path == "/" and not kwargs.get("insecure_http"):
                     return replace(
                         observed,
-                        body=(
-                            b"Public fixture Authenticated fixture Restricted fixture"
-                        ),
+                        body=b"Public fixture Restricted fixture",
                     )
                 return observed
 

@@ -4,11 +4,13 @@ Versions 1 through 3 application handoff contracts implemented | Scope: closed, 
 environment lifecycle, application handoff, and qualification-evidence documents; validation never
 authorizes mutation
 
-Version 1 handoff documents remain readable historical predecessors. Version 2 integration,
+The Version 1 Application Handoff Request is the active generic compiler input. Historical Version
+1 integration and attachment documents remain readable predecessors. Version 2 integration,
 attachment, and registration-intent documents are the implemented application-handoff interface
 and qualified fixture compatibility path. The ADR-017 Version 3 complete attachment-set schemas,
-loader, vectors, relationship validation, every-target provider readback, and atomic Version 2
-projection are implemented for AP-M9-W12; fixture and Live qualification remain later slices.
+loader, vectors, relationship validation, all-fixture compatibility, every-target provider
+readback, and atomic Version 2 projection are implemented for AP-M9-W12; provider-backed fixture
+and Live qualification remain separate later operations.
 
 This package defines the documents that connect environment preparation, deployment, status,
 application handoff, and qualification. It is separate from the platform/application registry in
@@ -51,6 +53,7 @@ historical Version 1 consumers.
 | `schemas/deployment-specification.v1.schema.json` | `urn:comfforts:app-platform:lifecycle:deployment-specification:v1` | separately confirmed destructive scope, ordered steps, and retained-resource boundary |
 | `schemas/platform-integration-bundle.v1.schema.json` | `urn:comfforts:app-platform:lifecycle:platform-integration-bundle:v1` | application-scoped non-secret platform endpoints, identity values, caller, attachment contract, and qualification status |
 | `schemas/application-attachment-bundle.v1.schema.json` | `urn:comfforts:app-platform:lifecycle:application-attachment-bundle:v1` | application-owned target posture bound to an exact integration bundle digest |
+| `schemas/application-handoff-request.v1.schema.json` | `urn:comfforts:app-platform:lifecycle:application-handoff-request:v1` | application-owned deployment readback, catalogue choice, required root binding, and optional complete additional attachment set |
 | `schemas/qualification-evidence.v1.schema.json` | `urn:comfforts:app-platform:lifecycle:qualification-evidence:v1` | redacted, revision-bound platform and fixture qualification results |
 | `schemas/platform-integration-bundle.v2.schema.json` | `urn:comfforts:app-platform:lifecycle:platform-integration-bundle:v2` | active application-scoped handoff with explicit Identity Delivery |
 | `schemas/application-attachment-bundle.v2.schema.json` | `urn:comfforts:app-platform:lifecycle:application-attachment-bundle:v2` | Version 2 target posture bound to the exact Version 2 integration bundle |
@@ -73,6 +76,12 @@ reference. Attachment validation preserves application ownership and matches the
 bundle's application, environment, adapter, ingress, edge caller, audience, and digest; it does not
 transfer target ownership to Platform State.
 
+An Application Handoff Request always contains one root attachment at `/`. Its optional
+`additional_attachments` array is a complete, unique set sorted by `attachment_id`; resource
+references and mount paths cannot repeat. The request carries no platform-owned project, network,
+caller, audience, Admission Mode, or Identity Delivery values. `application-handoff` derives those
+values from the exact integration bundle and fails atomically if the compiled family is invalid.
+
 Version 2 accepts exactly four Admission Mode/Identity Delivery pairs: public `none`, public
 `optional`, authenticated `required`, and restricted `required`. The integration bundle,
 attachment bundle, and registration intent must all be Version 2 and describe the same pair; a
@@ -94,6 +103,9 @@ network, owner, caller, Admission Mode, Identity Delivery, and audience. The ine
 accepts and validates a complete same-version family. The operator emits V2 by default, requires
 explicit V3 selection, reads every root/additional target, and projects a complete family into the
 existing Version 2 multi-attachment registration only after every relationship and target passes.
+All four fixture profiles accept V3; the three single-target fixtures exchange root-only V3
+families during the W12 candidate and accepted operations while retaining explicit V2
+compatibility. The multi-attachment fixture requires V3.
 
 The Version 3 vectors cover one root-only family and one
 `fixture-multi-attachment` family with required `web` at `/` and optional `api` at `/api`. The
@@ -104,9 +116,9 @@ profile, specification, final deployment progress, registration generation, and 
 revisions. It contains only redacted results permitted by its schema. A valid evidence document
 records what was evaluated; it does not make an unevaluated environment qualified.
 
-`test-vectors/valid/` contains canonical synthetic examples for Version 1 through Version 3
-integration and attachment bundles, Version 2/3 registration intents, and Version 1 qualification
-evidence. The vectors are deterministic contract examples only; their source revisions, addresses,
+`test-vectors/valid/` contains a canonical Application Handoff Request plus synthetic examples for
+Version 1 through Version 3 integration and attachment bundles, Version 2/3 registration intents,
+and Version 1 qualification evidence. The vectors are deterministic contract examples only; their source revisions, addresses,
 OAuth identifier, and target reference do not describe deployed resources or accepted operator
 input.
 

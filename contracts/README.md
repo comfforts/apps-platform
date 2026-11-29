@@ -3,10 +3,10 @@
 Versions 1 through 3 implemented for their documented scopes | Scope: repository-owned machine
 interfaces and deterministic validation; no operation authority
 
-Status: Version 1 remains a readable historical predecessor family. Version 2 is the active
-repository interface for application handoffs, registration compilation, Shared Edge loading, and
-independent application verification. AP-M9-W11 qualified the platform and fixtures using Version
-2 from Accepted Source. The ADR-017 Version 3 complete attachment-set schemas, compatibility
+Status: Version 1 remains a readable historical predecessor family. Version 2 remains the active
+registration-compilation, Shared Edge, identity, and readable handoff compatibility interface.
+AP-M9-W11 qualified the platform and fixtures using Version 2 from Accepted Source. The ADR-017
+Version 3 complete attachment-set schemas, all-fixture handoff compatibility, compatibility
 loader, canonical vectors, relationship validation, every-target readback, and atomic Version 2
 registration projection are implemented for AP-M9-W12. No fourth-fixture, real Application
 Adoption, or production qualification is implied.
@@ -70,6 +70,7 @@ route, admission policy, or provider command.
 | `lifecycle/schemas/deployment-specification.v1.schema.json` | `urn:comfforts:app-platform:lifecycle:deployment-specification:v1` | Separately confirmed destructive scope, ordered steps, and retained-resource boundary |
 | `lifecycle/schemas/platform-integration-bundle.v1.schema.json` | `urn:comfforts:app-platform:lifecycle:platform-integration-bundle:v1` | Application- and project-scoped non-secret platform, Shared VPC, identity, and attachment values required before an application deploys its target |
 | `lifecycle/schemas/application-attachment-bundle.v1.schema.json` | `urn:comfforts:app-platform:lifecycle:application-attachment-bundle:v1` | Application-owned target project, network, ingress, IAM, and audience posture bound to the exact integration bundle it consumed |
+| `lifecycle/schemas/application-handoff-request.v1.schema.json` | `urn:comfforts:app-platform:lifecycle:application-handoff-request:v1` | Application-owned source, catalogue intent, required root deployment reference and route binding, plus an optional complete additional attachment set |
 | `lifecycle/schemas/qualification-evidence.v1.schema.json` | `urn:comfforts:app-platform:lifecycle:qualification-evidence:v1` | Redacted, revision-bound results for evaluated platform and fixture behavior |
 | `lifecycle/schemas/platform-integration-bundle.v2.schema.json` | `urn:comfforts:app-platform:lifecycle:platform-integration-bundle:v2` | Active handoff with explicit Admission Mode and Identity Delivery |
 | `lifecycle/schemas/application-attachment-bundle.v2.schema.json` | `urn:comfforts:app-platform:lifecycle:application-attachment-bundle:v2` | Version 2 application-owned target posture bound to an exact integration-bundle digest |
@@ -79,8 +80,8 @@ route, admission policy, or provider command.
 | `lifecycle/schemas/registration-intent.v3.schema.json` | `urn:comfforts:app-platform:lifecycle:registration-intent:v3` | Required root binding at `/` plus an optional canonical complete additional binding set |
 
 [`lifecycle/`](lifecycle/README.md) is a separate local registry for the Environment Profile,
-destructive Deployment Specification, Platform Integration Bundle, Application Attachment Bundle,
-and Qualification Evidence. Preparation, status, and resume progress are private operator state,
+destructive Deployment Specification, Platform Integration Bundle, Application Handoff Request,
+Application Attachment Bundle, and Qualification Evidence. Preparation, status, and resume progress are private operator state,
 not cross-owner contracts. The registry reuses the bounded JSON Schema
 interpreter but does not widen the platform/application registry above or the separate
 infrastructure-configuration registry. Its canonical digests and cross-document validation are
@@ -92,6 +93,9 @@ deployment, application operation, or qualification probe.
 ADR-017 requires a new major version of the three application-handoff documents because the
 qualified closed Version 2 Application Attachment Bundle and registration intent each describe
 one target. Version 3 adds:
+
+- one separate Version 1 Application Handoff Request supplies application-owned deployment and
+  route facts to the generic compiler without duplicating platform-owned posture;
 
 - one application-scoped Platform Integration Bundle whose `attachment_contract` fixes
   `root_attachment_required=true` and `maximum_additional_attachments=15`;
@@ -115,8 +119,9 @@ attachment-ID/code violations and no compiled output or activation.
 
 The Version 3 schemas, registry mappings, vectors, validators, compatibility loader, and
 deterministic tests are implemented together with explicit V3 output selection and atomic operator
-consumption. Version 2 remains the default and stays unchanged and readable for the qualified
-single-target fixtures. Root-only Version 3 is valid when both optional attributes are absent.
+consumption. Version 2 remains the default and stays unchanged and readable. All four fixture
+profiles accept Version 3 for W12 operation; the three single-target fixtures use root-only V3
+families with both optional attributes absent.
 Handoff Version 3 does
 not require a Version 3 Registration Set, Compiled Shared Edge, Verified Identity Context, or State
 Ownership Manifest because those interfaces do not change.

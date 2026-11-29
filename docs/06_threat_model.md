@@ -1,10 +1,10 @@
 # <u>App Platform threat model</u>
 
-Version 1.29 | Status: ADR-015 controls are implemented and Candidate-qualified by AP-M9-W10;
+Version 1.32 | Status: ADR-015 controls are implemented and Candidate-qualified by AP-M9-W10;
 AP-M9-W11 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 multi-attachment contract, every-target
-readback, atomic activation, fourth-fixture repository controls, and the separate fixture
-qualification module are implemented while Live fixture qualification and adoption remain
+readback, atomic activation, all-fixture Version 3 compatibility, fourth-fixture repository controls,
+and the separate fixture qualification module are implemented while Live fixture qualification and adoption remain
 unqualified; real-application adoption, destructive recovery, and production readiness remain
 separate W12, W13, and W14 evidence boundaries
 
@@ -571,7 +571,7 @@ constant allowlisted boundary codes carried only by the minimized completion eve
 dedicated seven-day regional log bucket. The isolated JSON-line logger prevents `INFO` completion
 events from being suppressed or misclassified as unselected text logs. Diagnostics never include
 provider exceptions, visitor identity, OAuth material, query parameters, or session values. The
-application handoff check detects missing Terraform-managed identity prerequisites before bundle
+application integration check detects missing Terraform-managed identity prerequisites before bundle
 publication, including the platform-owned application-subnet NAT. The networked fixture emits only
 an allowlisted verification result code and its application identifier when assertion verification
 fails; it never logs the assertion, identity, token, provider exception, or request value. The
@@ -984,6 +984,14 @@ those arrays, unique segment-bounded mounts, and rejection of mixed handoff vers
 provider work. Absence of both optional attributes is a valid root-only handoff; presence of only
 one is an invalid partial handoff.
 
+The Version 1 Application Handoff Request is a separate cross-owner input. It must always contain a
+root at `/`, may contain only the complete optional set, and may carry only application-owned source,
+revision, catalogue, resource-reference, and route facts. The generic compiler derives project,
+network, caller, audience, Admission Mode, and Identity Delivery posture only from the exact
+validated integration bundle. Unknown fields, duplicate IDs/resources/mounts, mixed application or
+environment bindings, and Version 2 requests with additional attachments fail before publication.
+The compiler has no credential, Terraform, provider, network, Git, or activation interface.
+
 AP-TM-007 and AP-TM-009 require the registration module to validate and read back every target
 before producing one complete candidate. No per-target publication or activation path may exist.
 A stale, missing, extra, unready, wrongly owned, directly public, incorrectly connected, wrongly
@@ -1004,8 +1012,13 @@ not qualify Version 3 or a frontend/backend adoption. The provider-backed contro
 fourth authenticated application with a required frontend root and additional dummy API target,
 both owned by one independent Application State root. The three already qualified fixtures remain
 unchanged so a plural-handoff test cannot silently rewrite their established policy or evidence.
+Their closed catalogue visibility is validated before fixture deployment and again when the
+platform qualifier reads the active generation. The fourth fixture remains active and bound by
+that generation's digest, but it is excluded from the original suite's policy and evidence
+projection so it can neither block nor silently broaden the platform result.
 The repository implementation binds both services to one application audience, emits only safe
-target markers, reads both targets before handoff or status, and requires both absent after that
+target markers, reads both target references during fixture deployment and both provider targets
+during registration or status, and requires both absent after that
 single root is destroyed. These deterministic controls do not prove provider posture, direct-origin
 denial, routing, or identity behavior until fixture qualification runs.
 

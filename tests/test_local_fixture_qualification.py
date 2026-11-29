@@ -18,10 +18,10 @@ from contracts.lifecycle import (
     versioned_lifecycle_digest,
 )
 from infrastructure.operator._interfaces import GitSnapshot
+from infrastructure.operator.application_handoff import ApplicationHandoffCompiler
 from infrastructure.operator.cli import main
 from infrastructure.operator.fixture_lifecycle import (
     FixtureApplicationDeployRequest,
-    FixtureDeployRequest,
     FixtureImageReadback,
 )
 from infrastructure.operator.fixture_qualification import (
@@ -37,14 +37,14 @@ from infrastructure.operator.integration import (
     RegistrationIntent,
 )
 from infrastructure.operator.local import LocalFilesystem
+from infrastructure.operator.local_application_handoff import (
+    LocalApplicationHandoffStore,
+)
 from infrastructure.operator.local_fixture_qualification import (
     LocalFailedTargetQualification,
     LocalFixtureAttachmentVerifier,
     LocalFixtureQualificationEvidence,
     LocalFixtureQualificationStateReader,
-)
-from infrastructure.operator.local_fixture_preparations import (
-    LocalFixturePreparations,
 )
 from infrastructure.operator.local_handoffs import (
     ApplicationHandoffRecord,
@@ -114,7 +114,12 @@ def _readback() -> FixtureQualificationReadback:
             bundle,
         )
     )
-    attachment = deployment.attachment_bundle
+    compiled = ApplicationHandoffCompiler().compile(
+        bundle,
+        deployment.handoff_request,
+    )
+    assert compiled.attachment_bundle is not None
+    attachment = compiled.attachment_bundle
     return FixtureQualificationReadback(
         environment="staging",
         application_id="fixture-multi-attachment",
@@ -292,18 +297,7 @@ class LocalFixtureQualificationTest(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as directory:
             filesystem = LocalFilesystem(PROJECT_ROOT, Path(directory) / "operator")
-            preparations = LocalFixturePreparations(filesystem)
-            request = FixtureDeployRequest(
-                environment="staging",
-                application_id="fixture-multi-attachment",
-                fixture_source_revision=SOURCE,
-                expected_platform_source_revision=str(
-                    bundle["platform_source_revision"]
-                ),
-                expected_platform_generation=int(bundle["generation"]),
-                catalogue_visibility="unlisted",
-                source_authority="candidate",
-            )
+            handoff_store = LocalApplicationHandoffStore(filesystem)
             image = FixtureImageReadback(
                 f"us-west1-docker.pkg.dev/{FIXTURES_PROJECT_ID}/"
                 "app-platform-images/fixture@sha256:" + ("4" * 64),
@@ -320,12 +314,17 @@ class LocalFixtureQualificationTest(unittest.TestCase):
                     bundle,
                 )
             )
-            preparations.publish(
-                request,
-                image,
+            compiled = ApplicationHandoffCompiler().compile(
                 bundle,
-                deployment,
-                intent,
+                deployment.handoff_request,
+            )
+            assert compiled.attachment_bundle is not None
+            assert compiled.registration_intent is not None
+            handoff_store.publish(
+                deployment.handoff_request,
+                bundle,
+                compiled.attachment_bundle,
+                compiled.registration_intent,
             )
             handoffs = LocalApplicationHandoffs(filesystem)
             handoffs.record(
@@ -372,7 +371,7 @@ class LocalFixtureQualificationTest(unittest.TestCase):
                 filesystem,
                 Git(),
                 generations,
-                preparations,
+                handoff_store,
                 handoffs,
                 "candidate",
             )

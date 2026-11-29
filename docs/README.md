@@ -1,10 +1,15 @@
 # App Platform documentation
 
-Version 1.53 | Status: AP-M9-W10 complete; AP-M9-W11 Accepted Source staging platform and fixture
+Version 1.57 | Status: AP-M9-W10 complete; AP-M9-W11 Accepted Source staging platform and fixture
 qualification completed at `b43333756b509d0f35cb82938a13f6abc459f7c4`; AP-M9-W12 target-stage
 readback, ADR-017 Version 3 contracts, atomic multi-target registration projection, and the fourth
-fixture application plus its separate qualification interface are implemented, while the
-Candidate/Accepted fixture operations and real-application adoption remain later work; ADR-016
+fixture application plus its separate qualification interface are implemented; W12 Slice 6
+decomposes fixture deployment from the generic application handoff compiler, makes all four fixture
+profiles Version 3 compatible while retaining Version 2 readability, and distinguishes
+provider-backed integration readiness from the non-writing compiler check; its Candidate-readiness
+correction preserves closed fixture catalogue policy and keeps the active fourth fixture outside
+the original platform qualification suite, while Candidate/Accepted fixture operations and
+real-application adoption remain later work; ADR-016
 remains proposed
 
 This directory is the design authority for Comfforts App Platform. Contract (`C`) and Fixture
@@ -89,7 +94,7 @@ branch, and no partial W10 implementation merges to `main`. After all slices mer
 integration revision is candidate-qualified and frozen before one cumulative pull request targets
 `main`. W12 uses the same bounded pattern for its Apps Platform governance and implementation
 slices: `feat/real-application-staging-adoption` starts from exact clean `main`, the
-`docs/multi-attachment-adoption-handoff` slice and platform Slices 1 through 5 target the latest
+    `docs/multi-attachment-adoption-handoff` slice and platform Slices 1 through 6 target the latest
 clean integration branch, and the exact complete revision is candidate-qualified and frozen before
 one cumulative pull request targets `main`. Accepted Source fourth-fixture qualification and the
 cross-owner adoption occur only after that merge. Historical packages W1 through W9 retain the
@@ -124,9 +129,10 @@ delivery shape under which they were completed.
    immutable fixture images and independent roots in a dedicated fixture application project; an
    explicit Shared VPC project-connection boundary; application-project-scoped integration
    bundles; a read-only application handoff readiness check; separate fixture handoff, platform registration, status, detachment, and fixture
-   destruction; provider readback; deterministic fake coverage; and staging-only Candidate Source
-   admission. The combined `fixture-deploy` shortcut is removed so fixtures exercise the same
-   platform/application handoff as an external application.
+    destruction; provider readback; deterministic fake coverage; and staging-only Candidate Source
+    admission. The former combined `fixture-deploy` shortcut was removed. W12 later reuses that
+    name only for the application-owned deployment half and routes fixtures through the same generic
+    `application-handoff` compiler as an external application.
 10. **AP-M9-W10 — Platform Member Directory and explicit Identity Delivery (complete):** implement the
     ADR-015 Version 2 contracts, environment-wide Firestore membership, explicit owner enrollment,
     bounded member lifecycle, public identity opt-in, Shared Edge enforcement, migration, fixtures,
@@ -159,8 +165,10 @@ delivery shape under which they were completed.
     target-readback assumption with closed, project-independent candidate and release target stages,
     implement ADR-017 as one complete Version 3 attachment-set handoff
     projected atomically into the existing Version 2 registration model, add a fourth authenticated
-    frontend-plus-dummy-API fixture with its own Application State root, qualify that fixture through
-    a fixture-scoped result separate from `platform-qualify`, then select one independently governed
+    frontend-plus-dummy-API fixture with its own Application State root, exchange root-only Version
+    3 handoffs for the existing fixtures, qualify the fourth fixture through
+    a fixture-scoped result separate from `platform-qualify`, decompose fixture deployment from a
+    generic request-to-handoff compiler, then select one independently governed
     application through matching platform/application authority and qualify every active staging
     mount without transferring Application State ownership.
 13. **AP-M9-W13 — platform destruction and recovery:** after W12, detach applications, retain the

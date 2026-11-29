@@ -74,7 +74,7 @@ class FakeProvider:
 def _proposal() -> RegistrationGenerationProposal:
     registrations = []
     for application_id, admission_mode, identity_delivery, visibility in (
-        ("fixture-authenticated", "authenticated", "required", "listed"),
+        ("fixture-authenticated", "authenticated", "required", "unlisted"),
         ("fixture-public", "public", "optional", "listed"),
         ("fixture-restricted", "restricted", "required", "listed"),
     ):
@@ -198,7 +198,7 @@ class LocalQualificationStateReaderTest(unittest.TestCase):
                     "fixture-authenticated",
                     "authenticated",
                     "required",
-                    "listed",
+                    "unlisted",
                     "urn:comfforts:app-platform:audience:fixture-authenticated",
                 ),
                 (
@@ -217,6 +217,77 @@ class LocalQualificationStateReaderTest(unittest.TestCase):
                 ),
             ),
         )
+
+    def test_separately_qualified_fourth_fixture_does_not_expand_platform_suite(
+        self,
+    ) -> None:
+        proposal = _proposal()
+        proposal.registration_set["registrations"].append(
+            {
+                "admission": {"mode": "authenticated"},
+                "application_id": "fixture-multi-attachment",
+                "attachments": [
+                    {
+                        "attachment_id": attachment_id,
+                        "audience": (
+                            "urn:comfforts:app-platform:audience:"
+                            "fixture-multi-attachment"
+                        ),
+                        "mount_path": mount_path,
+                        "owner_application_id": "fixture-multi-attachment",
+                        "resource_reference": (
+                            "urn:comfforts:app-platform:gcp:cloud-run:"
+                            "123456789012:us-west1:fixture-multi-attachment-"
+                            f"{attachment_id}"
+                        ),
+                    }
+                    for attachment_id, mount_path in (
+                        ("web", "/"),
+                        ("api", "/api"),
+                    )
+                ],
+                "catalogue": {
+                    "summary": "Synthetic multi-attachment qualification fixture",
+                    "title": "Multi-Attachment Fixture",
+                    "visibility": "unlisted",
+                },
+                "identity_delivery": "required",
+                "lifecycle": "active",
+                "registration_revision": 1,
+                "route_prefix": "/fixture-multi-attachment",
+            }
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            current = self._reader(
+                directory,
+                generations=FakeGenerations(proposal),
+            ).read_current("staging")
+
+        self.assertEqual(
+            tuple(item.application_id for item in current.fixture_policies),
+            (
+                "fixture-authenticated",
+                "fixture-public",
+                "fixture-restricted",
+            ),
+        )
+
+    def test_changed_closed_fixture_catalogue_visibility_fails_closed(self) -> None:
+        proposal = _proposal()
+        proposal.registration_set["registrations"][0]["catalogue"][
+            "visibility"
+        ] = "listed"
+
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(
+                ValueError,
+                "active qualification fixture policy is invalid",
+            ):
+                self._reader(
+                    directory,
+                    generations=FakeGenerations(proposal),
+                ).read_current("staging")
 
     def test_missing_fixture_or_provider_generation_mismatch_fails_closed(self) -> None:
         missing = _proposal()

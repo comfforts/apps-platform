@@ -1192,15 +1192,15 @@ def build_local_integration(
     )
 
 
-def build_local_application_handoff_check(
+def build_local_application_integration_check(
     project_root: Path,
     state_root: Path,
     source_authority: str = "accepted",
 ):
-    """Construct the read-only application handoff readiness checker."""
+    """Construct the provider-backed application integration readiness checker."""
 
-    from infrastructure.operator.application_handoff_check import (
-        ApplicationHandoffCheck,
+    from infrastructure.operator.application_integration_check import (
+        ApplicationIntegrationCheck,
     )
     from infrastructure.operator.local_project_connections import (
         GcloudApplicationProjectProvider,
@@ -1223,7 +1223,7 @@ def build_local_application_handoff_check(
         state_root,
         terminal,
     )
-    return ApplicationHandoffCheck(
+    return ApplicationIntegrationCheck(
         build_local_deployment_check(
             resolved_project,
             verified.state_root,
@@ -1241,6 +1241,32 @@ def build_local_application_handoff_check(
             fixtures_project_id(),
             fixtures_project_name(),
         ),
+    )
+
+
+def build_local_application_handoff(
+    project_root: Path,
+    state_root: Path,
+):
+    """Construct the credential-free generic handoff compiler and private store.
+
+    This factory performs no source, provider, Terraform, browser, credential, or
+    network discovery.  It only binds the pure contract compiler to the
+    path-bounded atomic filesystem selected by the operator.
+    """
+
+    from infrastructure.operator.application_handoff import (
+        ApplicationHandoffCompiler,
+    )
+    from infrastructure.operator.local_application_handoff import (
+        LocalApplicationHandoffOperator,
+        LocalApplicationHandoffStore,
+    )
+
+    filesystem = LocalFilesystem(project_root.resolve(), state_root.resolve())
+    return LocalApplicationHandoffOperator(
+        ApplicationHandoffCompiler(),
+        LocalApplicationHandoffStore(filesystem),
     )
 
 
@@ -1284,8 +1310,8 @@ def build_local_fixture_operator(
         LocalFixtureLifecycleCommands,
         LocalFixtureOperator,
     )
-    from infrastructure.operator.local_fixture_preparations import (
-        LocalFixturePreparations,
+    from infrastructure.operator.local_application_handoff import (
+        LocalApplicationHandoffStore,
     )
     from infrastructure.operator.local_handoffs import LocalApplicationHandoffs
     from infrastructure.operator.local_generation import (
@@ -1386,7 +1412,7 @@ def build_local_fixture_operator(
             executor,
             LocalApplicationHandoffs(filesystem),
             terminal,
-            LocalFixturePreparations(filesystem),
+            LocalApplicationHandoffStore(filesystem),
         ),
         terminal=terminal,
     )
@@ -1624,6 +1650,102 @@ def build_local_qualification(
         owner_member_reference,
     )
     return QualificationLifecycle(state_reader, QualificationSuiteEvaluator(probe))
+
+
+def build_local_fixture_qualification(
+    project_root: Path,
+    state_root: Path,
+    source_authority: str = "accepted",
+):
+    """Construct the separate plural-fixture qualification gate.
+
+    This composition reads the existing Accepted Source platform evidence but
+    does not construct or invoke the platform-wide qualifier, member lifecycle,
+    or rollback exercise.  Provider access is read-only; browser observations
+    require explicit operator confirmation, and results use the fixture-only
+    evidence namespace.
+    """
+
+    from infrastructure.operator.fixture_qualification import (
+        FixtureQualificationEvaluator,
+        FixtureQualificationLifecycle,
+    )
+    from infrastructure.operator.integration import ApplicationIntegrationLifecycle
+    from infrastructure.operator.live_fixture_qualification import (
+        HttpxFixtureRouteQualification,
+        LoopbackFixtureQualification,
+    )
+    from infrastructure.operator.live_qualification import SystemBrowserLauncher
+    from infrastructure.operator.local_fixture_qualification import (
+        LocalFailedTargetQualification,
+        LocalFixtureAttachmentVerifier,
+        LocalFixtureQualificationEvidence,
+        LocalFixtureQualificationStateReader,
+    )
+    from infrastructure.operator.local_application_handoff import (
+        LocalApplicationHandoffStore,
+    )
+    from infrastructure.operator.local_generation import (
+        LocalRegistrationGenerationControl,
+    )
+    from infrastructure.operator.local_handoffs import LocalApplicationHandoffs
+    from infrastructure.operator.local_integration import (
+        LocalPlatformIntegrationReader,
+    )
+
+    resolved_project = project_root.resolve()
+    terminal = ConsoleTerminal()
+    executable_name = shutil.which("gcloud")
+    configured = os.environ.get("CLOUDSDK_CONFIG")
+    configuration = (
+        Path(configured).expanduser()
+        if configured
+        else Path.home() / ".config" / "gcloud"
+    ).resolve()
+    verified = _verified_gcp_session(
+        ProfileGcp(
+            Path(executable_name).resolve() if executable_name else None,
+            configuration,
+        ),
+        state_root,
+        terminal,
+    )
+    resolved_state = verified.state_root
+    provider = _local_generation_provider(resolved_project, resolved_state)
+    if provider is None:
+        raise RuntimeError("GCLOUD_COMMAND_ADAPTER_UNAVAILABLE")
+    filesystem = LocalFilesystem(resolved_project, resolved_state)
+    generations = LocalRegistrationGenerationControl(filesystem, provider)
+    platform = LocalPlatformIntegrationReader(
+        filesystem,
+        build_local_operator(resolved_project, resolved_state, source_authority),
+        generations,
+        initial_generation_binder=generations,
+    )
+    integration = ApplicationIntegrationLifecycle(
+        platform,
+        attachment_reader=provider,
+    )
+    state = LocalFixtureQualificationStateReader(
+        filesystem,
+        LocalGit(resolved_project),
+        generations,
+        LocalApplicationHandoffStore(filesystem),
+        LocalApplicationHandoffs(filesystem),
+        source_authority,
+    )
+    attachments = LocalFixtureAttachmentVerifier(integration, provider)
+    evaluator = FixtureQualificationEvaluator(
+        attachments,
+        LoopbackFixtureQualification(SystemBrowserLauncher(), terminal),
+        HttpxFixtureRouteQualification(),
+        LocalFailedTargetQualification(platform, provider, generations),
+    )
+    return FixtureQualificationLifecycle(
+        state,
+        evaluator,
+        LocalFixtureQualificationEvidence(filesystem),
+    )
 
 
 def build_local_destruction(

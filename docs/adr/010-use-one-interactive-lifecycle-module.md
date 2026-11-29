@@ -20,8 +20,9 @@ human-operable and does not provide leverage for the operator.
 
 AP-M9 exposes one focused interactive lifecycle through the prepare, deploy, status, outputs,
 register, detach, retire, qualify, and destroy operations, plus explicit read-only preflight and
-deployment checks for local maintenance and a read-only application-handoff check before bundle
-publication. Stable environment decisions live in a
+deployment checks for local maintenance, a provider-backed Application Integration Check before
+Platform Integration Bundle publication, and a credential-free Application Handoff Check before
+canonical handoff-family publication. Stable environment decisions live in a
 small Environment Profile. Preparation discovers or derives available non-secret facts and creates
 one canonical Deployment Specification containing the environment, source, profile, operation,
 and fixed workflow identity. Deployment creates exact plans and generated facts just in time,

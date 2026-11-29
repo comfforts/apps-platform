@@ -2,7 +2,10 @@
 
 Status: AP-M9-W10 implements and Candidate-qualifies the Version 2 lifecycle; AP-M9-W11 qualified
 the staging platform and cross-project fixtures from Accepted Source at
-`b43333756b509d0f35cb82938a13f6abc459f7c4`; AP-M9-W12 real-application adoption is next
+`b43333756b509d0f35cb82938a13f6abc459f7c4`; AP-M9-W12 Version 3 handoff and atomic multi-target
+operator projection plus the fourth fixture application and separate qualification interface are
+implemented, while Live Candidate/Accepted fixture qualification and real-application adoption
+are next
 
 This package keeps lifecycle orchestration behind `LifecycleOperator`. Preparation and status use
 injected Git, GitHub, GCP, Terraform, DNS, terminal, filesystem, and clock boundaries. Deployment
@@ -26,6 +29,7 @@ make platform-preflight-check ENVIRONMENT=staging SOURCE_AUTHORITY=candidate
 make platform-deploy-check ENVIRONMENT=staging SOURCE_AUTHORITY=candidate
 make platform-prepare ENVIRONMENT=staging
 make platform-status ENVIRONMENT=staging
+make platform-generation-status ENVIRONMENT=staging
 make platform-deploy ENVIRONMENT=staging
 make fixture-project-bootstrap \
   ENVIRONMENT=staging \
@@ -34,12 +38,13 @@ make fixture-project-bootstrap \
 make platform-connect-project \
   ENVIRONMENT=staging \
   APPLICATION_PROJECT_ID=comfforts-fixtures-nonprod
-make application-handoff-check \
+make application-integration-check \
   ENVIRONMENT=staging \
   APPLICATION_PROJECT_ID=comfforts-fixtures-nonprod \
   APPLICATION_ID=fixture-authenticated \
   ACCESS_MODE=authenticated \
   IDENTITY_DELIVERY=required \
+  HANDOFF_VERSION=3 \
   ROUTE_INTENT=/fixture-authenticated \
   PLATFORM_SOURCE_REVISION=<40-lowercase-hex> \
   PLATFORM_GENERATION=1
@@ -49,14 +54,28 @@ make platform-outputs \
   APPLICATION_ID=fixture-authenticated \
   ACCESS_MODE=authenticated \
   IDENTITY_DELIVERY=required \
+  HANDOFF_VERSION=3 \
   ROUTE_INTENT=/fixture-authenticated \
   PLATFORM_SOURCE_REVISION=<40-lowercase-hex> \
   PLATFORM_GENERATION=1
+make fixture-deploy \
+  ENVIRONMENT=staging \
+  APPLICATION_ID=fixture-authenticated \
+  CATALOGUE_VISIBILITY=unlisted \
+  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v3.json
+make application-handoff-check \
+  ENVIRONMENT=staging \
+  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v3.json \
+  APPLICATION_HANDOFF_REQUEST=/private/path/application-handoff-request.v1.json
+make application-handoff \
+  ENVIRONMENT=staging \
+  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v3.json \
+  APPLICATION_HANDOFF_REQUEST=/private/path/application-handoff-request.v1.json
 make platform-register \
   ENVIRONMENT=staging \
-  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json \
-  ATTACHMENT_BUNDLE=/private/path/application-attachment-bundle.v2.json \
-  REGISTRATION_INTENT=/private/path/registration-intent.v2.json
+  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v3.json \
+  ATTACHMENT_BUNDLE=/private/path/application-attachment-bundle.v3.json \
+  REGISTRATION_INTENT=/private/path/registration-intent.v3.json
 make platform-detach \
   ENVIRONMENT=staging \
   APPLICATION_ID=fixture-authenticated \
@@ -70,11 +89,6 @@ make platform-retire \
 make platform-qualify ENVIRONMENT=staging \
   OWNER_MEMBER_REFERENCE=pmr1_<64-lowercase-hex>
 make platform-destroy ENVIRONMENT=staging
-make fixture-handoff \
-  ENVIRONMENT=staging \
-  APPLICATION_ID=fixture-authenticated \
-  CATALOGUE_VISIBILITY=unlisted \
-  INTEGRATION_BUNDLE=/private/path/platform-integration-bundle.v2.json
 make fixture-status ENVIRONMENT=staging
 make fixture-status ENVIRONMENT=staging APPLICATION_ID=fixture-authenticated
 make fixture-destroy ENVIRONMENT=staging APPLICATION_ID=fixture-authenticated
@@ -89,9 +103,10 @@ make platform-member-remove ENVIRONMENT=staging MEMBER_REFERENCE=pmr1_<64-lowerc
 ```
 
 Fixture status is read-only. Each returned application includes its active Registration
-Generation `catalogue_visibility` together with lifecycle, provider-target, and route readiness.
+Generation `catalogue_visibility` together with lifecycle, aggregate provider-target, per-
+attachment provider-target, and route readiness.
 
-Fixture handoff and destroy always require one fixture application identifier and operate only that
+Fixture deployment and destroy always require one fixture application identifier and operate only that
 fixture's Application State. Destruction additionally requires a prior platform detachment.
 Fixture status is suite-wide by default and accepts the same optional identifier when a
 single-fixture readback is more useful.
@@ -100,6 +115,20 @@ single-fixture readback is more useful.
 the last deployment operation, and the source serving the active Shared Edge separately. Expected
 differences are source diagnostics, not command failures; unreadable or inconsistent lifecycle
 state remains a blocker.
+
+`platform-generation-status` is a narrower credential-free private-state reader. It prints the
+generation recorded by the completed deployment runtime activation as
+`current_progress_generation` and parses `current_generation` directly from the revision named by
+`generations/current.v1.json`. It does not follow the pointer into a proposal or reconcile either
+number against another record. Application registration can advance the second value without
+another platform deployment, so unequal valid values are informational.
+A missing `current-progress.v1.json` or `generations/current.v1.json` fails immediately and reports
+neither value. Malformed or duplicate content fails with a source-specific blocker, and
+the command performs no provider call or write.
+
+`ENVIRONMENT` selects the staging or production private record family. Candidate and Accepted
+Source operate against the same staging environment rather than separate candidate/release
+environments, so Source Authority does not fork either generation pointer.
 
 `platform-qualify` requires the privately retained opaque reference for the reviewed active owner.
 It asks for separate `y/N` approval before each of its three routing-identity browser invocations.
@@ -113,15 +142,28 @@ decision to loopback. Any failure attempts cleanup, rereads the baseline, and bl
 rollback unless the owner-only state is exact. A declined or failed browser step is reported and
 no later tab is opened silently.
 
-`fixture-handoff` is the application-owned deployment step. It consumes an existing project-scoped
-Platform Integration Bundle, deploys or reconciles the selected fixture in the dedicated fixture
-project, and prints the canonical Platform Integration Bundle, Application Attachment Bundle, and
-registration-intent paths, but does not register the fixture. Registration remains the separate
-`platform-register` operation. A repeated handoff reuses the exact pair only when every source,
-project connection, generation, image, digest, relationship, and provider binding is unchanged.
+`fixture-deploy` is only the application-owned deployment step. It consumes an existing
+project-scoped Platform Integration Bundle, deploys or reconciles the selected fixture in the
+dedicated fixture project, reads its Terraform attachment references, and publishes one canonical
+Application Handoff Request. `application-handoff-check` is credential-free, application-neutral,
+and non-writing: it combines that request with the exact integration bundle and runs the generic
+compiler. `application-handoff` repeats that compiler path, derives platform-owned posture,
+validates the complete family, and publishes the canonical Platform Integration Bundle, Application
+Attachment Bundle, and registration intent. Registration remains the separate `platform-register`
+operation.
+All four fixture profiles accept Version 3; the existing three produce root-only families and retain
+explicit Version 2 compatibility. `fixture-multi-attachment` requires Version 3 and returns the
+required `web` root plus the optional `api` target as one atomic family. Its candidate
+deployment uses `environment=qualification`; its Accepted Source release deployment uses
+`environment=staging`.
+The closed profiles also fix catalogue visibility: public and restricted are listed;
+authenticated and multi-attachment are unlisted. `fixture-deploy` rejects a mismatch before image
+or Terraform execution. `platform-qualify` selects only the original three fixtures from the
+complete active generation; the fourth remains active but belongs only to `fixture-qualify`.
 
-On success, fixture handoff prints a concise human-readable completion message in addition to its
-machine-readable JSON and explicitly says that the fixture is not yet routed. Platform registration
+On success, fixture deployment and application handoff each print a concise human-readable
+completion message in addition to machine-readable JSON and explicitly say that the fixture is not
+yet routed. Platform registration
 reports activation without claiming that registration readback is full live qualification.
 
 Accepted Source is the default and requires exact clean current `main`. To verify a pull request
@@ -181,14 +223,24 @@ malformed, and provider-unavailable results remain distinct safe blocker classes
 exact typed phrase and retains initialized control so an empty private journal cannot enable owner
 rebootstrap.
 
-`application-handoff-check` and `platform-outputs` require explicit Identity Delivery: `none` or
+`application-integration-check` and `platform-outputs` require explicit Identity Delivery: `none` or
 `optional` for public admission and `required` for authenticated or restricted admission.
-`fixture-handoff` consumes that decision from the Version 2 Integration Bundle and requires the
-application-owned `CATALOGUE_VISIBILITY=<listed|unlisted>` registration choice. Catalogue
-visibility is not an input to `application-handoff-check` or `platform-outputs`. The handoff
-preparation identity includes the choice so a visibility change cannot reuse an older intent.
-`platform-register` requires the exact Version 2 integration, attachment, and intent relationship;
-it accepts no independent identity-policy argument. Mixed handoff versions fail closed. The first
+They emit Version 2 by default for compatibility; every W12 fixture operation explicitly selects
+`HANDOFF_VERSION=3`, which is also required when the application returns any additional attachment.
+`platform-deploy` has no handoff-version input: it reconciles platform-owned infrastructure and
+the active Version 2 registration runtime, while the application-scoped check and output commands
+select the V2 or V3 cross-owner document family.
+`fixture-deploy` consumes that decision and requires the application-owned
+`CATALOGUE_VISIBILITY=<listed|unlisted>` registration choice to match the closed fixture profile
+in its Application Handoff Request.
+Catalogue visibility is not an input to `application-integration-check` or `platform-outputs`.
+`application-handoff-check` and `application-handoff` accept the same request contract for fixtures
+and real applications, so a visibility change produces a different request and compiled family.
+The check writes no files; publication repeats the same compiler path.
+`platform-register` requires one exact V2 or V3 integration, attachment, and intent relationship;
+it accepts no independent identity-policy argument. For V3 it reads every root/additional target,
+returns ordered redacted attachment-ID/code failures, and publishes nothing unless the whole set
+passes. Mixed handoff versions fail closed. The first
 successor over a readable Version 1 generation discards registration-scoped members, maps public
 to `none` and protected routes to `required`, and activates one complete immutable Version 2
 generation. An application whose normalized registration is unchanged keeps its existing
@@ -220,7 +272,7 @@ provider-action, checkpoint-execution, approval, or lifecycle-state write method
 the result grants no operational authority. Default deployment consumes this result before approval
 or mutation and still creates fresh exact plans for execution.
 
-`application-handoff-check` consumes the platform-ready result without interpreting stage names,
+`application-integration-check` consumes the platform-ready result without interpreting stage names,
 then reads the named application project, its required services, Shared VPC and subnet grants,
 bundle inputs, and requested access-mode and identity projection. The command publishes no bundle,
 arms no apply path, and writes no operational lifecycle state. Run it immediately before
@@ -254,12 +306,22 @@ wait for Enter in the same process, and then use provider-verified or explicitly
 readback with bounded DNS/TLS polling.
 
 Outputs generates one canonical application-scoped bundle beneath the private operator directory
-without exposing a secret or another application's values. Register accepts the exact integration
-bundle, application-owned attachment bundle, and a strict private registration-intent document. It
-validates current platform and target posture, publishes the complete immutable generation
-create-only, verifies readback, and requires activation confirmation. Detach and retire require the
-expected active-generation digest; replacement attachment registration reactivates a suspended
-application. Interrupted confirmation may resume only the identical publication.
+without exposing a secret or another application's values. It defaults to V2 compatibility and
+requires explicit `HANDOFF_VERSION=3` selection for W12 fixture operation or a root-plus-optionals handoff. Register accepts the exact
+integration bundle, application-owned attachment bundle, and strict private registration intent.
+For V3 it validates the full ID/binding relationship, reads every target through the same
+environment adapter, aggregates root-first redacted attachment-ID/code failures, and projects only
+a fully valid set into the existing V2 registration compiler. Publication and activation remain one
+complete immutable generation; status reads every registered attachment and summarizes readiness
+at application scope. Detach and retire remain app-wide and require the expected active-generation
+digest. Interrupted confirmation may resume only the identical publication.
+
+Cloud Run target readback derives its closed target-stage policy from the selected platform
+environment. For staging it accepts `environment=qualification` candidates and
+`environment=staging` releases for either fixture or real application projects, and reports
+`TARGET_ENVIRONMENT_LABEL_MISMATCH` for a missing or other label. Project ownership does not choose
+the stage. This readback is posture validation only; Candidate and Accepted Source evidence remain
+separate lifecycle gates.
 
 W8 implements exact revision readback, the closed qualification profile, redacted evidence,
 network fixtures, failure injection, reviewed rollback, separate destruction authority, and
@@ -415,3 +477,21 @@ replaying a completed mutation.
 The Shared Edge runtime's member-verification endpoint is documented in
 [`edge/README.md`](../../edge/README.md). The edge derives a reference but never mutates membership;
 the operator adapter mutates membership but never receives raw Visitor identity.
+
+## Fixture-scoped qualification
+
+W12 implements a shallow `fixture-qualify` command over one fixture-scoped qualification module. Its
+initial interface accepts only the selected environment and
+`APPLICATION_ID=fixture-multi-attachment`; the module derives and reads back source authority, the
+exact Accepted Source platform qualification, fixture source, complete Version 3 handoff, both
+Cloud Run targets, and the active Version 2 Registration Generation.
+
+The module reuses provider, browser, route, and evidence adapters behind internal seams while
+keeping one test surface at the command interface. It writes a private fixture result and
+fixture status separate from the existing platform qualification record. It must not invoke
+`platform-qualify`, change platform qualification status, rerun the three-fixture suite, exercise
+member lifecycle, or claim platform-wide rollback. The implementation adds no provider mutation
+to the qualifier: posture, routes, identity, and two missing-target candidates are observed through
+injected seams, while generation publication and activation are deliberately unreachable after a
+target failure. No Live Candidate or Accepted fixture result was produced by the implementation
+slice.

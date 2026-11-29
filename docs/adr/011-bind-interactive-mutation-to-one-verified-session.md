@@ -66,7 +66,7 @@ interactive interface.
   planning, deletes ephemeral plans, classifies platform readiness as ready, reconciliation
   required, incomplete, or blocked, and has no approval, apply, provider-action,
   checkpoint-execution, or lifecycle-state-write interface.
-- `application-handoff-check` consumes the platform-ready result rather than interpreting internal
+- `application-integration-check` consumes the platform-ready result rather than interpreting internal
   deployment stages. It then verifies the named application project, its required services, Shared
   VPC grants, bundle inputs, admission mode, and application identity projection. It publishes no
   bundle and exposes no mutation interface.

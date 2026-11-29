@@ -1,4 +1,4 @@
-"""Read-only platform readiness checks for one application handoff."""
+"""Read-only platform and project readiness checks for application integration."""
 
 from __future__ import annotations
 
@@ -25,8 +25,10 @@ _REQUIRED_APPLICATION_SERVICES = frozenset(
         "serviceusage.googleapis.com",
     }
 )
+
+
 @dataclass(frozen=True, slots=True)
-class ApplicationHandoffCheckRequest:
+class ApplicationIntegrationCheckRequest:
     """Exact application-facing posture to prove without mutating either owner."""
 
     environment: str
@@ -37,10 +39,13 @@ class ApplicationHandoffCheckRequest:
     route_intent: str
     platform_source_revision: str
     platform_generation: int
+    handoff_version: int = 2
 
 
 @dataclass(frozen=True, slots=True)
-class ApplicationHandoffCheckResult:
+class ApplicationIntegrationCheckResult:
+    """Bounded readiness result that publishes no bundle or lifecycle state."""
+
     outcome: str
     ready: bool
     blockers: tuple[str, ...]
@@ -51,18 +56,30 @@ class ApplicationHandoffCheckResult:
 
 
 class DeploymentChecker(Protocol):
-    def deploy_check(self, environment: str) -> DeploymentCheckResult: ...
+    """Read the platform-wide deployment readiness projection."""
+
+    def deploy_check(self, environment: str) -> DeploymentCheckResult:
+        """Return one non-mutating environment readiness result."""
+        ...
 
 
 class IntegrationBundleChecker(Protocol):
-    def outputs(self, request: IntegrationBundleRequest) -> IntegrationBundleResult: ...
+    """Compile an application-scoped integration bundle without publishing it."""
+
+    def outputs(self, request: IntegrationBundleRequest) -> IntegrationBundleResult:
+        """Return the selected contract version's bounded bundle projection."""
+        ...
 
 
 class ApplicationProjectReader(Protocol):
-    def read_project(self, project_id: str) -> ApplicationProjectReadback: ...
+    """Read bounded project/service/network posture for one application owner."""
+
+    def read_project(self, project_id: str) -> ApplicationProjectReadback:
+        """Return the exact named project's non-secret readiness facts."""
+        ...
 
 
-class ApplicationHandoffCheck:
+class ApplicationIntegrationCheck:
     """Inspect platform and application-project prerequisites without mutation."""
 
     def __init__(
@@ -71,6 +88,8 @@ class ApplicationHandoffCheck:
         integration: IntegrationBundleChecker,
         projects: ApplicationProjectReader,
     ) -> None:
+        """Bind read-only platform, bundle, and project readiness seams."""
+
         self._deployment = deployment
         self._integration = integration
         self._projects = projects
@@ -82,6 +101,8 @@ class ApplicationHandoffCheck:
         application_id: str,
         bundle: dict[str, object],
     ) -> tuple[bool, str]:
+        """Check the exact least-data identity projection for the requested mode."""
+
         endpoints = bundle.get("endpoints")
         identity = bundle.get("identity")
         if not isinstance(endpoints, dict) or not isinstance(identity, dict):
@@ -118,8 +139,10 @@ class ApplicationHandoffCheck:
 
     def check(
         self,
-        request: ApplicationHandoffCheckRequest,
-    ) -> ApplicationHandoffCheckResult:
+        request: ApplicationIntegrationCheckRequest,
+    ) -> ApplicationIntegrationCheckResult:
+        """Evaluate all non-mutating integration prerequisites and aggregate blockers."""
+
         blockers: list[str] = []
         checks: dict[str, str] = {
             "platform-readiness": "blocked",
@@ -172,6 +195,7 @@ class ApplicationHandoffCheck:
                 expected_platform_source_revision=request.platform_source_revision,
                 expected_generation=request.platform_generation,
                 application_project_id=request.application_project_id,
+                handoff_version=request.handoff_version,
             )
         )
         blockers.extend(bundle_result.blockers)
@@ -188,7 +212,7 @@ class ApplicationHandoffCheck:
                 blockers.append("APPLICATION_IDENTITY_PROJECTION_INVALID")
 
         unique_blockers = tuple(sorted(set(blockers)))
-        return ApplicationHandoffCheckResult(
+        return ApplicationIntegrationCheckResult(
             outcome="blocked" if unique_blockers else "ready",
             ready=not unique_blockers,
             blockers=unique_blockers,
@@ -200,7 +224,7 @@ class ApplicationHandoffCheck:
 
 
 __all__ = (
-    "ApplicationHandoffCheck",
-    "ApplicationHandoffCheckRequest",
-    "ApplicationHandoffCheckResult",
+    "ApplicationIntegrationCheck",
+    "ApplicationIntegrationCheckRequest",
+    "ApplicationIntegrationCheckResult",
 )

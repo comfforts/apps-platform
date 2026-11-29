@@ -1,4 +1,4 @@
-"""Read-only application handoff readiness checks."""
+"""Read-only application integration readiness checks."""
 
 from __future__ import annotations
 
@@ -9,9 +9,9 @@ import unittest
 from unittest import mock
 
 from infrastructure.operator._interfaces import DeploymentCheckResult, StageCheck
-from infrastructure.operator.application_handoff_check import (
-    ApplicationHandoffCheck,
-    ApplicationHandoffCheckRequest,
+from infrastructure.operator.application_integration_check import (
+    ApplicationIntegrationCheck,
+    ApplicationIntegrationCheckRequest,
 )
 from infrastructure.operator.cli import _main as operator_main
 from infrastructure.operator.integration import IntegrationBundleResult
@@ -118,9 +118,9 @@ def protected_bundle() -> dict[str, object]:
     }
 
 
-class ApplicationHandoffCheckTest(unittest.TestCase):
-    def request(self) -> ApplicationHandoffCheckRequest:
-        return ApplicationHandoffCheckRequest(
+class ApplicationIntegrationCheckTest(unittest.TestCase):
+    def request(self) -> ApplicationIntegrationCheckRequest:
+        return ApplicationIntegrationCheckRequest(
             environment="staging",
             application_id="example-app",
             application_project_id="application-project",
@@ -137,8 +137,8 @@ class ApplicationHandoffCheckTest(unittest.TestCase):
         deployment: DeploymentCheckResult | None = None,
         project: ApplicationProjectReadback | None = None,
         bundle: dict[str, object] | None = None,
-    ) -> ApplicationHandoffCheck:
-        return ApplicationHandoffCheck(
+    ) -> ApplicationIntegrationCheck:
+        return ApplicationIntegrationCheck(
             FakeDeploymentChecker(deployment or deployment_result()),
             FakeIntegration(
                 IntegrationBundleResult(
@@ -168,6 +168,25 @@ class ApplicationHandoffCheckTest(unittest.TestCase):
                 "platform-readiness": "pass",
             },
         )
+
+    def test_v3_selection_is_part_of_the_read_only_bundle_check(self) -> None:
+        integration = FakeIntegration(
+            IntegrationBundleResult(
+                "generated",
+                protected_bundle(),
+                "sha256:" + "a" * 64,
+            )
+        )
+        checker = ApplicationIntegrationCheck(
+            FakeDeploymentChecker(deployment_result()),
+            integration,
+            FakeProjectReader(project_readback()),
+        )
+
+        result = checker.check(replace(self.request(), handoff_version=3))
+
+        self.assertTrue(result.ready)
+        self.assertEqual(integration.requests[0].handoff_version, 3)
 
     def test_blocks_when_platform_terraform_requires_reconciliation(self) -> None:
         result = self.checker(
@@ -305,7 +324,7 @@ class ApplicationHandoffCheckTest(unittest.TestCase):
         with mock.patch("sys.stdout", stdout), mock.patch("sys.stderr", stderr):
             code = operator_main(
                 [
-                    "application-handoff-check",
+                    "application-integration-check",
                     "--environment",
                     "staging",
                     "--source-authority",
@@ -325,7 +344,7 @@ class ApplicationHandoffCheckTest(unittest.TestCase):
                     "--platform-generation",
                     "5",
                 ],
-                application_handoff_check_factory=(
+                application_integration_check_factory=(
                     lambda _path, _authority: checker
                 ),
             )
@@ -334,7 +353,7 @@ class ApplicationHandoffCheckTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertTrue(document["ready"])
         self.assertEqual(document["outcome"], "ready")
-        self.assertIn("Application handoff check passed", stderr.getvalue())
+        self.assertIn("Application integration check passed", stderr.getvalue())
         self.assertIn("No bundle", stderr.getvalue())
         self.assertIn("check mode: working-tree diagnostic", stderr.getvalue())
 

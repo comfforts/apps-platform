@@ -1,12 +1,15 @@
 # App Platform contracts
 
-Versions 1 and 2 | Scope: repository-owned machine interfaces and deterministic validation; no
-operation authority
+Versions 1 through 3 implemented for their documented scopes | Scope: repository-owned machine
+interfaces and deterministic validation; no operation authority
 
-Status: Version 1 remains a readable historical predecessor family. Version 2 is the active
-repository interface for application handoffs, registration compilation, Shared Edge loading, and
-independent application verification. AP-M9-W11 qualified the platform and fixtures using Version
-2 from Accepted Source; no real Application Adoption or production qualification is implied.
+Status: Version 1 remains a readable historical predecessor family. Version 2 remains the active
+registration-compilation, Shared Edge, identity, and readable handoff compatibility interface.
+AP-M9-W11 qualified the platform and fixtures using Version 2 from Accepted Source. The ADR-017
+Version 3 complete attachment-set schemas, all-fixture handoff compatibility, compatibility
+loader, canonical vectors, relationship validation, every-target readback, and atomic Version 2
+registration projection are implemented for AP-M9-W12. No fourth-fixture, real Application
+Adoption, or production qualification is implied.
 
 The `contracts/` directory defines the versioned data exchanged between platform components,
 operators, and applications. It answers four questions:
@@ -67,19 +70,66 @@ route, admission policy, or provider command.
 | `lifecycle/schemas/deployment-specification.v1.schema.json` | `urn:comfforts:app-platform:lifecycle:deployment-specification:v1` | Separately confirmed destructive scope, ordered steps, and retained-resource boundary |
 | `lifecycle/schemas/platform-integration-bundle.v1.schema.json` | `urn:comfforts:app-platform:lifecycle:platform-integration-bundle:v1` | Application- and project-scoped non-secret platform, Shared VPC, identity, and attachment values required before an application deploys its target |
 | `lifecycle/schemas/application-attachment-bundle.v1.schema.json` | `urn:comfforts:app-platform:lifecycle:application-attachment-bundle:v1` | Application-owned target project, network, ingress, IAM, and audience posture bound to the exact integration bundle it consumed |
+| `lifecycle/schemas/application-handoff-request.v1.schema.json` | `urn:comfforts:app-platform:lifecycle:application-handoff-request:v1` | Application-owned source, catalogue intent, required root deployment reference and route binding, plus an optional complete additional attachment set |
 | `lifecycle/schemas/qualification-evidence.v1.schema.json` | `urn:comfforts:app-platform:lifecycle:qualification-evidence:v1` | Redacted, revision-bound results for evaluated platform and fixture behavior |
 | `lifecycle/schemas/platform-integration-bundle.v2.schema.json` | `urn:comfforts:app-platform:lifecycle:platform-integration-bundle:v2` | Active handoff with explicit Admission Mode and Identity Delivery |
 | `lifecycle/schemas/application-attachment-bundle.v2.schema.json` | `urn:comfforts:app-platform:lifecycle:application-attachment-bundle:v2` | Version 2 application-owned target posture bound to an exact integration-bundle digest |
 | `lifecycle/schemas/registration-intent.v2.schema.json` | `urn:comfforts:app-platform:lifecycle:registration-intent:v2` | Reviewed registration intent with explicit Identity Delivery and no member data |
+| `lifecycle/schemas/platform-integration-bundle.v3.schema.json` | `urn:comfforts:app-platform:lifecycle:platform-integration-bundle:v3` | Application-scoped declaration of one required root and at most fifteen optional additional attachments |
+| `lifecycle/schemas/application-attachment-bundle.v3.schema.json` | `urn:comfforts:app-platform:lifecycle:application-attachment-bundle:v3` | Required root target plus an optional canonical complete additional target set |
+| `lifecycle/schemas/registration-intent.v3.schema.json` | `urn:comfforts:app-platform:lifecycle:registration-intent:v3` | Required root binding at `/` plus an optional canonical complete additional binding set |
 
 [`lifecycle/`](lifecycle/README.md) is a separate local registry for the Environment Profile,
-destructive Deployment Specification, Platform Integration Bundle, Application Attachment Bundle,
-and Qualification Evidence. Preparation, status, and resume progress are private operator state,
+destructive Deployment Specification, Platform Integration Bundle, Application Handoff Request,
+Application Attachment Bundle, and Qualification Evidence. Preparation, status, and resume progress are private operator state,
 not cross-owner contracts. The registry reuses the bounded JSON Schema
 interpreter but does not widen the platform/application registry above or the separate
 infrastructure-configuration registry. Its canonical digests and cross-document validation are
 repository behavior only; they perform no prompt, approval, credential, provider, Terraform, DNS,
 deployment, application operation, or qualification probe.
+
+### AP-M9-W12 Version 3 handoff family
+
+ADR-017 requires a new major version of the three application-handoff documents because the
+qualified closed Version 2 Application Attachment Bundle and registration intent each describe
+one target. Version 3 adds:
+
+- one separate Version 1 Application Handoff Request supplies application-owned deployment and
+  route facts to the generic compiler without duplicating platform-owned posture;
+
+- one application-scoped Platform Integration Bundle whose `attachment_contract` fixes
+  `root_attachment_required=true` and `maximum_additional_attachments=15`;
+- one Application Attachment Bundle preserving the required singular root `target` and adding an
+  optional canonical `additional_attachments` array sorted by unique `attachment_id`, where every
+  entry contains that identifier and one closed `target`; and
+- one registration intent preserving the required root ID, forwarding mode, and mount constrained
+  to `/`, plus an optional canonical `additional_attachment_bindings` array sorted by
+  `attachment_id`.
+
+The optional target and binding arrays must both be absent or have the exact same identifier set,
+and neither may repeat the required root ID. Relationship validation will reject a missing root,
+more than fifteen additional attachments, one optional array without the other, duplicate or
+mismatched additional IDs, root-ID reuse, a non-root root mount, duplicate or ambiguous mounts,
+mixed handoff versions, stale digests, and non-canonical bytes.
+Every additional binding contains only `attachment_id`, `mount_path`, and `forwarding_mode`.
+The contract seam validates every target's application-scoped posture without reading a provider.
+The operator then reads every exact target before any output is projected into the existing
+Version 2 Application Registration `attachments` array. A failed target produces ordered redacted
+attachment-ID/code violations and no compiled output or activation.
+
+The Version 3 schemas, registry mappings, vectors, validators, compatibility loader, and
+deterministic tests are implemented together with explicit V3 output selection and atomic operator
+consumption. Version 2 remains the default and stays unchanged and readable. All four fixture
+profiles accept Version 3 for W12 operation; the three single-target fixtures use root-only V3
+families with both optional attributes absent.
+Handoff Version 3 does
+not require a Version 3 Registration Set, Compiled Shared Edge, Verified Identity Context, or State
+Ownership Manifest because those interfaces do not change.
+
+The valid vectors include both a root-only family and a
+`fixture-multi-attachment` family whose required `web` target is bound to `/` and whose optional
+`api` target is bound to `/api`. That application identifier and those attachment identifiers are
+fixture data, not schema constants; reusable validation remains application-neutral.
 
 ## Authority and precedence
 
@@ -88,7 +138,7 @@ Conflicts are resolved in this order:
 1. product requirements;
 2. accepted architecture decisions;
 3. system design;
-4. this contract index and the Version 1 and Version 2 schemas in both local registries;
+4. this contract index and the Version 1 through Version 3 schemas in both local registries;
 5. implementation plan and evaluation strategy; and
 6. test vectors, prompts, and evidence.
 
@@ -102,18 +152,22 @@ intent are never platform contract sources and do not specialize these generic i
 ## Versioning
 
 Each instance carries the integer `contract_version` selected by its schema. Filename suffixes and
-schema URNs use `v1` or `v2` for the same major version. Version-aware compatibility loaders accept
-only a reviewed Version 1 or Version 2 schema for the selected document kind; the original Version
-1 entry points remain unchanged so adding Version 2 cannot silently alter an active consumer.
+schema URNs use `v1`, `v2`, or `v3` for the same major version. The lifecycle compatibility loader
+accepts reviewed Version 1, Version 2, and Version 3 handoff schemas while every original Version 1
+and Version 2 entry point remains unchanged. The core Registration Set, Compiled Shared Edge,
+Verified Identity Context, and State Ownership Manifest registries remain Version 1/2 as assigned
+by ADR-017.
 
 `migrate_registration_set_v1_to_v2` is deterministic and non-mutating. It preserves generation and
 registration-revision values as a compatibility representation, maps public to Identity Delivery
 `none`, maps authenticated and restricted to `required`, and discards Version 1 restricted member
 sets. It never invents public `optional`. `compile_registration_set_v2` is pure and non-publishing;
 it compares against a historical Version 1 predecessor while binding the proposed successor to
-that predecessor's normalized generation digest. The operator emits only a complete Version 2
-handoff family and activates only a complete Version 2 successor; mixed input versions are
-rejected. Ownership semantics are unchanged, so the State Ownership Manifest remains Version 1.
+that predecessor's normalized generation digest. The implemented operator emits Version 2 by
+default and emits Version 3 only when the reviewed handoff version is selected. It accepts only one
+complete same-version family, projects V3 into a complete Version 2 successor, and rejects mixed
+handoff versions. Ownership semantics are unchanged, so the State Ownership Manifest remains
+Version 1.
 
 Because Accepted Source Live qualification now exists, an incompatible correction must introduce
 a new contract version rather than revising the qualified Version 2 meaning in place. A compatible

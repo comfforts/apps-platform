@@ -11,27 +11,34 @@ from typing import Callable, Sequence
 from contracts.lifecycle import (
     canonical_lifecycle_bytes,
     canonical_versioned_lifecycle_bytes,
+    load_lifecycle_document,
     load_versioned_lifecycle_document,
     validate_versioned_lifecycle_relationships,
 )
-from infrastructure.operator.application_handoff_check import (
-    ApplicationHandoffCheck,
-    ApplicationHandoffCheckRequest,
+from infrastructure.operator.application_integration_check import (
+    ApplicationIntegrationCheck,
+    ApplicationIntegrationCheckRequest,
 )
 from infrastructure.operator._core import LifecycleOperator
 from infrastructure.operator.destruction import DestructionLifecycle
+from infrastructure.operator.fixture_qualification import (
+    FixtureQualificationLifecycle,
+)
 from infrastructure.operator.integration import (
     ApplicationIntegrationLifecycle,
     IntegrationBundleRequest,
     LifecycleChangeRequest,
+    RegistrationAttachmentBinding,
     RegistrationIntent,
 )
 from infrastructure.operator.local import (
     LocalFilesystem,
-    build_local_application_handoff_check,
+    build_local_application_handoff,
+    build_local_application_integration_check,
     build_local_destruction,
     build_local_deployment_check,
     build_local_fixture_operator,
+    build_local_fixture_qualification,
     build_local_fixture_status_operator,
     build_local_integration,
     build_local_member_lifecycle,
@@ -40,6 +47,7 @@ from infrastructure.operator.local import (
     build_local_qualification,
 )
 from infrastructure.operator.local_handoffs import LocalApplicationHandoffs
+from infrastructure.operator.local_generation_status import LocalGenerationStatus
 from infrastructure.operator.output import print_result as _print
 from infrastructure.operator.member_lifecycle import PlatformMemberLifecycle
 from infrastructure.operator.qualification import QualificationLifecycle
@@ -47,7 +55,7 @@ from infrastructure.operator.qualification import QualificationLifecycle
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_STATE_DIRECTORY = PROJECT_ROOT / ".platform-operator"
-_HANDOFF_CHECK_GUIDANCE = {
+_APPLICATION_INTEGRATION_CHECK_GUIDANCE = {
     "APPLICATION_PROJECT_CONNECTION_MISMATCH": (
         "the application project is not attached to the exact platform Shared VPC "
         "and subnet grants; inspect and rerun platform-connect-project"
@@ -82,6 +90,8 @@ def _parser() -> argparse.ArgumentParser:
         "operation",
         choices=(
             "application-handoff-check",
+            "application-handoff",
+            "application-integration-check",
             "cancel",
             "deploy",
             "deploy-check",
@@ -96,9 +106,11 @@ def _parser() -> argparse.ArgumentParser:
             "fixture-project-bootstrap",
             "platform-connect-project",
             "destroy",
-            "fixture-handoff",
+            "fixture-deploy",
+            "fixture-qualify",
             "fixture-status",
             "fixture-destroy",
+            "generation-status",
             "platform-member-status",
             "platform-member-identify",
             "platform-member-bootstrap-owner",
@@ -150,6 +162,13 @@ def _parser() -> argparse.ArgumentParser:
         choices=("none", "optional", "required"),
     )
     parser.add_argument(
+        "--handoff-version",
+        choices=(2, 3),
+        default=2,
+        type=int,
+        help="explicit application-handoff contract version; defaults to V2",
+    )
+    parser.add_argument(
         "--catalogue-visibility",
         choices=("listed", "unlisted"),
     )
@@ -158,6 +177,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--platform-generation", type=int)
     parser.add_argument("--generation-digest")
     parser.add_argument("--integration-bundle", type=Path)
+    parser.add_argument("--application-handoff-request", type=Path)
     parser.add_argument("--attachment-bundle", type=Path)
     parser.add_argument("--registration-intent", type=Path)
     parser.add_argument("--member-reference")
@@ -175,6 +195,8 @@ def _default_factory(
     state_directory: Path,
     source_authority: str,
 ) -> LifecycleOperator:
+    """Construct the verified local lifecycle operator without running an action."""
+
     return build_local_operator(
         PROJECT_ROOT,
         state_directory,
@@ -187,6 +209,8 @@ def _default_preflight_factory(
     state_directory: Path,
     source_authority: str,
 ) -> LifecycleOperator:
+    """Construct the read-only local preflight operator."""
+
     return build_local_operator(
         PROJECT_ROOT,
         state_directory,
@@ -199,6 +223,8 @@ def _default_deployment_check_factory(
     state_directory: Path,
     source_authority: str,
 ) -> LifecycleOperator:
+    """Construct the read-only local deployment checker."""
+
     return build_local_deployment_check(
         PROJECT_ROOT,
         state_directory,
@@ -210,18 +236,31 @@ def _default_integration_factory(
     state_directory: Path,
     source_authority: str,
 ) -> ApplicationIntegrationLifecycle:
+    """Construct the application integration lifecycle and its provider seams."""
+
     return build_local_integration(PROJECT_ROOT, state_directory, source_authority)
 
 
-def _default_application_handoff_check_factory(
+def _default_application_integration_check_factory(
     state_directory: Path,
     source_authority: str,
-) -> ApplicationHandoffCheck:
-    return build_local_application_handoff_check(
+) -> ApplicationIntegrationCheck:
+    """Construct the provider-backed application integration checker."""
+
+    return build_local_application_integration_check(
         PROJECT_ROOT,
         state_directory,
         source_authority,
     )
+
+
+def _default_application_handoff_factory(  # type: ignore[no-untyped-def]
+    state_directory: Path,
+    _source_authority: str,
+):
+    """Construct the credential-free application handoff compiler."""
+
+    return build_local_application_handoff(PROJECT_ROOT, state_directory)
 
 
 def _default_qualification_factory(
@@ -229,6 +268,8 @@ def _default_qualification_factory(
     source_authority: str,
     owner_member_reference: str,
 ) -> QualificationLifecycle:
+    """Construct the qualified local platform-evidence lifecycle."""
+
     return build_local_qualification(
         PROJECT_ROOT,
         state_directory,
@@ -237,10 +278,25 @@ def _default_qualification_factory(
     )
 
 
+def _default_fixture_qualification_factory(
+    state_directory: Path,
+    source_authority: str,
+) -> FixtureQualificationLifecycle:
+    """Construct the independent plural-fixture qualification lifecycle."""
+
+    return build_local_fixture_qualification(
+        PROJECT_ROOT,
+        state_directory,
+        source_authority,
+    )
+
+
 def _default_destruction_factory(
     state_directory: Path,
     source_authority: str,
 ) -> DestructionLifecycle:
+    """Construct the separately authorized platform-destruction lifecycle."""
+
     return build_local_destruction(PROJECT_ROOT, state_directory, source_authority)
 
 
@@ -248,6 +304,8 @@ def _default_fixture_factory(  # type: ignore[no-untyped-def]
     state_directory: Path,
     source_authority: str,
 ):
+    """Construct the fixture application lifecycle command surface."""
+
     return build_local_fixture_operator(
         PROJECT_ROOT,
         state_directory,
@@ -259,6 +317,8 @@ def _default_fixture_status_factory(  # type: ignore[no-untyped-def]
     state_directory: Path,
     source_authority: str,
 ):
+    """Construct the fixture's read-only status surface."""
+
     return build_local_fixture_status_operator(
         PROJECT_ROOT,
         state_directory,
@@ -266,10 +326,21 @@ def _default_fixture_status_factory(  # type: ignore[no-untyped-def]
     )
 
 
+def _default_generation_status_factory(
+    state_directory: Path,
+    _source_authority: str,
+) -> LocalGenerationStatus:
+    """Construct the credential-free private generation status reader."""
+
+    return LocalGenerationStatus(LocalFilesystem(PROJECT_ROOT, state_directory))
+
+
 def _default_project_factory(  # type: ignore[no-untyped-def]
     state_directory: Path,
     source_authority: str,
 ):
+    """Construct the application-project bootstrap and connection lifecycle."""
+
     return build_local_project_lifecycle(
         PROJECT_ROOT,
         state_directory,
@@ -291,6 +362,8 @@ def _default_member_factory(
 
 
 def _required(arguments: argparse.Namespace, name: str) -> object:
+    """Return one non-empty required option or terminate with bounded guidance."""
+
     value = getattr(arguments, name)
     if value is None or (isinstance(value, str) and not value.strip()):
         option = name.replace("_", "-")
@@ -307,8 +380,44 @@ def _load_input(path: Path, kind: str) -> dict[str, object]:
     return loaded.value
 
 
+def _load_application_handoff_request(path: Path) -> dict[str, object]:
+    """Load one canonical application-owned compiler request without mutation."""
+
+    loaded = load_lifecycle_document(path, "application-handoff-request")
+    if loaded.violations or loaded.value is None:
+        raise ValueError("invalid application handoff request")
+    return loaded.value
+
+
+def _load_application_handoff_inputs(
+    arguments: argparse.Namespace,
+) -> tuple[dict[str, object], dict[str, object]]:
+    """Return canonical compiler inputs bound to one operator invocation.
+
+    This reads the two explicitly named private files and validates their contract,
+    environment, and Source Authority bindings. It performs no writes or provider
+    access and raises ``ValueError`` for a malformed or mismatched input.
+    """
+
+    integration_bundle = _load_input(
+        Path(_required(arguments, "integration_bundle")),
+        "platform-integration-bundle",
+    )
+    handoff_request = _load_application_handoff_request(
+        Path(_required(arguments, "application_handoff_request"))
+    )
+    if (
+        integration_bundle.get("environment") != arguments.environment
+        or handoff_request.get("environment") != arguments.environment
+        or integration_bundle.get("platform_source_authority")
+        != arguments.source_authority
+    ):
+        raise ValueError("application handoff invocation binding mismatch")
+    return integration_bundle, handoff_request
+
+
 def _load_registration_intent(path: Path) -> RegistrationIntent:
-    """Load the canonical V2 intent used to confirm bundle policy at registration."""
+    """Load one canonical V2 or V3 intent without reading application/provider state."""
 
     loaded = load_versioned_lifecycle_document(
         path,
@@ -318,41 +427,21 @@ def _load_registration_intent(path: Path) -> RegistrationIntent:
     if loaded.violations or loaded.value is None:
         raise ValueError("invalid registration intent")
     value = loaded.value
-    return RegistrationIntent(
-        application_id=str(value["application_id"]),
-        access_mode=str(value["access_mode"]),
-        identity_delivery=str(value["identity_delivery"]),
-        catalogue_visibility=str(value["catalogue_visibility"]),
-        catalogue_title=str(value["catalogue_title"]),
-        catalogue_summary=str(value["catalogue_summary"]),
-        attachment_id=str(value["attachment_id"]),
-        mount_path=str(value["mount_path"]),
-        forwarding_mode=str(value["forwarding_mode"]),
-    )
+    return RegistrationIntent.from_document(value)
 
 
 def _registration_intent_document(intent: RegistrationIntent) -> dict[str, object]:
-    """Recreate the closed V2 document for cross-document relationship validation."""
+    """Return the intent's exact closed document for relationship validation."""
 
-    return {
-        "contract_version": 2,
-        "document_kind": "registration-intent",
-        "application_id": intent.application_id,
-        "access_mode": intent.access_mode,
-        "identity_delivery": intent.identity_delivery,
-        "catalogue_visibility": intent.catalogue_visibility,
-        "catalogue_title": intent.catalogue_title,
-        "catalogue_summary": intent.catalogue_summary,
-        "attachment_id": intent.attachment_id,
-        "mount_path": intent.mount_path,
-        "forwarding_mode": intent.forwarding_mode,
-    }
+    return intent.document()
 
 
 def _trace_invocation(
     arguments: argparse.Namespace,
     selected_fixture: str | None,
 ) -> None:
+    """Print bounded invocation facts without credentials or provider payloads."""
+
     print("Operator invocation:", file=sys.stderr)
     print(f"  operation: {arguments.operation}", file=sys.stderr)
     print(f"  environment: {arguments.environment}", file=sys.stderr)
@@ -360,7 +449,7 @@ def _trace_invocation(
     print(f"  source authority: {arguments.source_authority}", file=sys.stderr)
     if arguments.operation == "preflight":
         print(f"  preflight mode: {arguments.preflight_mode}", file=sys.stderr)
-    if arguments.operation in {"application-handoff-check", "deploy-check"}:
+    if arguments.operation in {"application-integration-check", "deploy-check"}:
         print("  check mode: working-tree diagnostic", file=sys.stderr)
     print(
         f"  fixture selected: {selected_fixture or 'none'}",
@@ -379,20 +468,29 @@ def _main(
     deployment_check_factory: Callable[
         [Path, str], LifecycleOperator
     ] = _default_deployment_check_factory,
-    application_handoff_check_factory: Callable[
-        [Path, str], ApplicationHandoffCheck
-    ] = _default_application_handoff_check_factory,
+    application_integration_check_factory: Callable[
+        [Path, str], ApplicationIntegrationCheck
+    ] = _default_application_integration_check_factory,
+    application_handoff_factory: Callable[
+        [Path, str], object
+    ] = _default_application_handoff_factory,
     integration_factory: Callable[
         [Path, str], ApplicationIntegrationLifecycle
     ] = _default_integration_factory,
     qualification_factory: Callable[
         [Path, str, str], QualificationLifecycle
     ] = _default_qualification_factory,
+    fixture_qualification_factory: Callable[
+        [Path, str], FixtureQualificationLifecycle
+    ] = _default_fixture_qualification_factory,
     destruction_factory: Callable[
         [Path, str], DestructionLifecycle
     ] = _default_destruction_factory,
     fixture_factory: Callable[[Path, str], object] = _default_fixture_factory,
     fixture_status_factory: Callable[[Path, str], object] = _default_fixture_status_factory,
+    generation_status_factory: Callable[
+        [Path, str], LocalGenerationStatus
+    ] = _default_generation_status_factory,
     project_factory: Callable[[Path, str], object] = _default_project_factory,
     member_factory: Callable[
         [Path, str], PlatformMemberLifecycle
@@ -407,7 +505,7 @@ def _main(
     selected_fixture = (
         str(_required(arguments, "application_id"))
         if arguments.operation
-        in {"fixture-handoff", "fixture-destroy"}
+        in {"fixture-deploy", "fixture-qualify", "fixture-destroy"}
         else None
     )
     _trace_invocation(arguments, selected_fixture)
@@ -429,9 +527,9 @@ def _main(
             arguments.state_directory,
             arguments.source_authority,
         )
-    elif arguments.operation == "application-handoff-check":
+    elif arguments.operation == "application-integration-check":
         try:
-            handoff_check = application_handoff_check_factory(
+            integration_check = application_integration_check_factory(
                 arguments.state_directory,
                 arguments.source_authority,
             )
@@ -444,6 +542,11 @@ def _main(
                 }
             )
             return 2
+    elif arguments.operation in {"application-handoff-check", "application-handoff"}:
+        application_handoff = application_handoff_factory(
+            arguments.state_directory,
+            arguments.source_authority,
+        )
     elif arguments.operation in {"detach", "outputs", "register", "retire"}:
         try:
             integration = integration_factory(
@@ -460,7 +563,7 @@ def _main(
             )
             return 2
     elif arguments.operation in {
-        "fixture-handoff",
+        "fixture-deploy",
         "fixture-destroy",
     }:
         try:
@@ -510,12 +613,32 @@ def _main(
                 }
             )
             return 2
+    elif arguments.operation == "generation-status":
+        generation_status = generation_status_factory(
+            arguments.state_directory,
+            arguments.source_authority,
+        )
     elif arguments.operation == "qualify":
         try:
             qualification = qualification_factory(
                 arguments.state_directory,
                 arguments.source_authority,
                 str(_required(arguments, "owner_member_reference")),
+            )
+        except RuntimeError as error:
+            _print(
+                {
+                    "blockers": [str(error)],
+                    "environment": arguments.environment,
+                    "outcome": "blocked",
+                }
+            )
+            return 2
+    elif arguments.operation == "fixture-qualify":
+        try:
+            fixture_qualification = fixture_qualification_factory(
+                arguments.state_directory,
+                arguments.source_authority,
             )
         except RuntimeError as error:
             _print(
@@ -626,6 +749,22 @@ def _main(
             return 0
         return 2
 
+    if arguments.operation == "generation-status":
+        result = generation_status.read(arguments.environment)
+        _print(
+            {
+                "blockers": list(result.blockers),
+                "current_generation": result.current_generation,
+                "current_progress_generation": (
+                    result.current_progress_generation
+                ),
+                "environment": arguments.environment,
+                "outcome": result.outcome,
+                "source_authority": arguments.source_authority,
+            }
+        )
+        return 0 if result.outcome == "read" else 2
+
     if arguments.operation == "preflight":
         result = operator.preflight(
             arguments.environment,
@@ -704,9 +843,9 @@ def _main(
             print(file=sys.stderr)
         return 0 if result.outcome == "ready" else 2
 
-    if arguments.operation == "application-handoff-check":
-        result = handoff_check.check(
-            ApplicationHandoffCheckRequest(
+    if arguments.operation == "application-integration-check":
+        result = integration_check.check(
+            ApplicationIntegrationCheckRequest(
                 environment=arguments.environment,
                 application_id=str(_required(arguments, "application_id")),
                 application_project_id=str(
@@ -723,6 +862,7 @@ def _main(
                 platform_generation=int(
                     _required(arguments, "platform_generation")
                 ),
+                handoff_version=arguments.handoff_version,
             )
         )
         _print(
@@ -758,7 +898,7 @@ def _main(
         )
         if result.ready:
             print(
-                "Application handoff check passed. Platform Terraform state, "
+                "Application integration check passed. Platform Terraform state, "
                 "project connection, required application services, bundle "
                 "contract, and access-mode prerequisites are ready.",
                 file=sys.stderr,
@@ -771,9 +911,9 @@ def _main(
             )
             print(file=sys.stderr)
         else:
-            print("Application handoff check is blocked:", file=sys.stderr)
+            print("Application integration check is blocked:", file=sys.stderr)
             for blocker in result.blockers:
-                guidance = _HANDOFF_CHECK_GUIDANCE.get(
+                guidance = _APPLICATION_INTEGRATION_CHECK_GUIDANCE.get(
                     blocker,
                     "inspect the named check, plan stage, and private diagnostic",
                 )
@@ -851,7 +991,91 @@ def _main(
         )
         return 0 if result.outcome == "connected" else 2
 
-    if arguments.operation == "fixture-handoff":
+    if arguments.operation in {"application-handoff-check", "application-handoff"}:
+        try:
+            integration_bundle, handoff_request = _load_application_handoff_inputs(
+                arguments
+            )
+        except ValueError:
+            _print(
+                {
+                    "blockers": ["APPLICATION_HANDOFF_INPUT_INVALID"],
+                    "environment": arguments.environment,
+                    "outcome": "blocked",
+                }
+            )
+            return 2
+        if arguments.operation == "application-handoff-check":
+            checked = application_handoff.check(
+                integration_bundle,
+                handoff_request,
+            )
+            _print(
+                {
+                    "application_id": checked.application_id,
+                    "attachment_ids": list(checked.attachment_ids),
+                    "blockers": list(checked.blockers),
+                    "contract_version": checked.contract_version,
+                    "environment": arguments.environment,
+                    "outcome": checked.outcome,
+                    "source_authority": arguments.source_authority,
+                }
+            )
+            if checked.outcome == "ready":
+                print(
+                    "Application handoff check passed without publishing files.",
+                    file=sys.stderr,
+                )
+                print(
+                    "Run application-handoff with the same exact inputs to publish "
+                    "the canonical handoff family.",
+                    file=sys.stderr,
+                )
+                print(file=sys.stderr)
+            return 0 if checked.outcome == "ready" else 2
+        result = application_handoff.prepare(
+            integration_bundle,
+            handoff_request,
+        )
+        _print(
+            {
+                "application_id": result.application_id,
+                "attachment_bundle_digest": result.attachment_bundle_digest,
+                "attachment_bundle_path": result.attachment_bundle_path,
+                "blockers": list(result.blockers),
+                "environment": arguments.environment,
+                "integration_bundle_digest": result.integration_bundle_digest,
+                "integration_bundle_path": result.integration_bundle_path,
+                "outcome": result.outcome,
+                "registration_intent_digest": result.registration_intent_digest,
+                "registration_intent_path": result.registration_intent_path,
+                "request_digest": result.request_digest,
+                "request_path": result.request_path,
+            }
+        )
+        if result.outcome == "prepared":
+            print("Application handoff prepared successfully.", file=sys.stderr)
+            print(
+                f"  Platform integration bundle: {result.integration_bundle_path}",
+                file=sys.stderr,
+            )
+            print(
+                f"  Application attachment bundle: {result.attachment_bundle_path}",
+                file=sys.stderr,
+            )
+            print(
+                f"  Registration intent: {result.registration_intent_path}",
+                file=sys.stderr,
+            )
+            print(
+                "  No provider or route was changed. Inspect the canonical family, "
+                "then run platform-register.",
+                file=sys.stderr,
+            )
+            print(file=sys.stderr)
+        return 0 if result.outcome == "prepared" else 2
+
+    if arguments.operation == "fixture-deploy":
         catalogue_visibility = str(_required(arguments, "catalogue_visibility"))
         integration_bundle_path = Path(
             _required(arguments, "integration_bundle")
@@ -870,7 +1094,7 @@ def _main(
                 }
             )
             return 2
-        result = fixture.handoff(
+        result = fixture.deploy(
             arguments.environment,
             selected_fixture,
             catalogue_visibility,
@@ -880,41 +1104,30 @@ def _main(
         _print(
             {
                 "application_id": result.application_id,
-                "attachment_bundle_digest": result.attachment_bundle_digest,
-                "attachment_bundle_path": result.attachment_bundle_path,
                 "blockers": list(result.blockers),
                 "environment": arguments.environment,
+                "handoff_request_digest": result.handoff_request_digest,
+                "handoff_request_path": result.handoff_request_path,
                 "image_reference": result.image_reference,
-                "integration_bundle_digest": result.integration_bundle_digest,
-                "integration_bundle_path": result.integration_bundle_path,
                 "outcome": result.outcome,
-                "preparation_reused": result.preparation_reused,
-                "registration_intent_path": result.registration_intent_path,
                 "source_authority": arguments.source_authority,
             }
         )
-        if result.outcome == "prepared":
-            print("Fixture handoff prepared successfully.", file=sys.stderr)
+        if result.outcome == "deployed":
+            print("Fixture application deployed successfully.", file=sys.stderr)
             print(f"  Application: {selected_fixture}", file=sys.stderr)
             print(
-                f"  Platform integration bundle: {result.integration_bundle_path}",
+                f"  Application handoff request: {result.handoff_request_path}",
                 file=sys.stderr,
             )
             print(
-                f"  Application attachment bundle: {result.attachment_bundle_path}",
-                file=sys.stderr,
-            )
-            print(
-                f"  Registration intent: {result.registration_intent_path}",
-                file=sys.stderr,
-            )
-            print(
-                "  The fixture runtime exists in the application project, but its route "
-                "is inactive. Inspect both bundles, then run platform-register.",
+                "  The fixture runtime exists in the application project, but no handoff "
+                "family or route is active. Inspect the request, then run "
+                "application-handoff.",
                 file=sys.stderr,
             )
             print(file=sys.stderr)
-        return 0 if result.outcome == "prepared" else 2
+        return 0 if result.outcome == "deployed" else 2
 
     if arguments.operation == "fixture-status":
         result = fixture.status(
@@ -931,6 +1144,14 @@ def _main(
                         "target_exists": item.target_exists,
                         "target_ready": item.target_ready,
                         "route_ready": item.route_ready,
+                        "attachments": [
+                            {
+                                "attachment_id": attachment.attachment_id,
+                                "target_exists": attachment.target_exists,
+                                "target_ready": attachment.target_ready,
+                            }
+                            for attachment in item.attachments
+                        ],
                     }
                     for item in result.applications
                 ],
@@ -1032,6 +1253,25 @@ def _main(
         )
         return 0 if result.outcome in {"succeeded", "unchanged"} else 2
 
+    if arguments.operation == "fixture-qualify":
+        result = fixture_qualification.qualify_current(
+            arguments.environment,
+            str(_required(arguments, "application_id")),
+        )
+        _print(
+            {
+                "application_id": arguments.application_id,
+                "blockers": list(result.blockers),
+                "environment": arguments.environment,
+                "outcome": result.outcome,
+                "result_digest": result.result_digest,
+                "result_path": result.result_path,
+                "source_authority": arguments.source_authority,
+                "status_path": result.status_path,
+            }
+        )
+        return 0 if result.outcome in {"candidate-qualified", "qualified"} else 2
+
     if arguments.operation == "qualify":
         result = qualification.qualify_current(arguments.environment)
         evidence_path: str | None = None
@@ -1130,6 +1370,7 @@ def _main(
                 application_project_id=str(
                     _required(arguments, "application_project_id")
                 ),
+                handoff_version=arguments.handoff_version,
             )
         )
         output_path: str | None = None
@@ -1137,7 +1378,7 @@ def _main(
             relative_output_path = (
                 f"environments/{arguments.environment}/bundles/"
                 f"{result.bundle['application_id']}/"
-                f"{result.bundle_digest[7:]}.v2.json"
+                f"{result.bundle_digest[7:]}.v{result.bundle['contract_version']}.json"
             )
             filesystem = LocalFilesystem(PROJECT_ROOT, arguments.state_directory)
             output_path = str(filesystem.state_path(relative_output_path))
@@ -1242,6 +1483,13 @@ def _main(
                 "generation": result.generation,
                 "generation_digest": result.generation_digest,
                 "outcome": result.outcome,
+                "target_violations": [
+                    {
+                        "attachment_id": violation.attachment_id,
+                        "code": violation.code,
+                    }
+                    for violation in result.target_violations
+                ],
             }
         )
         return 0 if result.outcome in {"activated", "unchanged"} else 2
@@ -1306,6 +1554,8 @@ def _main(
 
 
 def _option_value(arguments: Sequence[str], option: str, default: str) -> str:
+    """Read one raw option for least-data outer exception reporting."""
+
     try:
         index = arguments.index(option)
         value = arguments[index + 1]
@@ -1324,33 +1574,51 @@ def main(
     deployment_check_factory: Callable[
         [Path, str], LifecycleOperator
     ] = _default_deployment_check_factory,
+    application_integration_check_factory: Callable[
+        [Path, str], ApplicationIntegrationCheck
+    ] = _default_application_integration_check_factory,
+    application_handoff_factory: Callable[
+        [Path, str], object
+    ] = _default_application_handoff_factory,
     integration_factory: Callable[
         [Path, str], ApplicationIntegrationLifecycle
     ] = _default_integration_factory,
     qualification_factory: Callable[
-        [Path, str], QualificationLifecycle
+        [Path, str, str], QualificationLifecycle
     ] = _default_qualification_factory,
+    fixture_qualification_factory: Callable[
+        [Path, str], FixtureQualificationLifecycle
+    ] = _default_fixture_qualification_factory,
     destruction_factory: Callable[
         [Path, str], DestructionLifecycle
     ] = _default_destruction_factory,
     fixture_factory: Callable[[Path, str], object] = _default_fixture_factory,
     fixture_status_factory: Callable[[Path, str], object] = _default_fixture_status_factory,
+    generation_status_factory: Callable[
+        [Path, str], LocalGenerationStatus
+    ] = _default_generation_status_factory,
     project_factory: Callable[[Path, str], object] = _default_project_factory,
     member_factory: Callable[
         [Path, str], PlatformMemberLifecycle
     ] = _default_member_factory,
 ) -> int:
+    """Run one CLI operation behind a redacted outer exception boundary."""
+
     try:
         return _main(
             argv,
             operator_factory=operator_factory,
             preflight_factory=preflight_factory,
             deployment_check_factory=deployment_check_factory,
+            application_integration_check_factory=application_integration_check_factory,
+            application_handoff_factory=application_handoff_factory,
             integration_factory=integration_factory,
             qualification_factory=qualification_factory,
+            fixture_qualification_factory=fixture_qualification_factory,
             destruction_factory=destruction_factory,
             fixture_factory=fixture_factory,
             fixture_status_factory=fixture_status_factory,
+            generation_status_factory=generation_status_factory,
             project_factory=project_factory,
             member_factory=member_factory,
         )

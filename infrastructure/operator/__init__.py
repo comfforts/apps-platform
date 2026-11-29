@@ -16,10 +16,10 @@ from infrastructure.operator._interfaces import (
     StageExecution,
     StatusResult,
 )
-from infrastructure.operator.application_handoff_check import (
-    ApplicationHandoffCheck,
-    ApplicationHandoffCheckRequest,
-    ApplicationHandoffCheckResult,
+from infrastructure.operator.application_integration_check import (
+    ApplicationIntegrationCheck,
+    ApplicationIntegrationCheckRequest,
+    ApplicationIntegrationCheckResult,
 )
 from infrastructure.operator.deployment import DeploymentExecutor
 from infrastructure.operator.destruction import (
@@ -38,6 +38,7 @@ from infrastructure.operator.destruction import (
 )
 from infrastructure.operator.integration import (
     ApplicationIntegrationLifecycle,
+    AttachmentTargetViolation,
     AttachmentTargetReadback,
     AttachmentTargetReader,
     AttachmentValidationResult,
@@ -48,6 +49,8 @@ from infrastructure.operator.integration import (
     LifecycleChangeRequest,
     PlatformIntegrationReader,
     PlatformIntegrationState,
+    RegistrationAttachmentBinding,
+    RegistrationAttachmentStatus,
     RegistrationGenerationControl,
     RegistrationGenerationProposal,
     RegistrationIntent,
@@ -87,9 +90,9 @@ from infrastructure.operator.member_lifecycle import (
 )
 
 __all__ = (
-    "ApplicationHandoffCheck",
-    "ApplicationHandoffCheckRequest",
-    "ApplicationHandoffCheckResult",
+    "ApplicationIntegrationCheck",
+    "ApplicationIntegrationCheckRequest",
+    "ApplicationIntegrationCheckResult",
     "DiscoverySnapshot",
     "DeploymentCheckResult",
     "DeploymentExecutor",
@@ -107,6 +110,7 @@ __all__ = (
     "ExecutionResult",
     "GitSnapshot",
     "ApplicationIntegrationLifecycle",
+    "AttachmentTargetViolation",
     "AttachmentTargetReadback",
     "AttachmentTargetReader",
     "AttachmentValidationResult",
@@ -144,6 +148,8 @@ __all__ = (
     "PlatformIntegrationReader",
     "PlatformIntegrationState",
     "PlatformMemberLifecycle",
+    "RegistrationAttachmentBinding",
+    "RegistrationAttachmentStatus",
     "RegistrationGenerationControl",
     "RegistrationGenerationProposal",
     "RegistrationIntent",

@@ -5,11 +5,12 @@ implemented by Slice 1; ADR-017 Version 3 complete attachment-set contracts are 
 Slice 2, atomic multi-target projection is implemented by Slice 3, and the fourth fixture
 application is implemented by Slice 4; Slice 5 implements its separate qualification interface;
 Slice 6 implements the generic Application Handoff Request compiler and fixture-deployment
-decomposition. Candidate Source platform and fourth-fixture qualification passed at
-`efd0d009490821e7d15bab067d32e6431068c493`, and Accepted Source platform and fourth-fixture
-qualification passed at `366c7bfe4a126869a867498acc282da834958ec1`. Application-owned Slice 7 is
-next; no real application is selected or authorized until matching authority exists in both
-repositories
+decomposition. Integration-branch revision `efd0d009490821e7d15bab067d32e6431068c493` passed
+platform/fixture candidate qualification through `platform-qualify` and separate `fixture-qualify`.
+Main revision `366c7bfe4a126869a867498acc282da834958ec1` passed platform/fixture release
+qualification through the same commands. Live-application qualification has not run.
+Application-owned Slice 7 is next; no real application is selected or authorized until matching
+authority exists in both repositories
 
 This runbook explains how a real application will join one deployed App Platform environment after
 the application repository has approved its own adoption requirements, architecture, migration,
@@ -25,8 +26,8 @@ operations and produce the application side of the handoff.
 ## Current readiness boundary
 
 AP-M9-W11 completed its Accepted Source staging platform and three-fixture qualification at
-`b43333756b509d0f35cb82938a13f6abc459f7c4`. AP-M9-W12 platform and fourth-fixture prerequisites
-subsequently passed from Candidate and Accepted Source. W12 now permits selection of one real
+`b43333756b509d0f35cb82938a13f6abc459f7c4`. The AP-M9-W12 platform/fixture candidate and release
+results are the two exact revision-bound results named above. W12 now permits selection of one real
 staging application only through matching platform and application-repository authority. Before
 using this procedure, all of these must be true:
 
@@ -50,8 +51,26 @@ Stop before a real deployment until the application repository accepts and imple
 the complete application repository gate passes, and both owners authorize Candidate Qualification.
 The operator accepts a complete V2 family by default or one explicitly selected complete V3 family.
 W12 fixture operations explicitly select V3 for all four profiles; the existing three are root-only.
-The named Candidate and Accepted results qualify only the platform and fixtures; they are not real
-Application Adoption evidence.
+The completed candidate and release results qualify only the platform and fixtures; they are not
+live-application qualification or Application Adoption evidence.
+
+## Distinguish candidate and release qualification
+
+Qualification evidence always names both its subject and its source revision. “Candidate” and
+“release” alone are incomplete descriptions because platform/fixture qualification does not qualify
+a live application.
+
+| Qualification subject | Candidate qualification | Release qualification |
+| --- | --- | --- |
+| Platform and fixtures | Integration-branch revision `efd0d009490821e7d15bab067d32e6431068c493` passed `platform-qualify` for the original three-fixture platform suite and separate `fixture-qualify` for `fixture-multi-attachment`. | Main revision `366c7bfe4a126869a867498acc282da834958ec1` passed the same two commands from Accepted Source. |
+| Selected live application | Pending. Its exact application branch revision must pass the application Candidate Qualification before merge; that result is the final Slice 7 prerequisite for Slice 8. | Pending. Slice 8 owns the joint live-application release qualification after the exact application candidate is accepted and merged. |
+
+The completed platform/fixture candidate result cannot substitute for the pending application
+Candidate Qualification. The completed platform/fixture release result cannot substitute for the
+pending live-application release result. Target labels express provider posture only:
+`environment=qualification` does not prove Candidate Qualification, and `environment=staging` does
+not prove release qualification. AP-M9-W12 remains open until Slice 8 records the joint
+live-application release result.
 
 ## Ownership through the handoff
 

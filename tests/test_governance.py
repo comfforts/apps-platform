@@ -968,6 +968,28 @@ class ProjectAuthorityTest(unittest.TestCase):
         ):
             self.assertIn(boundary, normalized)
 
+    def test_application_adoption_runbook_separates_candidate_release_and_live_app_evidence(
+        self,
+    ) -> None:
+        runbook = (
+            PROJECT_ROOT / "docs/runbooks/application_adoption.md"
+        ).read_text(encoding="utf-8")
+        normalized = " ".join(runbook.split())
+
+        for boundary in (
+            "Integration-branch revision `efd0d009490821e7d15bab067d32e6431068c493`",
+            "passed platform/fixture candidate qualification through `platform-qualify` and separate `fixture-qualify`",
+            "Main revision `366c7bfe4a126869a867498acc282da834958ec1`",
+            "passed platform/fixture release qualification through the same commands",
+            "Live-application qualification has not run",
+            "final Slice 7 prerequisite for Slice 8",
+            "Slice 8 owns the joint live-application release qualification",
+            "`environment=qualification` does not prove Candidate Qualification",
+            "`environment=staging` does not prove release qualification",
+            "AP-M9-W12 remains open until Slice 8 records the joint live-application release result",
+        ):
+            self.assertIn(boundary, normalized)
+
     def test_fourth_fixture_has_separate_qualification_authority(self) -> None:
         requirements = (PROJECT_ROOT / "docs/01_product_requirements.md").read_text(
             encoding="utf-8"
@@ -1126,6 +1148,9 @@ class ProjectAuthorityTest(unittest.TestCase):
             "evidence/multi-attachment-staging-adoption",
             "efd0d009490821e7d15bab067d32e6431068c493",
             "366c7bfe4a126869a867498acc282da834958ec1",
+            "platform/fixture candidate qualification through `platform-qualify` and separate `fixture-qualify`",
+            "platform/fixture release qualification through the same commands",
+            "Live-application qualification has not run",
             "environment=qualification",
             "environment=staging",
             "Candidate Qualification",
@@ -1309,7 +1334,7 @@ class ProjectAuthorityTest(unittest.TestCase):
             "No partial W12 platform implementation targets `main`",
             "Candidate-qualify the exact complete integration revision",
             "one cumulative pull request",
-            "Accepted Source four-fixture Version 3 deployment",
+            "passed platform/fixture release qualification",
             "Add no generic `application-deploy` or `application-destroy` command",
             "failure of any one target is shown to preserve the prior complete generation",
         ):
@@ -1340,7 +1365,10 @@ class ProjectAuthorityTest(unittest.TestCase):
         self.assertIn("feat/real-application-staging-adoption", normalized_index)
         self.assertIn("docs/multi-attachment-adoption-handoff", normalized_index)
         self.assertIn("That cumulative merge", normalized_index)
-        self.assertIn("fourth-fixture qualification are complete", normalized_index)
+        self.assertIn(
+            "platform/fixture release qualification through `platform-qualify` and separate `fixture-qualify` are complete",
+            normalized_index,
+        )
         self.assertIn("366c7bfe4a126869a867498acc282da834958ec1", normalized_index)
         self.assertNotIn("Each work package is one bounded branch and pull request", normalized_index)
         self.assertLess(index.index("AP-M9-W1"), index.index("AP-M9-W14"))

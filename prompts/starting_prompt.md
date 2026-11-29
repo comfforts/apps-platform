@@ -4,10 +4,11 @@ Continue the separately governed Comfforts App Platform from its canonical repos
 
 Use this handoff after the selected application has completed its repository-owned AP-M9-W12
 Slice 7 implementation and Candidate Qualification. Apps Platform platform Slices 1–6 are merged.
-Candidate Source platform and separate fourth-fixture qualification passed at integration revision
-`efd0d009490821e7d15bab067d32e6431068c493`; Accepted Source platform and separate fourth-fixture
-qualification passed at `366c7bfe4a126869a867498acc282da834958ec1`. Those results do not qualify a
-real application, authorize Slice 8, authorize platform destruction, or authorize production work.
+Integration-branch revision `efd0d009490821e7d15bab067d32e6431068c493` passed platform/fixture
+candidate qualification through `platform-qualify` and separate `fixture-qualify`. Main revision
+`366c7bfe4a126869a867498acc282da834958ec1` passed platform/fixture release qualification through
+the same commands. Live-application qualification has not run. Those platform/fixture results do
+not authorize Slice 8, platform destruction, or production work.
 
 Finance Assistant is the intended first application. Keep Apps Platform application-neutral and
 treat that intent as non-authorizing until the Finance Assistant repository records matching

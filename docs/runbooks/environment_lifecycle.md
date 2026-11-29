@@ -4,12 +4,13 @@ Use this runbook to deploy, inspect, qualify, and remove one App Platform enviro
 environment is one isolated staging or production deployment with its own hostname, cloud project,
 state, identity, OAuth client, DNS and TLS resources, application registrations, and evidence.
 
-> **Current staging boundary:** The platform and four-fixture Version 3 operation passed
-> Candidate Source platform and separate fourth-fixture qualification at
-> `efd0d009490821e7d15bab067d32e6431068c493`, then passed the same separate Accepted Source gates at
-> `366c7bfe4a126869a867498acc282da834958ec1`. These results do not qualify a real application.
-> Application-owned Slice 7 and its Candidate Qualification are next; joint Accepted Source adoption,
-> platform destruction/recovery, and read-only production readiness remain later work.
+> **Current staging boundary:** Integration-branch revision
+> `efd0d009490821e7d15bab067d32e6431068c493` passed platform/fixture candidate qualification through
+> `platform-qualify` and separate `fixture-qualify`. Main revision
+> `366c7bfe4a126869a867498acc282da834958ec1` passed platform/fixture release qualification through
+> the same commands. Live-application qualification has not run. Application-owned Candidate
+> Qualification and joint live-application release qualification remain later work, followed by
+> platform destruction/recovery and read-only production readiness.
 
 | Environment | Intended hostname | Current operating boundary |
 | --- | --- | --- |

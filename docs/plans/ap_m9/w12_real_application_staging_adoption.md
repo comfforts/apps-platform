@@ -3,13 +3,14 @@
 Version 0.15 | Status: in progress after platform Slices 1–6 implemented target-stage validation,
 ADR-017 Version 3 contracts, atomic multi-target registration projection, the fourth fixture and its
 separate qualifier, all-fixture Version 3 compatibility, and the application-neutral handoff
-compiler. Exact integration revision `efd0d009490821e7d15bab067d32e6431068c493` passed Candidate
-Source platform and separate fourth-fixture qualification before the cumulative merge. Accepted
-Source platform and separate fourth-fixture qualification then passed at
-`366c7bfe4a126869a867498acc282da834958ec1`. Application-owned Slice 7 and its Candidate
-Qualification are next; joint Accepted Source adoption remains Slice 8. No real application is
-selected until matching authority exists in both repositories, and no external operation is
-authorized by this plan
+compiler. Exact integration-branch revision `efd0d009490821e7d15bab067d32e6431068c493` passed
+platform/fixture candidate qualification through `platform-qualify` and separate `fixture-qualify`
+before the cumulative merge. Main revision `366c7bfe4a126869a867498acc282da834958ec1`
+then passed platform/fixture release qualification through the same two commands. Live-application
+qualification has not run. Application-owned Slice 7 and its Candidate Qualification are next;
+Slice 8 owns joint live-application release qualification. No real application is selected until
+matching authority exists in both repositories, and no external operation is authorized by this
+plan
 
 Requirements: AP-PR-001 through AP-PR-012; AP-QR-001 through AP-QR-009
 
@@ -144,14 +145,15 @@ Each slice is independently reviewable and passes focused tests plus `make check
 through 6 merge, Candidate-qualify the exact complete integration revision, freeze it, and open one
 cumulative pull request from `feat/real-application-staging-adoption` to `main`. Any later tracked
 change invalidates that qualification and requires the documented Candidate gate to run again.
-After the cumulative merge, the Accepted Source four-fixture Version 3 deployment, platform
-qualification, and separate fourth-fixture qualification passed at
-`366c7bfe4a126869a867498acc282da834958ec1`. Slice 7 remains in the selected application's
+After the cumulative merge, main revision `366c7bfe4a126869a867498acc282da834958ec1`
+passed platform/fixture release qualification: `platform-qualify` covered the original
+three-fixture platform suite and separate `fixture-qualify` covered `fixture-multi-attachment`.
+That result is not live-application qualification. Slice 7 remains in the selected application's
 repository and includes its Candidate Qualification before merge. Slice 8 starts from updated clean
 `main` only after both repositories have merged their implementation and that Candidate result is
-readable; it is not merged back into the already closed integration branch. Five to eight coherent
-commits is a scope signal for each implementation slice, not a requirement to split an atomic
-change artificially.
+readable; it owns joint live-application release qualification and is not merged back into the
+already closed integration branch. Five to eight coherent commits is a scope signal for each
+implementation slice, not a requirement to split an atomic change artificially.
 
 ### Slice 1 · Environment-derived real-target readiness
 

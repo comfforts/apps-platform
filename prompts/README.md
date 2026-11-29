@@ -5,11 +5,12 @@ platform documentation required for its task instead of copying requirements, de
 acceptance criteria.
 
 - [AP-M9-W12 real-application staging adoption](starting_prompt.md) starts a returning chat after
-  platform Slices 1–6 and their Candidate/Accepted fixture gates complete. It stops while the
-  intended application lacks matching repository authority, a merged Slice 7 implementation, or
-  Candidate Qualification; after those prerequisites pass, it guides the joint Slice 8 Accepted
-  Source staging handoff and least-data evidence without authorizing platform destruction or
-  production. The handoff is subordinate to the
+  the exact integration revision passes platform/fixture candidate qualification and the exact main
+  revision passes platform/fixture release qualification through `platform-qualify` and separate
+  `fixture-qualify`. It stops while the intended application lacks matching repository authority, a
+  merged Slice 7 implementation, or Candidate Qualification; after those prerequisites pass, it
+  guides joint live-application release qualification in Slice 8 without authorizing platform
+  destruction or production. The handoff is subordinate to the
   [current W12 delivery plan](../docs/plans/ap_m9/w12_real_application_staging_adoption.md).
 
 The handoff does not itself authorize the external operation; the owner must deliberately begin it

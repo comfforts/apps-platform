@@ -87,12 +87,13 @@ and other members never do.
 > `b43333756b509d0f35cb82938a13f6abc459f7c4`. W12 now implements the ADR-017 Version 3 complete
 > attachment-set handoff and atomic registration adapter so one application can return separate
 > frontend and backend targets. The fourth fixture's repository implementation now supplies that two-target
-> shape and a separate fixture-scoped qualification interface. Candidate Source platform and
-> fourth-fixture qualification passed at integration revision
-> `efd0d009490821e7d15bab067d32e6431068c493`; Accepted Source platform and fourth-fixture
-> qualification passed at `366c7bfe4a126869a867498acc282da834958ec1`. The next work is the
-> selected application's separately governed Slice 7 implementation and Candidate Qualification.
-> No real application is selected or qualified until matching authority exists in both repositories.
+> shape and a separate fixture-scoped qualification interface. Integration-branch revision
+> `efd0d009490821e7d15bab067d32e6431068c493` passed platform/fixture candidate qualification through
+> `platform-qualify` and separate `fixture-qualify`. Main revision
+> `366c7bfe4a126869a867498acc282da834958ec1` passed platform/fixture release qualification through
+> the same two commands. Live-application qualification has not run. The selected application's
+> separately governed Slice 7 implementation and Candidate Qualification are next; Slice 8 owns
+> joint live-application release qualification.
 
 ### Catalogue visibility
 
@@ -865,11 +866,12 @@ platform destruction/recovery, or production. AP-M9-W12 has implemented closed,
 project-independent staging candidate/release target-stage validation, ADR-017 Version 3 contracts,
 atomic multi-target registration projection, all-fixture Version 3 compatibility, and the fourth
 authenticated multi-attachment fixture implementation plus its separate fixture-scoped qualifier.
-Candidate Source platform and fourth-fixture qualification passed at
-`efd0d009490821e7d15bab067d32e6431068c493`, and Accepted Source platform and fourth-fixture
-qualification passed at `366c7bfe4a126869a867498acc282da834958ec1`. The selected application-owned
-Slice 7 and its Candidate Qualification are next, followed by the joint Accepted Source Slice 8
-release journey. W13 owns
+Integration-branch revision `efd0d009490821e7d15bab067d32e6431068c493` passed platform/fixture
+candidate qualification through `platform-qualify` and separate `fixture-qualify`. Main revision
+`366c7bfe4a126869a867498acc282da834958ec1` passed platform/fixture release qualification through
+the same two commands. Live-application qualification has not run. The selected application-owned
+Slice 7 and its Candidate Qualification are next, followed by joint live-application release
+qualification in Slice 8. W13 owns
 destructive rehearsal and recovery; W14 owns the read-only production readiness and ownership
 check.
 

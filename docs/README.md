@@ -4,13 +4,13 @@ Version 1.58 | Status: AP-M9-W10 complete; AP-M9-W11 Accepted Source staging pla
 qualification completed at `b43333756b509d0f35cb82938a13f6abc459f7c4`; AP-M9-W12 platform Slices
 1–6, including target-stage readback, ADR-017 Version 3 contracts, atomic multi-target registration
 projection, all-fixture Version 3 handoff, the fourth fixture application, its separate
-qualification interface, and the generic application handoff compiler, are implemented. The exact
-integration revision `efd0d009490821e7d15bab067d32e6431068c493` passed the Candidate Source
-platform and separate fourth-fixture gates before the cumulative merge. Accepted Source platform
-qualification and separate fourth-fixture qualification then passed at
-`366c7bfe4a126869a867498acc282da834958ec1`. The selected application-owned Slice 7 and its
-Candidate Qualification are next; joint Accepted Source adoption remains Slice 8. ADR-016 remains
-proposed
+qualification interface, and the generic application handoff compiler, are implemented.
+Integration-branch revision `efd0d009490821e7d15bab067d32e6431068c493` passed platform/fixture
+candidate qualification through `platform-qualify` and separate `fixture-qualify`. Main revision
+`366c7bfe4a126869a867498acc282da834958ec1` passed platform/fixture release qualification through
+the same two commands. Live-application qualification has not run. Application-owned Slice 7 and
+its Candidate Qualification are next; Slice 8 owns joint live-application release qualification.
+ADR-016 remains proposed
 
 This directory is the design authority for Comfforts App Platform. Contract (`C`) and Fixture
 (`F`) evidence, the locally tested network runtime, and statically verified Terraform exist. W9
@@ -77,7 +77,7 @@ delivery authorities before beginning it.
 | AP-M6 | complete | network runtime tested with fakes and loopback |
 | AP-M7 | complete | static Terraform and inert workflow templates |
 | AP-M8 | historical | W1/W2 merged; no real manifest accepted; W3-W12 never started |
-| AP-M9 | W1-W10 complete; W11 Accepted Source staging platform/fixture qualification complete at `b433337…`; W12 platform Slices 1–6 and their Candidate/Accepted fixture gates complete, with application-owned Slice 7 next | operator-driven environment and application lifecycle |
+| AP-M9 | W1-W10 complete; W11 release qualification complete at `b433337…`; W12 platform/fixture candidate qualification passed at `efd0d009…` and release qualification passed at `366c7bfe…`; live-application qualification remains pending | operator-driven environment and application lifecycle |
 
 AP-M9 replaces the withdrawn standalone Live-qualification milestone and supersedes the unexecuted
 AP-M8-W3 through AP-M8-W12 plan. AP-M8-W1/W2 remain factual records of merged work. AP-M9 does not
@@ -96,11 +96,11 @@ integration revision is candidate-qualified and frozen before one cumulative pul
 slices: `feat/real-application-staging-adoption` starts from exact clean `main`, the
     `docs/multi-attachment-adoption-handoff` slice and platform Slices 1 through 6 target the latest
 clean integration branch, and the exact complete revision is candidate-qualified and frozen before
-one cumulative pull request targets `main`. That cumulative merge and its Accepted Source platform
-and fourth-fixture qualification are complete. Application-owned Slice 7 now occurs in the selected
-application repository; joint cross-owner Slice 8 starts only after the application implementation
-merges and its Candidate Qualification passes. Historical packages W1 through W9 retain the delivery
-shape under which they were completed.
+one cumulative pull request targets `main`. That cumulative merge and its platform/fixture release
+qualification through `platform-qualify` and separate `fixture-qualify` are complete.
+Application-owned Slice 7 now occurs in the selected application repository; joint cross-owner
+Slice 8 starts only after the application implementation merges and its Candidate Qualification
+passes. Historical packages W1 through W9 retain the delivery shape under which they were completed.
 
 1. **AP-M9-W1 — governance rebaseline (merged):** define the product lifecycle, authority,
    architecture, threat controls, plan, evaluation, documentation routing, and historical
@@ -170,10 +170,11 @@ shape under which they were completed.
     frontend-plus-dummy-API fixture with its own Application State root, exchanged root-only Version
     3 handoffs for the existing fixtures, qualified the fourth fixture through
     a fixture-scoped result separate from `platform-qualify`, and decomposed fixture deployment from
-    a generic request-to-handoff compiler. The platform/fixture implementation and its Candidate and
-    Accepted gates are complete. Next, one independently governed application must complete Slice 7
-    through matching platform/application authority and Candidate Qualification before Slice 8 can
-    qualify every active staging mount without transferring Application State ownership.
+    a generic request-to-handoff compiler. Platform/fixture candidate and release qualification are
+    complete at the exact revisions named above. Live-application qualification has not run. Next,
+    one independently governed application must complete Slice 7 through matching
+    platform/application authority and Candidate Qualification before Slice 8 can perform joint
+    live-application release qualification without transferring Application State ownership.
 13. **AP-M9-W13 — platform destruction and recovery:** after W12, detach applications, retain the
     real application's resources, destroy and recover the platform under separate authority,
     reattach, and requalify staging.

@@ -84,13 +84,15 @@ and other members never do.
 > baseline, and blocks rollback on any mismatch. All repository slices and candidate-readiness
 > corrections are integrated and Candidate-qualified. AP-M9-W11 subsequently qualified the
 > Version 2 staging platform, fixture suite, and member baseline from Accepted Source at
-> `b43333756b509d0f35cb82938a13f6abc459f7c4`. The next work is one separately governed real-
-> application staging adoption. W12 now implements the ADR-017 Version 3 complete attachment-set
-> handoff and atomic registration adapter so one application can return separate frontend and
-> backend targets. The fourth fixture's repository implementation now supplies that two-target
-> shape and a separate fixture-scoped qualification interface. Its Candidate then Accepted Live
-> results are still required before a real adoption, and no real application has been selected or
-> qualified.
+> `b43333756b509d0f35cb82938a13f6abc459f7c4`. W12 now implements the ADR-017 Version 3 complete
+> attachment-set handoff and atomic registration adapter so one application can return separate
+> frontend and backend targets. The fourth fixture's repository implementation now supplies that two-target
+> shape and a separate fixture-scoped qualification interface. Candidate Source platform and
+> fourth-fixture qualification passed at integration revision
+> `efd0d009490821e7d15bab067d32e6431068c493`; Accepted Source platform and fourth-fixture
+> qualification passed at `366c7bfe4a126869a867498acc282da834958ec1`. The next work is the
+> selected application's separately governed Slice 7 implementation and Candidate Qualification.
+> No real application is selected or qualified until matching authority exists in both repositories.
 
 ### Catalogue visibility
 
@@ -794,10 +796,12 @@ make platform-register \
 make platform-status ENVIRONMENT=staging
 ```
 
-The operator accepts those Version 3 paths and reads every declared target atomically. Do not use
-this sequence for a real application until the fourth-fixture and fixture-qualification slices
-close the remaining W12 prerequisites. `platform-connect-project` does not create or manage the application's runtime, state bucket,
-image repository, data, or route. There is no App Platform Make target for deploying a real application's runtime. That operation is
+The operator accepts those Version 3 paths and reads every declared target atomically. The
+fourth-fixture and fixture-qualification prerequisites are complete. Do not use this sequence for a
+real application until its repository has accepted and implemented Slice 7, every candidate target
+uses the qualification posture, and the joint Candidate Qualification passes.
+`platform-connect-project` does not create or manage the application's runtime, state bucket, image
+repository, data, or route. There is no App Platform Make target for deploying a real application's runtime. That operation is
 intentionally supplied and authorized by the application's own repository. Apps Platform owns the
 project connection and the surrounding checks and commands: `application-integration-check` verifies
 that the currently deployed platform and connected project can support the requested admission
@@ -860,8 +864,12 @@ three cross-project fixtures from Accepted Source at
 platform destruction/recovery, or production. AP-M9-W12 has implemented closed,
 project-independent staging candidate/release target-stage validation, ADR-017 Version 3 contracts,
 atomic multi-target registration projection, all-fixture Version 3 compatibility, and the fourth
-authenticated multi-attachment fixture implementation plus its separate fixture-scoped qualifier. Candidate then Accepted fixture
-qualification are next, followed by one separately governed real application on staging. W13 owns
+authenticated multi-attachment fixture implementation plus its separate fixture-scoped qualifier.
+Candidate Source platform and fourth-fixture qualification passed at
+`efd0d009490821e7d15bab067d32e6431068c493`, and Accepted Source platform and fourth-fixture
+qualification passed at `366c7bfe4a126869a867498acc282da834958ec1`. The selected application-owned
+Slice 7 and its Candidate Qualification are next, followed by the joint Accepted Source Slice 8
+release journey. W13 owns
 destructive rehearsal and recovery; W14 owns the read-only production readiness and ownership
 check.
 

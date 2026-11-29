@@ -1,9 +1,10 @@
 # AP-M9 · Operator-driven environment lifecycle
 
-Version 0.13 | Status: AP-M9-W1 through AP-M9-W10 complete; AP-M9-W11 Accepted Source staging
+Version 0.14 | Status: AP-M9-W1 through AP-M9-W10 complete; AP-M9-W11 Accepted Source staging
 platform and fixture qualification completed at `b43333756b509d0f35cb82938a13f6abc459f7c4`;
-AP-M9-W12 Version 3 complete attachment-set implementation and real-application staging adoption
-are next; destruction/recovery and production readiness are separate W13 and W14 packages
+AP-M9-W12 platform Slices 1–6 and their Candidate/Accepted fixture gates are complete;
+application-owned Slice 7 and joint adoption Slice 8 remain; destruction/recovery and production
+readiness are separate W13 and W14 packages
 
 This document is the canonical milestone plan for AP-M9 and its ordered work packages. Use the
 [implementation plan index](../README.md) for plan routing. AP-M9-W10 has a separate
@@ -388,12 +389,15 @@ isolation, rollback, and exclusive state ownership without making Apps Platform 
 deployer or state owner. Leave the complete application active for W13. The detailed handoff is in the
 [W12 work-package plan](w12_real_application_staging_adoption.md).
 
-Apps Platform governance and implementation for W12 use the bounded
+Apps Platform governance and implementation for W12 used the bounded
 `feat/real-application-staging-adoption` integration branch. The governance slice and platform
-Slices 1 through 5 target that branch in order; the exact complete revision is Candidate-qualified
-and frozen before one cumulative pull request targets `main`. Accepted Source fourth-fixture
-qualification and the selected application's separately governed implementation and adoption
-follow that cumulative merge.
+Slices 1 through 6 targeted that branch in order. Exact revision
+`efd0d009490821e7d15bab067d32e6431068c493` passed Candidate Source platform and separate
+fourth-fixture qualification before one cumulative pull request merged to `main`. Accepted Source
+platform and separate fourth-fixture qualification then passed at
+`366c7bfe4a126869a867498acc282da834958ec1`. The selected application's separately governed Slice 7
+implementation and Candidate Qualification are next; Slice 8 joint adoption follows only after
+that implementation merges.
 
 ### AP-M9-W13 · Platform destruction, recovery, and requalification
 

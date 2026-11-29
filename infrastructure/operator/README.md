@@ -4,8 +4,10 @@ Status: AP-M9-W10 implements and Candidate-qualifies the Version 2 lifecycle; AP
 the staging platform and cross-project fixtures from Accepted Source at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; AP-M9-W12 Version 3 handoff and atomic multi-target
 operator projection plus the fourth fixture application and separate qualification interface are
-implemented, while Live Candidate/Accepted fixture qualification and real-application adoption
-are next
+implemented. Candidate Source platform and fourth-fixture qualification passed at
+`efd0d009490821e7d15bab067d32e6431068c493`, and Accepted Source platform and fourth-fixture
+qualification passed at `366c7bfe4a126869a867498acc282da834958ec1`; application-owned Slice 7 and
+joint adoption Slice 8 are next
 
 This package keeps lifecycle orchestration behind `LifecycleOperator`. Preparation and status use
 injected Git, GitHub, GCP, Terraform, DNS, terminal, filesystem, and clock boundaries. Deployment

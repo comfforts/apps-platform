@@ -1,7 +1,10 @@
 # ADR-017 · Exchange complete application attachment sets
 
 Status: Accepted; repository contract, atomic operator behavior, and Version 3 compatibility for
-all four fixture profiles implemented by AP-M9-W12 Slices 2–6; not deployed or qualified
+all four fixture profiles implemented by AP-M9-W12 Slices 2–6; Candidate Source platform and
+fourth-fixture qualification passed at `efd0d009490821e7d15bab067d32e6431068c493`, and Accepted
+Source platform and fourth-fixture qualification passed at
+`366c7bfe4a126869a867498acc282da834958ec1`; no real application is qualified
 
 Requirements: AP-PR-002, AP-PR-003, AP-PR-007, AP-PR-009, AP-PR-011, AP-PR-012,
 AP-QR-001 through AP-QR-004, AP-QR-006 through AP-QR-009

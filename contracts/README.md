@@ -9,7 +9,10 @@ AP-M9-W11 qualified the platform and fixtures using Version 2 from Accepted Sour
 Version 3 complete attachment-set schemas, all-fixture handoff compatibility, compatibility
 loader, canonical vectors, relationship validation, every-target readback, and atomic Version 2
 registration projection are implemented for AP-M9-W12. No fourth-fixture, real Application
-Adoption, or production qualification is implied.
+Adoption, or production qualification is implied by repository implementation alone. Candidate and
+Accepted platform plus separate fourth-fixture qualification subsequently passed at the exact
+revisions named by the active W12 plan; no real Application Adoption or production qualification is
+implied by those results.
 
 The `contracts/` directory defines the versioned data exchanged between platform components,
 operators, and applications. It answers four questions:

@@ -3,10 +3,13 @@
 Status: AP-M9-W12 application-neutral staging handoff; the closed staging target-stage readback is
 implemented by Slice 1; ADR-017 Version 3 complete attachment-set contracts are implemented by
 Slice 2, atomic multi-target projection is implemented by Slice 3, and the fourth fixture
-application is implemented by Slice 4; Slice 5 implements its separate qualification interface but
-has not run its Candidate or Accepted operation; Slice 6 implements the generic Application Handoff
-Request compiler and fixture-deployment decomposition; no real application is selected or authorized
-until matching authority exists in both repositories
+application is implemented by Slice 4; Slice 5 implements its separate qualification interface;
+Slice 6 implements the generic Application Handoff Request compiler and fixture-deployment
+decomposition. Candidate Source platform and fourth-fixture qualification passed at
+`efd0d009490821e7d15bab067d32e6431068c493`, and Accepted Source platform and fourth-fixture
+qualification passed at `366c7bfe4a126869a867498acc282da834958ec1`. Application-owned Slice 7 is
+next; no real application is selected or authorized until matching authority exists in both
+repositories
 
 This runbook explains how a real application will join one deployed App Platform environment after
 the application repository has approved its own adoption requirements, architecture, migration,
@@ -21,10 +24,11 @@ operations and produce the application side of the handoff.
 
 ## Current readiness boundary
 
-AP-M9-W11 completed Accepted Source staging platform and fixture qualification at
-`b43333756b509d0f35cb82938a13f6abc459f7c4`. AP-M9-W12 now permits selection of one real staging
-application only through matching platform and application-repository authority. Before using this
-procedure, all of these must be true:
+AP-M9-W11 completed its Accepted Source staging platform and three-fixture qualification at
+`b43333756b509d0f35cb82938a13f6abc459f7c4`. AP-M9-W12 platform and fourth-fixture prerequisites
+subsequently passed from Candidate and Accepted Source. W12 now permits selection of one real
+staging application only through matching platform and application-repository authority. Before
+using this procedure, all of these must be true:
 
 - the selected Platform Environment is deployed and qualified under the required Source Authority;
 - the application repository has accepted its own adoption and rollback plan;
@@ -41,12 +45,13 @@ procedure, all of these must be true:
   Accepted Source platform qualification, complete fourth-fixture handoff, two target references,
   and active Registration Generation without replacing platform qualification status.
 
-These are the remaining fixture-qualification and cross-owner prerequisites in W12. Stop before
-a real deployment until the ordered slices merge, the complete repository gate passes, and the
-separate fixture result is readable. The operator accepts a complete V2 family by default or one
-explicitly selected complete V3 family. W12 fixture operations explicitly select V3 for all four
-profiles; the existing three are root-only. The fourth fixture is implemented in the repository, but
-that implementation is not provider-backed or Live qualification evidence.
+The platform and fixture prerequisites above are complete at the named Accepted Source revision.
+Stop before a real deployment until the application repository accepts and implements Slice 7,
+the complete application repository gate passes, and both owners authorize Candidate Qualification.
+The operator accepts a complete V2 family by default or one explicitly selected complete V3 family.
+W12 fixture operations explicitly select V3 for all four profiles; the existing three are root-only.
+The named Candidate and Accepted results qualify only the platform and fixtures; they are not real
+Application Adoption evidence.
 
 ## Ownership through the handoff
 
@@ -85,10 +90,34 @@ The identifier binds all of these values:
   `urn:comfforts:app-platform:audience:<application-id>` when identity delivery is enabled; and
 - application ownership within every complete Registration Generation.
 
-The Cloud Run service name may differ from `application_id`. The target reference records the
-actual project number, region, and service name, while the required service label proves which
-application owns that target. Do not change an identifier to represent an application release,
-Cloud Run revision, environment, display name, or catalogue title.
+The Cloud Run service name and `application_id` are different identifiers, although an owner may
+choose the same text for both in a single-service application. `application_id` never points to a
+service. The root attachment's `resource_reference` selects the root service, and each additional
+attachment's `resource_reference` selects its additional service. An application may own one
+service or several independently deployed services. Each selected service keeps its own provider
+name; the handoff identifies it by exact project number, region, and service name, while the
+required `application_id` service label proves that every selected service belongs to the same
+application. Do not change the application identifier to represent a service, release, Cloud Run
+revision, environment, display name, or catalogue title.
+
+## Distinguish the application, services, targets, and attachments
+
+These terms are different and must not be used interchangeably:
+
+| Term | Exact meaning |
+| --- | --- |
+| Registered Application | One platform lifecycle unit with one stable `application_id`, route prefix, admission policy, Identity Delivery policy, assertion audience, catalogue entry, and detach/retire state. It remains one application regardless of how many Cloud Run services it uses. |
+| Cloud Run service | One application-owned deployed runtime. Its provider service name identifies the runtime; it does not create a platform application, attachment, or route by itself. |
+| Target | The exact Cloud Run service reference and platform-required posture compiled into the Application Attachment Bundle. One target names one service. |
+| Attachment | One stable `attachment_id` that binds one target to one application-relative mount and forwarding mode. An attachment is a routing record inside the Registered Application, not another application and not a second state owner. |
+| Required root attachment | The one mandatory attachment mounted at `/`. It supplies the default service for the application route and must appear in every initial or updated handoff. |
+| Optional additional attachment | One of zero through fifteen extra attachments in the same Registered Application. Each maps a distinct selected Cloud Run service to a unique, more-specific application-relative mount such as `/api` or `/ai`. |
+
+The platform does not inspect Application State to discover Cloud Run services, infer a backend
+from a frontend, or construct names such as `<application-id>-fe` and `<application-id>-be`. The
+Application Owner deploys the selected services and explicitly returns the exact service-to-mount
+mapping. A single-service application returns only the required root attachment. A multi-service
+application returns the required root plus the complete additional-attachment set.
 
 ## Select admission and identity delivery
 
@@ -159,17 +188,21 @@ Inspect the generated Platform Integration Bundle. Give its exact file content a
 Application Owner through an application-approved private handoff. It is non-secret, but it is
 environment-, generation-, application-, and source-bound and must not be edited.
 
-`HANDOFF_VERSION=3` makes this command write a Version 3 bundle that declares one required root
-attachment and at most fifteen optional additional attachments. Omitting it retains the Version 2
-default used by the three qualified fixtures. The platform bundle remains application-scoped; it
-does not prescribe service names, attachment IDs, optional mount paths, or an application
-architecture.
+`HANDOFF_VERSION=3` makes this command write a Version 3 bundle that declares the attachment
+contract: the application must return one root attachment and may return at most fifteen additional
+attachments. The bundle does not list the application's Cloud Run services or assign attachment
+IDs and mounts. Omitting `HANDOFF_VERSION=3` retains the Version 2 single-target compatibility
+default. The application-scoped bundle supplies platform-owned posture only; the Application Owner
+chooses the selected service names, stable attachment IDs, additional mounts, forwarding modes, and
+application architecture.
 
 ## Deploy the application-owned Cloud Run services
 
-The application repository consumes the bundle and deploys one or more runtimes through its own
-exact plan, state, approval, and readback. Every resulting Cloud Run service must satisfy all of
-these conditions independently:
+The application repository consumes the bundle and deploys or reconciles its Cloud Run services
+through its own exact plan, state, approval, and readback. Only services deliberately returned in
+the handoff become platform targets. Every returned Cloud Run service must satisfy all of these
+conditions independently; one compliant frontend does not make its backend or any other service
+compliant:
 
 - use the application project ID and provider-assigned project number from the bundle;
 - run in the bundle's exact region;
@@ -195,11 +228,15 @@ audience in both places checked by platform readback:
 For public Identity Delivery `none`, both values are absent. Do not invent an audience, use another
 application's audience, or use the Cloud Run invocation-token audience as Visitor identity.
 
-The application returns one Version 1 Application Handoff Request. It contains its exact
+The application returns one Version 1 Application Handoff Request for the entire Registered
+Application, not one request per Cloud Run service. It contains the exact
 `application_source_revision`, monotonic `attachment_revision`, catalogue visibility/title/summary,
-and a required `root_attachment` with stable `attachment_id`, Cloud Run `resource_reference`, root
-`mount_path=/`, and forwarding mode. It may also contain a complete `additional_attachments` array
-sorted by stable unique `attachment_id`; each entry contains the same four attachment-owned facts.
+and one required `root_attachment`. That root entry binds its stable `attachment_id` to one exact
+Cloud Run `resource_reference`, `mount_path=/`, and forwarding mode. When the application exposes
+other services directly through the Shared Edge, the request also contains
+`additional_attachments`. Each additional entry binds one different stable `attachment_id` to one
+different Cloud Run resource reference, one unique more-specific mount, and one forwarding mode.
+The array is sorted by `attachment_id`.
 A canonical Cloud Run resource reference is:
 
 ```text
@@ -208,8 +245,16 @@ urn:comfforts:app-platform:gcp:cloud-run:<project-number>:<region>:<service-name
 
 The request does not repeat platform-owned project, network, ingress, caller, audience, Admission
 Mode, or Identity Delivery posture. Duplicate IDs, resource references, or mounts are invalid;
-additional IDs cannot reuse the root ID; and at most fifteen additional entries are allowed.
-Omitting the optional array is a valid root-only handoff.
+an additional ID cannot reuse the root ID, and an additional mount cannot replace or duplicate the
+root `/` mount. At most fifteen additional entries are allowed.
+
+`additional_attachments` is a complete desired set, not an append/remove patch. On every update:
+
+- always return the root attachment, even when only a backend changed;
+- return every desired additional attachment, including unchanged services;
+- omit the array only when the desired successor is intentionally root-only; and
+- understand that omitting one formerly registered additional entry removes that mapping from the
+  proposed successor set; it does not destroy the omitted Cloud Run service.
 
 Transfer the canonical request beside the exact integration bundle, then run the generic compiler
 from this repository:
@@ -229,24 +274,35 @@ make application-handoff \
 Both commands perform no source, credential, Terraform, provider, or network discovery.
 `application-handoff-check` derives platform-owned posture and runs the generic compiler without
 writing files. Resolve every reported blocker, then use the same exact inputs for
-`application-handoff`; publication repeats the compiler path, creates the complete Version 3
-Application Attachment Bundle and registration intent, validates their relationship, writes all
-canonical files atomically beneath private operator state, and stops. Inspect the printed files
-without editing them. Only the later `platform-register` operation reads live targets or activates
-a route.
+`application-handoff`; publication repeats the compiler path and creates two complementary Version
+3 documents. The Application Attachment Bundle contains the root target plus each additional
+target. The registration intent contains the root attachment ID and `/` binding plus each
+additional attachment ID, mount, and forwarding mode. The additional ID sets must match exactly:
+no target may lack a binding, and no binding may lack a target. The compiler validates that
+relationship, writes all canonical files atomically beneath private operator state, and stops.
+Inspect the printed files without editing them. Only the later `platform-register` operation reads
+the live Cloud Run services or activates the route mappings.
 
-A separately deployed frontend and backend remain one Registered Application. A representative
-shape is:
+A separately deployed frontend, API, and AI service remain one Registered Application. For an
+application registered at `/finance-assistant`, a representative mapping is:
 
-| Attachment ID | Application-owned target | Application-relative mount |
-| --- | --- | --- |
-| required `web` root | frontend Cloud Run service | `/` |
-| optional additional `api` | backend Cloud Run service | `/api` |
+| Attachment role and ID | Exact application-owned Cloud Run service | Application-relative mount | External request selection |
+| --- | --- | --- | --- |
+| required root `web` | `finance-assistant-fe` | `/` | `/finance-assistant` and every path not claimed by a more-specific attachment |
+| optional additional `api` | `finance-assistant-be` | `/api` | `/finance-assistant/api` and `/finance-assistant/api/...` |
+| optional additional `ai` | `finance-assistant-ai` | `/ai` | `/finance-assistant/ai` and `/finance-assistant/ai/...` |
 
-The application chooses these identifiers. Longest segment-bounded mount selection sends `/api`
-and its subpaths to `api` while `/apix` remains on the required root `web` attachment. Do not
-create a second application merely to represent the backend, and do not require the frontend to
-proxy it unless the application's own architecture deliberately chooses that pattern.
+These service names and attachment IDs are illustrative; the Application Owner chooses the real
+values and returns the exact mapping. Mounts are relative to the application's registered route,
+not global platform paths. Longest segment-bounded selection sends `/finance-assistant/api` to the
+`api` service and `/finance-assistant/ai` to the `ai` service, while
+`/finance-assistant/apix` remains on the root `web` service. The selected forwarding mode then
+decides whether the service receives the complete external path, the path without the application
+prefix, or the path without both the application prefix and selected attachment mount.
+
+Do not create a second Registered Application merely to represent a backend or AI service. Do not
+hide an additional service behind the root frontend unless the application's own architecture
+deliberately chooses frontend proxying instead of a direct platform attachment.
 
 The required root and all optional additional attachments in the initial Version 3 family share
 the application project, region, Shared VPC connection, owner, edge caller, Admission Mode,
@@ -263,13 +319,16 @@ Identity Delivery and unlisted catalogue visibility. Its single independent Appl
 owns the required `web` frontend Cloud Run target at `/` and a distinct dummy `api` backend target
 at `/api`.
 
-Run its implemented `fixture-qualify` interface separately from `platform-qualify`. The qualifier binds
-the exact readable platform result, fixture source, Version 3 handoff, both targets, and active
+Run its implemented `fixture-qualify` interface separately from `platform-qualify`. For a new source
+revision or generation, first deploy and register all four fixture Version 3 handoffs, then run
+`platform-qualify` for the original public, authenticated, and restricted suite, and finally run
+`fixture-qualify` for `fixture-multi-attachment` against that exact readable platform result. The
+qualifier binds the exact readable platform result, fixture source, Version 3 handoff, both targets, and active
 Registration Generation; it records separate least-data fixture evidence and status. It does not
 rerun the three-fixture platform suite, change platform qualification status, exercise member
 lifecycle, or qualify Finance Assistant. Real-application adoption requires both exact results and
 cannot use either as a substitute for the other.
-The fourth fixture may remain active while `platform-qualify` selects only the original three; its
+The fourth fixture remains active while `platform-qualify` selects only the original three; its
 registration neither enters nor blocks that platform-wide result.
 
 ## Build application identity and permissions
@@ -361,13 +420,14 @@ make platform-register \
   REGISTRATION_INTENT=/private/path/registration-intent.v3.json
 ```
 
-Registration must verify the current platform generation, the required root and its `/` binding,
-the exact equality of optional additional target and binding IDs, the connected project, and every service's environment label, project, region,
+Registration must verify the current platform generation, the required root target and `/` binding,
+the exact equality of additional target and binding IDs, unique mounts and resource references,
+the connected project, and each selected Cloud Run service's environment label, project, region,
 ownership labels, internal ingress, Shared VPC posture, all-traffic egress, edge-caller IAM,
-identity audience, and readiness before projecting the set into the existing Version 2
-Application Registration and publishing one complete immutable Registration Generation. One
-failed target activates no subset. A prepared bundle or successful application deployment alone
-does not make a route active.
+identity audience, and readiness. Only then may it project the complete set into the existing
+Version 2 Application Registration and publish one immutable Registration Generation. If any one
+service or relationship fails, none of the root or additional mappings activate. A prepared bundle
+or successful application deployment alone does not make a route active.
 
 After activation, inspect platform status and every application mount. Verify longest-match
 selection, anonymous, login, restricted membership, and application permission behavior applicable
@@ -376,10 +436,11 @@ ordinary Visitors.
 
 ## Update, detach, destroy, or retire
 
-- An application release remains application-owned. Produce a new complete attachment bundle and
-  registration intent when its source revision, any target, attachment membership, mount, or
-  integration binding changes. Always include the root. When optional attachments exist, include
-  every unchanged optional entry and register root plus optionals atomically.
+- An application release remains application-owned. Produce a new complete handoff family when its
+  source revision, any selected Cloud Run service, attachment membership, mount, forwarding mode,
+  or integration binding changes. There is no partial attachment update: always include the root
+  and every desired additional entry, including unchanged entries, and register the full set
+  atomically.
 - Run `platform-detach` before destroying or replacing a currently registered target. Detachment
   suspends routing while preserving the application ID and route.
 - Destroy application assets only through the application repository after detachment is read back.
@@ -395,10 +456,12 @@ be detached, and its Application Owner must complete the separately governed app
 
 - The application repository owns and records its adoption approval, plans, state, and rollback.
 - `application_id` is stable and matches every contract and Cloud Run ownership label.
-- The required root attachment is present and bound to `/`; the optional additional attributes are
-  both absent or contain the exact same unique IDs and complete desired additional set.
-- Every target's project connection, network, subnet, environment label, ingress, egress, IAM,
-  service readiness, and audience pass platform readback.
+- The required root attachment maps one exact Cloud Run service to `/` and is present in every
+  handoff; each additional attachment maps one distinct service to one unique more-specific mount.
+- The optional additional target and binding attributes are both absent for an intentional
+  root-only application or contain the exact same unique IDs and complete desired additional set.
+- Every selected service's project connection, network, subnet, environment label, ingress, egress,
+  IAM, readiness, and audience pass platform readback independently.
 - The selected real application's exact Candidate Source revision passed Candidate Qualification
   with `environment=qualification` before its Accepted Source targets were reconciled with
   `environment=staging` and the release gate was repeated.

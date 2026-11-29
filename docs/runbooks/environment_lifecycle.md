@@ -4,12 +4,12 @@ Use this runbook to deploy, inspect, qualify, and remove one App Platform enviro
 environment is one isolated staging or production deployment with its own hostname, cloud project,
 state, identity, OAuth client, DNS and TLS resources, application registrations, and evidence.
 
-> **Current staging boundary:** The Version 2 staging platform and all three cross-project fixtures
-> are qualified from Accepted Source at
-> `b43333756b509d0f35cb82938a13f6abc459f7c4`. The fourth multi-attachment fixture is implemented in
-> the repository with a separate qualification command, but it is not deployed or qualified;
-> Candidate then Accepted qualification remain next. Real-application adoption, platform
-> destruction/recovery, and read-only production readiness remain later work.
+> **Current staging boundary:** The platform and four-fixture Version 3 operation passed
+> Candidate Source platform and separate fourth-fixture qualification at
+> `efd0d009490821e7d15bab067d32e6431068c493`, then passed the same separate Accepted Source gates at
+> `366c7bfe4a126869a867498acc282da834958ec1`. These results do not qualify a real application.
+> Application-owned Slice 7 and its Candidate Qualification are next; joint Accepted Source adoption,
+> platform destruction/recovery, and read-only production readiness remain later work.
 
 | Environment | Intended hostname | Current operating boundary |
 | --- | --- | --- |
@@ -337,8 +337,10 @@ authorization. The platform and application exchange non-secret, digest-bound bu
 
 > **Real-application complete-set boundary:** The commands below retain Version 2 single-target
 > compatibility and implement the repository-tested Version 3 atomic adapter for
-> one required root plus up to fifteen optional additional targets. Do not begin a real adoption
-> until the fourth-fixture and fixture-qualification slices merge and pass their required gates.
+> one required root plus up to fifteen optional additional targets. The fourth-fixture implementation
+> and its Candidate and Accepted qualification gates are complete. Do not begin a real adoption
+> until the selected application repository accepts and implements Slice 7 and both owners authorize
+> its Candidate Qualification.
 > All four W12 fixture operations use Version 3. The three original fixtures are root-only and
 > retain explicit Version 2 compatibility; the plural fixture requires Version 3.
 
@@ -883,7 +885,8 @@ remain separate from accepted results and cannot qualify production. Freeze the 
 that passed both platform qualification and the separate fourth-fixture qualification before
 opening its cumulative pull request to `main`. After that merge, repeat the same four-fixture
 Version 3 deployment, platform qualification, and separate fourth-fixture qualification from
-clean current `main` using the default Accepted Source.
+clean current `main` using the default Accepted Source. Those W12 gates passed at the revisions
+named in the current staging boundary above.
 
 Only one staging operation may run at a time because candidate and accepted operations target the
 same staging environment.
@@ -896,9 +899,10 @@ application behavior. It is authenticated with required Identity Delivery and an
 unlisted catalogue entry. One independent fixture state root owns two Cloud Run services: the
 required `web` frontend mounted at `/` and a distinct dummy `api` backend mounted at `/api`.
 
-The command below is implemented but must run only after its contract, registration, fixture, and
-qualification slices merge to the integration branch and a separately authorized operation has
-deployed and registered the fourth fixture:
+The command below is implemented and its W12 Candidate and Accepted operations have passed. For a
+later source revision or generation, run it only after a separately authorized operation has
+deployed and registered the fourth fixture and `platform-qualify` has produced the exact readable
+platform result:
 
 ```bash
 make fixture-qualify \
@@ -907,8 +911,8 @@ make fixture-qualify \
   APPLICATION_ID=fixture-multi-attachment
 ```
 
-Run it only after the Accepted Source platform qualification remains exactly readable and the fourth
-fixture has been deployed through its own state, handed off with one complete Version 3 family,
+Run it only after the selected Source Authority's platform qualification remains exactly readable
+and the fourth fixture has been deployed through its own state, handed off with one complete Version 3 family,
 registered, and read back. The qualifier proves authenticated login and verified identity at the
 fixture root and `/api`, `/apix` selection of the frontend, target-specific response markers,
 direct-origin denial for both services, and refusal of an invalid or unavailable target without a

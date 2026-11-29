@@ -1,10 +1,13 @@
 # <u>App Platform product requirements</u>
 
-Version 0.12 | Status: requirements authority through the AP-M9 operator lifecycle; ADR-015 is
-implemented; ADR-017 and Version 3 fixture compatibility are implemented for AP-M9-W12; AP-M9-W11 Accepted Source staging
-platform and fixture qualification completed at
-`b43333756b509d0f35cb82938a13f6abc459f7c4`; real-application adoption, destructive recovery, and
-production readiness remain W12, W13, and W14 work
+Version 0.13 | Status: requirements authority through the AP-M9 operator lifecycle; ADR-015 is
+implemented; ADR-017 and Version 3 fixture compatibility are implemented for AP-M9-W12; AP-M9-W11
+Accepted Source staging platform and fixture qualification completed at
+`b43333756b509d0f35cb82938a13f6abc459f7c4`; W12 Candidate and Accepted platform and separate
+fourth-fixture qualification subsequently passed, most recently at Accepted Source revision
+`366c7bfe4a126869a867498acc282da834958ec1`; real-application adoption, destructive recovery, and
+production readiness remain W12, W13, and W14 work, with application-owned Slice 7 and joint Slice
+8 still open inside W12
 
 This document defines what Comfforts App Platform must provide and the ownership boundaries it must
 preserve. It is authoritative for the platform project only. It does not change a consuming

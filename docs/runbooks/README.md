@@ -19,8 +19,9 @@ evaluation gates. Every external mutation still requires the approval named by i
   application identifier, Version 3 complete attachment set, per-target Cloud Run posture,
   verified identity consumption, and application-owned permission boundary. It does not authorize
   an application operation until a named application completes matching authority in its own
-  repository, the environment-label, contract, and atomic multi-target platform blockers close,
-  and the separate fourth-fixture qualification passes without replacing platform qualification.
+  repository, implements Slice 7, and passes Candidate Qualification. The platform implementation
+  blockers and separate fourth-fixture gates are complete, but neither substitutes for the selected
+  application's authority or Candidate result.
 - [Historical AP-M8 qualification deployment](qualification_deployment.md) preserves the
   superseded manifest-driven procedure. It is excluded from the active reading order and provides
   no current action authority.

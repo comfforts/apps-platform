@@ -1,11 +1,11 @@
 # App Platform implementation plan index
 
-Version 0.14 | Status: canonical plan router through AP-M9-W14; AP-M9-W11 Accepted Source
-qualification complete; AP-M9-W12 target-stage validation, Version 3 contracts, and atomic
-multi-target projection plus the fourth fixture application, all-fixture Version 3 compatibility,
-and separate qualification interface implemented; Candidate readiness preserves closed catalogue
-policy and the original three-fixture platform suite;
-Candidate/Accepted fixture qualification operations and real-application adoption are next
+Version 0.15 | Status: canonical plan router through AP-M9-W14; AP-M9-W11 release qualification
+complete; AP-M9-W12 integration revision `efd0d009490821e7d15bab067d32e6431068c493` passed
+platform/fixture candidate qualification through `platform-qualify` and separate `fixture-qualify`,
+and main revision `366c7bfe4a126869a867498acc282da834958ec1` passed platform/fixture release
+qualification through the same commands. Live-application qualification remains pending:
+application-owned Slice 7 supplies its Candidate gate, and Slice 8 owns its release gate
 
 This directory is the canonical router for App Platform delivery plans. Requirements and accepted
 architecture decisions define required behavior and durable choices. A delivery plan defines how a
@@ -52,7 +52,7 @@ provenance and cannot override either current plan.
 | AP-M9-W1 through AP-M9-W9 | Implemented; W9 candidate-qualified under the Version 1 predecessor model | [AP-M9 milestone plan](ap_m9/000-m9_interactive_platform_lifecycle.md) |
 | AP-M9-W10 | Complete; all seven slices merged and Version 2 Candidate Source qualified before the cumulative merge to `main` | [Platform Member Directory and explicit Identity Delivery](ap_m9/w10_platform_member_directory.md) |
 | AP-M9-W11 | Complete; Accepted Source staging platform and fixture qualification passed at `b43333756b509d0f35cb82938a13f6abc459f7c4` | [AP-M9 milestone plan](ap_m9/000-m9_interactive_platform_lifecycle.md#ap-m9-w11--accepted-source-staging-deployment-and-qualification--complete) |
-| AP-M9-W12 | In progress; Slices 1–6 implement target readiness, Version 3 contracts, atomic registration projection, the fourth fixture application, all-fixture Version 3 compatibility, generic handoff compilation, and separate fixture qualification; Candidate/Accepted fixture operations are next | [Real-application staging adoption](ap_m9/w12_real_application_staging_adoption.md) |
+| AP-M9-W12 | In progress; platform/fixture candidate qualification passed at `efd0d009…` and release qualification passed at `366c7bfe…`; live-application qualification remains pending, with its Candidate gate closing Slice 7 and its release gate owned by Slice 8 | [Real-application staging adoption](ap_m9/w12_real_application_staging_adoption.md) |
 | AP-M9-W13 | Planned platform destruction, recovery, reattachment, and requalification | [AP-M9 milestone plan](ap_m9/000-m9_interactive_platform_lifecycle.md#ap-m9-w13--platform-destruction-recovery-and-requalification) |
 | AP-M9-W14 | Planned read-only production readiness and ownership handoff | [AP-M9 milestone plan](ap_m9/000-m9_interactive_platform_lifecycle.md#ap-m9-w14--production-readiness-and-ownership-handoff) |
 

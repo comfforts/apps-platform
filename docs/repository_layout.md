@@ -1,11 +1,15 @@
 # App Platform repository layout
 
-Version 2.26 | Status: canonical dedicated repository; ADR-015 implemented and Candidate-qualified
+Version 2.27 | Status: canonical dedicated repository; ADR-015 implemented and Candidate-qualified
 by AP-M9-W10; AP-M9-W11 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; AP-M9-W12 target-stage validation, ADR-017 Version 3
 contracts, atomic multi-target projection, the fourth fixture application, its separate
 qualification module, all-fixture Version 3 compatibility, and the split integration/handoff checks
-are implemented, while Live fixture qualification and later slices remain planned
+are implemented. Integration-branch revision `efd0d009490821e7d15bab067d32e6431068c493` passed
+platform/fixture candidate qualification through `platform-qualify` and separate `fixture-qualify`;
+main revision `366c7bfe4a126869a867498acc282da834958ec1` passed platform/fixture release
+qualification through the same commands. Live-application qualification has not run;
+application-owned Candidate Qualification and joint release qualification remain planned
 
 Paths are relative to the dedicated repository root. A path records ownership; it does not grant
 permission to create a resource or perform an external action.

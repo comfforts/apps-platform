@@ -1,12 +1,16 @@
 # <u>App Platform system design</u>
 
-Version 1.31 | Status: ADR-015 implemented and Candidate-qualified by AP-M9-W10; AP-M9-W11
+Version 1.32 | Status: ADR-015 implemented and Candidate-qualified by AP-M9-W10; AP-M9-W11
 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 Version 3 schemas, relationship validation,
 every-target readback, atomic Version 2 projection, and the fourth fixture application are
 implemented for AP-M9-W12 together with all-fixture Version 3 compatibility, the separate fixture
-qualification module, and distinct integration-readiness and handoff-compiler checks; its Live
-Candidate/Accepted operations and real-application adoption remain planned
+qualification module, and distinct integration-readiness and handoff-compiler checks.
+Integration-branch revision `efd0d009490821e7d15bab067d32e6431068c493` passed platform/fixture
+candidate qualification through `platform-qualify` and separate `fixture-qualify`; main revision
+`366c7bfe4a126869a867498acc282da834958ec1` passed platform/fixture release qualification through
+the same commands. Live-application qualification has not run; its Candidate gate in Slice 7 and
+release gate in Slice 8 remain planned
 
 This document defines the smallest logical design that can support the App Platform requirements
 and accepted architecture decisions. It is authoritative only inside the App Platform project. It

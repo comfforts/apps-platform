@@ -1,14 +1,16 @@
 # AP-M9-W12 · First real-application staging adoption qualification
 
-Version 0.14 | Status: in progress after Accepted Source staging platform and fixture qualification
-completed at `b43333756b509d0f35cb82938a13f6abc459f7c4`; Slices 1–6 implement target-stage validation,
-ADR-017 Version 3 contracts, atomic multi-target registration projection, and the fourth fixture
-application plus its separate qualification interface, then decompose fixture deployment from the
-application-neutral handoff compiler, make every fixture profile Version 3 compatible, and separate
-provider-backed integration readiness from the non-writing compiler check; no fourth-fixture
-Candidate or Accepted qualification has run, later
-slices remain planned, no real application is selected, and no
-external operation is authorized by this plan
+Version 0.15 | Status: in progress after platform Slices 1–6 implemented target-stage validation,
+ADR-017 Version 3 contracts, atomic multi-target registration projection, the fourth fixture and its
+separate qualifier, all-fixture Version 3 compatibility, and the application-neutral handoff
+compiler. Exact integration-branch revision `efd0d009490821e7d15bab067d32e6431068c493` passed
+platform/fixture candidate qualification through `platform-qualify` and separate `fixture-qualify`
+before the cumulative merge. Main revision `366c7bfe4a126869a867498acc282da834958ec1`
+then passed platform/fixture release qualification through the same two commands. Live-application
+qualification has not run. Application-owned Slice 7 and its Candidate Qualification are next;
+Slice 8 owns joint live-application release qualification. No real application is selected until
+matching authority exists in both repositories, and no external operation is authorized by this
+plan
 
 Requirements: AP-PR-001 through AP-PR-012; AP-QR-001 through AP-QR-009
 
@@ -143,12 +145,15 @@ Each slice is independently reviewable and passes focused tests plus `make check
 through 6 merge, Candidate-qualify the exact complete integration revision, freeze it, and open one
 cumulative pull request from `feat/real-application-staging-adoption` to `main`. Any later tracked
 change invalidates that qualification and requires the documented Candidate gate to run again.
-After the cumulative merge, repeat the fourth-fixture deployment and fixture-scoped qualification
-from clean Accepted Source before the application-owned Slice 7 or joint Slice 8 operation begins.
-Slice 7 remains in the selected application's repository. Slice 8 starts from updated clean `main`
-after both repositories have merged their implementation and is not merged back into the already
-closed integration branch. Five to eight coherent commits is a scope signal for each implementation
-slice, not a requirement to split an atomic change artificially.
+After the cumulative merge, main revision `366c7bfe4a126869a867498acc282da834958ec1`
+passed platform/fixture release qualification: `platform-qualify` covered the original
+three-fixture platform suite and separate `fixture-qualify` covered `fixture-multi-attachment`.
+That result is not live-application qualification. Slice 7 remains in the selected application's
+repository and includes its Candidate Qualification before merge. Slice 8 starts from updated clean
+`main` only after both repositories have merged their implementation and that Candidate result is
+readable; it owns joint live-application release qualification and is not merged back into the
+already closed integration branch. Five to eight coherent commits is a scope signal for each
+implementation slice, not a requirement to split an atomic change artificially.
 
 ### Slice 1 · Environment-derived real-target readiness
 
@@ -322,8 +327,9 @@ Suggested platform branch: `evidence/multi-attachment-staging-adoption`
 
 Pull-request target: updated clean `main` after the cumulative integration pull request merges
 
-Only after Slices 1 through 7 merge, the separate fourth-fixture qualification and real-application
-Candidate Qualification pass, and both owners deliberately authorize the operation, execute the
+Only after Slices 1 through 7 merge, the recorded separate fourth-fixture qualification remains
+readable, the real-application Candidate Qualification passes, and both owners deliberately
+authorize the operation, execute the
 Accepted Source release journey below. Record the least-data AP-EVAL-M9-10 release result in each
 repository under its own evidence rules. A discovered software defect returns to a reviewed fix
 slice and requires the candidate and release gates required by the changed revision to rerun; the

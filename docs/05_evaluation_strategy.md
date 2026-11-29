@@ -1,12 +1,17 @@
 # <u>App Platform evaluation strategy</u>
 
-Version 0.40 | Status: AP-M9-W10 Version 2 Candidate Source qualification complete; AP-M9-W11
+Version 0.41 | Status: AP-M9-W10 Version 2 Candidate Source qualification complete; AP-M9-W11
 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 Version 3 contract validation and atomic
 multi-target operator projection plus the fourth fixture application and separate qualifier are
 implemented for AP-M9-W12 with all-fixture Version 3 compatibility and distinct integration-readiness
-and handoff-compiler checks, while its Candidate/Accepted operations and AP-EVAL-M9-10 adoption
-remain next; destructive recovery and production readiness remain AP-EVAL-M9-11 and AP-EVAL-M9-12
+and handoff-compiler checks. Integration-branch revision
+`efd0d009490821e7d15bab067d32e6431068c493` passed platform/fixture candidate qualification through
+`platform-qualify` and separate `fixture-qualify`; main revision
+`366c7bfe4a126869a867498acc282da834958ec1` passed platform/fixture release qualification through
+the same commands. Live-application qualification has not run: application-owned Candidate
+Qualification and AP-EVAL-M9-10 joint release qualification remain next. Destructive recovery and
+production readiness remain AP-EVAL-M9-11 and AP-EVAL-M9-12
 
 This document preserves AP-EVAL-M3 through AP-EVAL-M7 and the historical unexecuted AP-EVAL-M8 and
 standalone AP-EVAL-M9 proposals. The active AP-EVAL-M9 definition at the end of this document owns
@@ -1810,8 +1815,9 @@ readable but do not substitute for the new source-bound Version 3 qualification 
 Repository evidence for the fourth fixture covers its closed runtime markers, one-root/two-service
 Terraform shape, complete Version 3 family, per-target status, two-target destruction readback, and
 the fixture-scoped qualifier's injected provider, browser, route, failed-target, and evidence seams.
-This is deterministic Fixture evidence only; the provider-backed result below remains unavailable
-until its separately authorized Candidate then Accepted operations.
+The separately authorized Candidate and Accepted provider-backed fixture results now supplement
+that deterministic Fixture evidence at the revisions named in this document's status. Neither
+result is Application Adoption evidence.
 
 Provider posture validation must also prove that the selected staging profile accepts only the
 closed target stages `qualification` and `staging`. Exercise both labels with fixture and real
@@ -1843,6 +1849,9 @@ with only `verification_keys_unavailable` in its diagnostic event.
 
 For the W12 fourth fixture, invoke `fixture-qualify` separately from `platform-qualify` after exact
 readback of the Accepted Source platform qualification and the active fourth-fixture registration.
+For any new revision or generation, deploy and register all four Version 3 fixture handoffs first,
+run `platform-qualify` for the original three-fixture suite, then run `fixture-qualify` against that
+exact platform result.
 Keep the fourth fixture active while the platform-wide reader selects and evaluates only the
 original public, authenticated, and restricted fixtures. Prove that the additional registration
 does not enter or block their platform result, and that a changed closed catalogue visibility is

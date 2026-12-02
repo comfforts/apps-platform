@@ -370,3 +370,120 @@ retention-policy refusal, unknown-resource refusal, export-before-purge behavior
 and idempotent readback. Live evidence must identify the reviewed buckets by immutable provider
 identity and prove either their approved retention posture or their completed purge without
 touching the platform-state bucket or dedicated fixture-project state.
+
+## <u>Trusted client classification for per-client edge limits</u>
+
+### Problem
+
+The Shared Edge bounded-abuse profile defines per-client request, login-start, and streaming
+limits keyed by a trusted client key. The runtime reads that key only from a
+server-authenticated ASGI extension, `comfforts.trusted_client`, through
+`ScopeTrustedClientClassifier` in `edge/_proxy.py`. The live composition in `edge/live.py` installs
+that classifier, but no deployed component populates the extension: Uvicorn does not, and only
+deterministic tests supply it. Every live request therefore has no client key.
+
+The design states that only the instance-wide cap applies when trusted client metadata is
+unavailable. In the current deployment that fallback is the permanent behavior, not an exception:
+
+- the 120-per-minute per-client request bucket, the 10-per-10-minutes login-start bucket, and the
+  four-streams-per-client cap are never evaluated live;
+- one client can exhaust the shared 600-per-minute instance bucket and cause closed `429`
+  responses for every visitor served by that instance; and
+- login starts have no live per-client throttle.
+
+The evaluation strategy lists per-client rates and bursts among the qualified limits. That evidence
+is Fixture-level only and must not be read as a Live property until a real key source exists.
+
+### Proposed review
+
+Decide where a trustworthy client key can come from in the deployed ingress path and whether the
+per-client limits should remain part of the claimed profile:
+
+- evaluate load-balancer-authenticated metadata that the external Application Load Balancer and
+  Cloud Run can actually deliver, including how a client address or derived value reaches the
+  container and which hops may append or rewrite it;
+- define an exact parser that accepts only the trusted hop's value and never a visitor-supplied
+  `X-Forwarded-For`, `Forwarded`, or custom header;
+- keep the derived key opaque, bounded, short-lived, and unlogged, consistent with the existing
+  design;
+- compare an edge-local key with a provider control such as a load-balancer security policy, and
+  record cost, availability, and ownership for either choice; and
+- if no trustworthy source is selected, correct the design and evaluation documents so that
+  per-client limits are recorded as planned or Fixture-only rather than as deployed behavior.
+
+### Product and safety boundaries
+
+- A client key is an abuse-control label only. It never identifies a visitor, establishes
+  identity, or affects admission or routing.
+- Absence or rejection of trusted metadata must continue to fail toward the instance-wide cap,
+  never toward unlimited admission.
+- Do not trust any request header a visitor can set, and do not log or persist raw client
+  addresses or derived keys.
+- Do not add a distributed rate-limit store, WAF, or new billable service without measured need,
+  explicit cost review, and the applicable authority.
+
+### Completion evidence
+
+Deterministic tests must cover the accepted metadata shape, spoofed and duplicated forwarding
+headers, malformed and oversized values, absence of metadata, and per-client isolation under
+instance-bucket pressure. Live staging evidence must show that two distinct clients receive
+independent per-client buckets, that a spoofed forwarding header does not change the key, and
+that the login-start limit applies. Until then, documentation must state that only the instance
+cap is active in deployed environments.
+
+## <u>Shared-origin browser isolation between applications</u>
+
+### Problem
+
+Every registered application is served under one platform hostname and is selected by route
+prefix, for example `apps-staging.comfforts.com/<route-prefix>`. All applications therefore share
+one browser origin. AP-TM-009 addresses server-side lateral movement through routes, audiences,
+attachments, IAM, and Platform State, but it does not address what one application's browser code
+can do to another application on the same origin:
+
+- script served by one application can issue same-origin requests to another application's route
+  with the visitor's platform session cookie, and the Shared Edge then attaches the other
+  application's identity assertion to those requests;
+- script can read the other application's non-`HttpOnly` cookies and use its same-origin storage,
+  and can open or frame its pages without cross-origin restrictions; and
+- an application can set `Path=/` cookies that the Shared Edge forwards to every application,
+  because only the two platform cookies are filtered from forwarded `Cookie` headers.
+
+Fixture applications are platform-owned, so this has not been an active risk. AP-M9-W12 adopts the
+first independently owned application, after which a vulnerability or compromise in one
+application can affect visitors' sessions in another.
+
+### Proposed product and architecture review
+
+Record the residual risk in the threat model and select proportionate controls before a second
+independently owned application is admitted. The review should compare at least:
+
+- per-application subdomains, with the platform session, OIDC callback, and catalogue redesigned
+  for a cross-origin model;
+- keeping the shared origin with edge-enforced response headers, such as framing restrictions and
+  per-application cookie path scoping or rewriting;
+- edge-side request checks that reject cross-application requests identified by `Sec-Fetch-Site`,
+  `Origin`, or `Referer` where they are reliable, and their failure behavior when absent; and
+- an explicit application-onboarding requirement that applications scope their own cookies to
+  their route prefix and avoid storing secrets in origin-wide browser storage.
+
+Each option must state which cross-application effects it removes, which remain, and its impact
+on DNS, TLS, OAuth callbacks, the catalogue, existing registrations, and application adoption.
+
+### Product and safety boundaries
+
+- Do not weaken existing platform cookie protection, identity-header stripping, assertion
+  audiences, or fail-closed admission while evaluating an alternative.
+- Edge header changes must not override an application's stricter security headers.
+- A change in origin model is an architecture decision and requires an accepted ADR, contract
+  review, and migration of every registration rather than a runtime-only switch.
+- Do not claim origin isolation from Fixture evidence or from server-side controls alone.
+
+### Completion evidence
+
+The review should produce a threat-model update naming the residual risk, an owner-approved
+decision, and a delivery proposal. Deterministic tests must cover the selected controls,
+including cross-application request rejection or scoping, cookie forwarding behavior, and
+framing restrictions. Live staging evidence must exercise a browser on the deployed hostname with
+two registered applications and show which cross-application effects are prevented and which
+remain documented.

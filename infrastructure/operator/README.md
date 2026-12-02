@@ -105,6 +105,13 @@ make platform-member-reactivate ENVIRONMENT=staging MEMBER_REFERENCE=pmr1_<64-lo
 make platform-member-remove ENVIRONMENT=staging MEMBER_REFERENCE=pmr1_<64-lowercase-hex>
 ```
 
+`platform-connect-project` owns the only confirmation for its provider mutations. Its gcloud
+adapter does not force global quiet mode and closes provider stdin so an unexpected nested prompt
+fails instead of hanging invisibly. The Cloud Run service agent's host-network viewer and
+application-subnet user grants remain separate: the project-level network-viewer binding is
+explicitly unconditional even when the host policy contains unrelated conditional bindings, and
+the subnet-user binding remains scoped to the one application subnet.
+
 Fixture status is read-only. Each returned application includes its active Registration
 Generation `catalogue_visibility` together with lifecycle, aggregate provider-target, per-
 attachment provider-target, and route readiness.

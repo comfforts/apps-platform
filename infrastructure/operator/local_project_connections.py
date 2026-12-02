@@ -51,15 +51,21 @@ class ProjectCommandError(RuntimeError):
     """One safe project-lifecycle command failure."""
 
     def __init__(self, code: str, command: Sequence[str]) -> None:
+        """Retain the bounded command shape while exposing only its stable code."""
+
         self.command = tuple(command)
         super().__init__(code)
 
 
 class LocalProjectConnectionStore:
     def __init__(self, filesystem: LocalFilesystem) -> None:
+        """Bind private operator-state storage for verified connection records."""
+
         self._filesystem = filesystem
 
     def write_connection(self, document: dict[str, object]) -> str:
+        """Canonically replace one environment/project connection and return its path."""
+
         environment = str(document["environment"])
         project_id = str(document["application_project_id"])
         relative = (
@@ -78,6 +84,8 @@ class LocalProjectConnectionStore:
         environment: str,
         project_id: str,
     ) -> ApplicationProjectConnection:
+        """Load one exact verified connection or reject missing or invalid state."""
+
         relative = (
             f"environments/{environment}/project-connections/"
             f"{project_id}.v1.json"
@@ -129,6 +137,8 @@ class LocalProjectConnectionStore:
         environment: str,
         project_number: str,
     ) -> ApplicationProjectConnection:
+        """Resolve one unique valid connection by project number or fail closed."""
+
         root = self._filesystem.state_path(
             f"environments/{environment}/project-connections"
         )
@@ -156,6 +166,13 @@ class GcloudApplicationProjectProvider:
         fixture_project_id: str,
         fixture_project_name: str,
     ) -> None:
+        """Bind one executable, SDK profile, working root, and fixture identity.
+
+        All paths are resolved before use. The fixture project ID and display name
+        are validated immediately so later provider calls cannot silently change
+        their target.
+        """
+
         self._executable = executable.resolve()
         self._configuration = cloud_sdk_configuration.resolve()
         self._working_root = working_root.resolve()
@@ -172,15 +189,25 @@ class GcloudApplicationProjectProvider:
         *arguments: str,
         check: bool = True,
     ) -> subprocess.CompletedProcess[str]:
+        """Run one bounded gcloud command without a nested confirmation prompt.
+
+        The configured SDK profile and working root are explicit, stdout and stderr
+        remain private to the adapter, and stdin is closed because lifecycle
+        confirmation belongs to the operator. A checked nonzero result raises a
+        safe ``ProjectCommandError``; unchecked callers receive the complete result
+        for closed readback handling.
+        """
+
         environment = dict(os.environ)
         environment["CLOUDSDK_CONFIG"] = str(self._configuration)
         completed = subprocess.run(
-            [str(self._executable), *arguments, "--quiet"],
+            [str(self._executable), *arguments],
             cwd=self._working_root,
             env=environment,
             check=False,
             capture_output=True,
             text=True,
+            stdin=subprocess.DEVNULL,
             timeout=120,
         )
         if check and completed.returncode != 0:
@@ -195,6 +222,8 @@ class GcloudApplicationProjectProvider:
         arguments: Sequence[str],
         stderr: str,
     ) -> str:
+        """Map one failed command and private stderr to a stable safe blocker."""
+
         prefixes = (
             (("projects", "create"), "FIXTURE_PROJECT_CREATE"),
             (("billing", "projects", "link"), "FIXTURE_PROJECT_BILLING_LINK"),
@@ -237,6 +266,8 @@ class GcloudApplicationProjectProvider:
         return f"{boundary}_FAILED"
 
     def _json(self, *arguments: str) -> object | None:
+        """Return decoded JSON, ``None`` on provider failure, or fail on invalid JSON."""
+
         completed = self._run(*arguments, "--format=json", check=False)
         if completed.returncode != 0:
             return None
@@ -315,6 +346,14 @@ class GcloudApplicationProjectProvider:
         )
 
     def read_project(self, project_id: str) -> ApplicationProjectReadback:
+        """Read the complete project, service, storage, and network posture.
+
+        Every provider read names its project or platform resource explicitly. A
+        missing or unreadable project returns ``exists=False``; malformed successful
+        JSON raises a safe command error. Fixture-only ownership, bucket, and
+        repository facts are read only for the configured fixture project.
+        """
+
         project = self._json("projects", "describe", project_id)
         if not isinstance(project, dict):
             return ApplicationProjectReadback(project_id, False)
@@ -582,6 +621,16 @@ class GcloudApplicationProjectProvider:
         )
 
     def connect_project(self, project_id: str, project_number: str) -> None:
+        """Attach one application project and grant its Cloud Run service agent.
+
+        The operation preserves an existing connection to the platform host, rejects
+        another Shared VPC owner, and otherwise associates the project. It then adds
+        an explicit unconditional host-network viewer binding and a bounded
+        application-subnet user binding for the project-number-derived Cloud Run
+        service agent. Provider failures raise a stable ``ProjectCommandError``;
+        lifecycle readback owns verification and connection-record publication.
+        """
+
         readback = self.read_project(project_id)
         if readback.host_project_id is None:
             self._run(
@@ -604,6 +653,7 @@ class GcloudApplicationProjectProvider:
             PLATFORM_PROJECT_ID,
             "--role=roles/compute.networkViewer",
             f"--member={member}",
+            "--condition=None",
         )
         self._run(
             "compute",

@@ -166,6 +166,11 @@ make platform-connect-project \
   APPLICATION_PROJECT_ID=<application-project-id>
 ```
 
+The operator confirmation is the only interactive approval in this step. The Cloud Run service
+agent receives an explicitly unconditional project-level network-viewer binding even when the host
+policy contains unrelated conditional bindings, plus a subnet-user binding scoped to the one
+application subnet.
+
 Read the deployed platform revision and active Registration Generation:
 
 ```bash

@@ -249,6 +249,11 @@ audience in both places checked by platform readback:
 - annotation `comfforts.com/identity-audience`; and
 - environment variable `APP_PLATFORM_ASSERTION_AUDIENCE`.
 
+Platform readback ignores unrelated application-owned environment entries, including secret-backed
+entries whose plaintext value is absent. The exact platform audience entry must occur once as a
+literal string. A missing, secret-backed, duplicated, conflicting, annotation-mismatched, or
+bundle-mismatched platform audience stops registration.
+
 For public Identity Delivery `none`, both values are absent. Do not invent an audience, use another
 application's audience, or use the Cloud Run invocation-token audience as Visitor identity.
 

@@ -330,8 +330,13 @@ Cloud Run target readback derives its closed target-stage policy from the select
 environment. For staging it accepts `environment=qualification` candidates and
 `environment=staging` releases for either fixture or real application projects, and reports
 `TARGET_ENVIRONMENT_LABEL_MISMATCH` for a missing or other label. Project ownership does not choose
-the stage. This readback is posture validation only; Candidate and Accepted Source evidence remain
-separate lifecycle gates.
+the stage. Environment readback inspects only the platform-owned
+`APP_PLATFORM_ASSERTION_AUDIENCE` entry and ignores unrelated application-owned entries, including
+secret-backed variables whose plaintext is not present in the Cloud Run response. For optional or
+required Identity Delivery, that exact entry must occur once as a literal string and match both the
+service-level audience annotation and bundle; a missing, secret-backed, duplicated, or conflicting
+platform audience fails closed. Public `none` may omit both audience surfaces. This readback is
+posture validation only; Candidate and Accepted Source evidence remain separate lifecycle gates.
 
 W8 implements exact revision readback, the closed qualification profile, redacted evidence,
 network fixtures, failure injection, reviewed rollback, separate destruction authority, and

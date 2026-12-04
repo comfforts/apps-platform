@@ -105,6 +105,13 @@ make platform-member-reactivate ENVIRONMENT=staging MEMBER_REFERENCE=pmr1_<64-lo
 make platform-member-remove ENVIRONMENT=staging MEMBER_REFERENCE=pmr1_<64-lowercase-hex>
 ```
 
+`platform-connect-project` owns the only confirmation for its provider mutations. Its gcloud
+adapter does not force global quiet mode and closes provider stdin so an unexpected nested prompt
+fails instead of hanging invisibly. The Cloud Run service agent's host-network viewer and
+application-subnet user grants remain separate: the project-level network-viewer binding is
+explicitly unconditional even when the host policy contains unrelated conditional bindings, and
+the subnet-user binding remains scoped to the one application subnet.
+
 Fixture status is read-only. Each returned application includes its active Registration
 Generation `catalogue_visibility` together with lifecycle, aggregate provider-target, per-
 attachment provider-target, and route readiness.
@@ -323,8 +330,13 @@ Cloud Run target readback derives its closed target-stage policy from the select
 environment. For staging it accepts `environment=qualification` candidates and
 `environment=staging` releases for either fixture or real application projects, and reports
 `TARGET_ENVIRONMENT_LABEL_MISMATCH` for a missing or other label. Project ownership does not choose
-the stage. This readback is posture validation only; Candidate and Accepted Source evidence remain
-separate lifecycle gates.
+the stage. Environment readback inspects only the platform-owned
+`APP_PLATFORM_ASSERTION_AUDIENCE` entry and ignores unrelated application-owned entries, including
+secret-backed variables whose plaintext is not present in the Cloud Run response. For optional or
+required Identity Delivery, that exact entry must occur once as a literal string and match both the
+service-level audience annotation and bundle; a missing, secret-backed, duplicated, or conflicting
+platform audience fails closed. Public `none` may omit both audience surfaces. This readback is
+posture validation only; Candidate and Accepted Source evidence remain separate lifecycle gates.
 
 W8 implements exact revision readback, the closed qualification profile, redacted evidence,
 network fixtures, failure injection, reviewed rollback, separate destruction authority, and

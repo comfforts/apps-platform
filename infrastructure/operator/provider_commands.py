@@ -750,27 +750,49 @@ class GcloudGenerationProvider(GenerationProvider):
         return self._try_describe_named_service(self._service_name) is not None
 
     @staticmethod
-    def _service_environment(service: dict[str, Any]) -> dict[str, str]:
+    def _service_assertion_audience(service: dict[str, Any]) -> str | None:
+        """Return the sole literal platform assertion audience from a service.
+
+        The input is one decoded Cloud Run service response. The method supports the reviewed v1
+        and v2 template shapes and reads the first service container. Unrelated application-owned
+        environment entries, including secret-backed entries without plaintext values, are not
+        interpreted. A missing platform audience returns ``None`` so public ``none`` targets may
+        omit both audience surfaces; registration validation still rejects that absence whenever
+        the bundle requires an audience. A platform audience entry must occur at most once and
+        carry a literal string ``value``. Secret-backed, duplicated, conflicting, or structurally
+        malformed platform entries raise a coarse :class:`GenerationProviderError`. This helper
+        performs no provider call, secret resolution, mutation, or logging.
+        """
+
         try:
             template = service["spec"]["template"]
             containers = template.get("containers")
             if containers is None:
                 containers = template["spec"]["containers"]
-            values = containers[0]["env"]
+            container = containers[0]
         except (KeyError, IndexError, TypeError) as error:
             raise GenerationProviderError("ATTACHMENT_TARGET_READBACK_INVALID") from error
-        if not isinstance(values, list):
+        if not isinstance(container, dict):
             raise GenerationProviderError("ATTACHMENT_TARGET_READBACK_INVALID")
-        result: dict[str, str] = {}
-        for item in values:
+        entries = container.get("env", [])
+        if not isinstance(entries, list):
+            raise GenerationProviderError("ATTACHMENT_TARGET_READBACK_INVALID")
+        audience_entries: list[str] = []
+        for entry in entries:
+            if not isinstance(entry, dict) or not isinstance(entry.get("name"), str):
+                raise GenerationProviderError("ATTACHMENT_TARGET_READBACK_INVALID")
+            if entry["name"] != "APP_PLATFORM_ASSERTION_AUDIENCE":
+                continue
             if (
-                not isinstance(item, dict)
-                or not isinstance(item.get("name"), str)
-                or not isinstance(item.get("value"), str)
+                "valueSource" in entry
+                or "valueFrom" in entry
+                or not isinstance(entry.get("value"), str)
             ):
                 raise GenerationProviderError("ATTACHMENT_TARGET_READBACK_INVALID")
-            result[item["name"]] = item["value"]
-        return result
+            audience_entries.append(entry["value"])
+        if len(audience_entries) > 1:
+            raise GenerationProviderError("ATTACHMENT_TARGET_READBACK_INVALID")
+        return audience_entries[0] if audience_entries else None
 
     def read_target(
         self,
@@ -785,9 +807,11 @@ class GcloudGenerationProvider(GenerationProvider):
         the release ``staging`` label; project ownership does not select between them. The method
         reads the service and its IAM policy through the closed Cloud SDK runner, returns an
         absent posture when the service is missing, and otherwise reports stable blockers for
-        invalid labels while preserving the remaining posture for integration validation. A valid
-        label is target posture, not qualification evidence. Invalid references, connections,
-        provider responses, or IAM responses raise a coarse
+        invalid labels while preserving the remaining posture for integration validation. Target
+        readback inspects only the platform-owned assertion-audience environment entry and ignores
+        unrelated application-owned entries. A valid label is target posture, not qualification
+        evidence. Invalid references, connections, platform audience entries, provider responses,
+        or IAM responses raise a coarse
         :class:`GenerationProviderError` without exposing provider output.
         """
 
@@ -858,7 +882,7 @@ class GcloudGenerationProvider(GenerationProvider):
             or not isinstance(conditions, list)
         ):
             raise GenerationProviderError("ATTACHMENT_TARGET_READBACK_INVALID")
-        environment_values = self._service_environment(service)
+        configured_audience = self._service_assertion_audience(service)
         identity_audience = annotations.get("comfforts.com/identity-audience")
         if identity_audience is not None and not isinstance(identity_audience, str):
             raise GenerationProviderError("ATTACHMENT_TARGET_READBACK_INVALID")
@@ -873,9 +897,7 @@ class GcloudGenerationProvider(GenerationProvider):
             label_blockers.append("TARGET_STATE_OWNER_LABEL_MISMATCH")
         if labels.get("environment") not in {"qualification", environment}:
             label_blockers.append("TARGET_ENVIRONMENT_LABEL_MISMATCH")
-        if identity_audience != environment_values.get(
-            "APP_PLATFORM_ASSERTION_AUDIENCE"
-        ):
+        if identity_audience != configured_audience:
             label_blockers.append("TARGET_IDENTITY_AUDIENCE_MISMATCH")
         owner_application_id = labels.get("application_id")
         if (

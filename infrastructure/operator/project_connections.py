@@ -85,6 +85,8 @@ class ApplicationProjectLifecycle:
         store: ProjectConnectionStore,
         terminal: OperatorTerminal,
     ) -> None:
+        """Bind provider mutation, private record storage, and operator interaction."""
+
         self._provider = provider
         self._store = store
         self._terminal = terminal
@@ -97,6 +99,8 @@ class ApplicationProjectLifecycle:
         connection_path: str | None = None,
         blockers: tuple[str, ...] = (),
     ) -> ProjectLifecycleResult:
+        """Project provider readback into one stable least-data lifecycle result."""
+
         return ProjectLifecycleResult(
             outcome,
             readback.project_id,
@@ -216,6 +220,17 @@ class ApplicationProjectLifecycle:
         return self._result("bootstrapped", after)
 
     def connect(self, environment: str, project_id: str) -> ProjectLifecycleResult:
+        """Verify and, after confirmation, connect one application project.
+
+        Only staging and a project separate from the platform host are accepted. The
+        method reads the current provider posture, rejects missing projects or another
+        Shared VPC owner, and requests one operator confirmation before any repair. It
+        delegates association and IAM mutation, reads the complete posture back, and
+        publishes a private connection record only when the host, network-viewer, and
+        subnet-user facts all match. Cancellation and every provider/readback failure
+        return stable blockers without fabricating a successful connection.
+        """
+
         if environment != "staging":
             return ProjectLifecycleResult(
                 "blocked",
@@ -325,6 +340,8 @@ class ApplicationProjectLifecycle:
 
 
 def canonical_connection_bytes(document: dict[str, object]) -> bytes:
+    """Serialize one verified connection as deterministic newline-terminated JSON."""
+
     return (
         json.dumps(
             document,

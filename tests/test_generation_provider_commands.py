@@ -256,6 +256,14 @@ class GenerationProviderCommandsTest(unittest.TestCase):
         fake: FakeGcloud,
         application_project_id: str = FIXTURES_PROJECT_ID,
     ) -> GcloudGenerationProvider:
+        """Create one isolated provider wired to a deterministic Cloud SDK fake.
+
+        The helper creates a non-executed placeholder binary and private SDK configuration under
+        ``directory``, injects ``fake`` as the command runner, and returns project-connection
+        readback for ``application_project_id``. It performs no provider or network operation;
+        filesystem failures propagate to the test.
+        """
+
         root = Path(directory)
         executable = root / "gcloud"
         executable.write_bytes(b"#!/bin/sh\nexit 1\n")
@@ -640,6 +648,8 @@ class GenerationProviderCommandsTest(unittest.TestCase):
                 )
 
     def test_attachment_readback_verifies_environment_owner_and_edge_posture(self) -> None:
+        """Verify exact target posture and platform-owned audience parsing boundaries."""
+
         compiled = _canonical(proposal().compiled_configuration)
         fixture_labels = json.loads(
             (
@@ -654,8 +664,16 @@ class GenerationProviderCommandsTest(unittest.TestCase):
             identity_audience: str | None = (
                 "urn:comfforts:app-platform:audience:fixture-authenticated"
             )
+            environment_entries: list[dict[str, object]] | None = None
 
             def run(self, request: ProviderCommandRequest) -> ProviderCommandResult:
+                """Record a command and return deterministic service or IAM readback.
+
+                Service reads expose the test-selected stage, annotation, and environment entries;
+                IAM reads return only the expected edge caller. Unknown commands return a bounded
+                failure. The fake performs no filesystem, provider, secret, or network operation.
+                """
+
                 arguments = request.argv[1:]
                 self.requests.append(request)
                 if arguments[:3] == ("run", "services", "describe"):
@@ -708,17 +726,23 @@ class GenerationProviderCommandsTest(unittest.TestCase):
                                         "spec": {
                                             "containers": [
                                                 {
-                                                    "env": [
-                                                        {
-                                                            "name": (
-                                                                "APP_PLATFORM_ASSERTION_AUDIENCE"
-                                                            ),
-                                                            "value": (
-                                                                "urn:comfforts:app-platform:"
-                                                                "audience:fixture-authenticated"
-                                                            ),
-                                                        }
-                                                    ]
+                                                    "env": (
+                                                        self.environment_entries
+                                                        if self.environment_entries is not None
+                                                        else [
+                                                            {
+                                                                "name": (
+                                                                    "APP_PLATFORM_ASSERTION_"
+                                                                    "AUDIENCE"
+                                                                ),
+                                                                "value": (
+                                                                    "urn:comfforts:app-platform:"
+                                                                    "audience:"
+                                                                    "fixture-authenticated"
+                                                                ),
+                                                            }
+                                                        ]
+                                                    )
                                                 }
                                             ]
                                         }
@@ -797,6 +821,77 @@ class GenerationProviderCommandsTest(unittest.TestCase):
         self.assertEqual(real_candidate.application_project_id, "real-application-nonprod")
         self.assertEqual(real_candidate.blockers, ())
 
+        audience = "urn:comfforts:app-platform:audience:fixture-authenticated"
+        audience_entry = {
+            "name": "APP_PLATFORM_ASSERTION_AUDIENCE",
+            "value": audience,
+        }
+        fake.environment_entries = [
+            {
+                "name": "DATABASE_URL",
+                "valueSource": {
+                    "secretKeyRef": {
+                        "secret": "application-database-url",
+                        "version": "latest",
+                    }
+                },
+            },
+            audience_entry,
+        ]
+        unrelated_secret = provider.read_target("staging", reference)
+
+        self.assertEqual(unrelated_secret.audience, audience)
+        self.assertEqual(unrelated_secret.blockers, ())
+
+        fake.environment_entries = [
+            {
+                "name": "DATABASE_URL",
+                "valueSource": {
+                    "secretKeyRef": {
+                        "secret": "application-database-url",
+                        "version": "latest",
+                    }
+                },
+            }
+        ]
+        missing_audience = provider.read_target("staging", reference)
+
+        self.assertEqual(
+            missing_audience.blockers,
+            ("TARGET_IDENTITY_AUDIENCE_MISMATCH",),
+        )
+
+        invalid_audience_entries = {
+            "secret-backed": [
+                {
+                    "name": "APP_PLATFORM_ASSERTION_AUDIENCE",
+                    "valueSource": {
+                        "secretKeyRef": {
+                            "secret": "platform-audience",
+                            "version": "latest",
+                        }
+                    },
+                }
+            ],
+            "duplicated": [audience_entry, audience_entry],
+            "conflicting": [
+                audience_entry,
+                {
+                    "name": "APP_PLATFORM_ASSERTION_AUDIENCE",
+                    "value": "urn:comfforts:app-platform:audience:another-application",
+                },
+            ],
+        }
+        for case, entries in invalid_audience_entries.items():
+            with self.subTest(case=case):
+                fake.environment_entries = entries
+                with self.assertRaisesRegex(
+                    GenerationProviderError,
+                    "^ATTACHMENT_TARGET_READBACK_INVALID$",
+                ):
+                    provider.read_target("staging", reference)
+
+        fake.environment_entries = None
         fake.target_environment = "staging"
         staging_target = provider.read_target("staging", reference)
 
@@ -828,6 +923,12 @@ class GenerationProviderCommandsTest(unittest.TestCase):
             missing_identity_audience.blockers,
             ("TARGET_IDENTITY_AUDIENCE_MISMATCH",),
         )
+
+        fake.environment_entries = []
+        public_none = provider.read_target("staging", reference)
+
+        self.assertIsNone(public_none.audience)
+        self.assertEqual(public_none.blockers, ())
 
 
 if __name__ == "__main__":

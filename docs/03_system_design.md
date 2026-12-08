@@ -1641,7 +1641,11 @@ only for public-`none` delivery may omit it. A public-`none` registration may al
 application's canonical identity-capable target so an immutable predecessor remains routable after
 the target gains optional identity support. That target annotation is a capability, not delivery
 authority: the active registration retains a null audience and the Shared Edge emits no assertion.
-An unrelated or otherwise mismatched audience remains invalid.
+Cloud Run environment readback selects only the platform-owned
+`APP_PLATFORM_ASSERTION_AUDIENCE` entry and ignores unrelated application-owned entries, including
+secret-backed entries without plaintext values. When an audience is required, the platform entry
+must occur once as a literal string and match both the service annotation and bundle. A missing,
+secret-backed, duplicated, conflicting, or otherwise mismatched platform audience fails closed.
 
 The Cloud Run `environment` label describes target lifecycle stage rather than project ownership.
 For the staging Platform Environment, provider readback accepts the closed values `qualification`

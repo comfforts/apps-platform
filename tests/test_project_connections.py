@@ -137,6 +137,67 @@ class ApplicationProjectLifecycleTest(unittest.TestCase):
                         FIXTURES_PROJECT_ID,
                     )
 
+    def test_project_commands_do_not_force_quiet_gcloud_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            provider = GcloudApplicationProjectProvider(
+                root / "gcloud",
+                root / "config",
+                root,
+                FIXTURES_PROJECT_ID,
+                FIXTURES_PROJECT_NAME,
+            )
+            completed = subprocess.CompletedProcess(("gcloud",), 0, "", "")
+            with patch("subprocess.run", return_value=completed) as run:
+                provider._run("projects", "describe", "application-project")
+
+        command = run.call_args.args[0]
+        self.assertNotIn("--quiet", command)
+        self.assertIs(run.call_args.kwargs["stdin"], subprocess.DEVNULL)
+
+    def test_connection_declares_project_iam_grant_unconditional(self) -> None:
+        class RecordingProvider(GcloudApplicationProjectProvider):
+            def __init__(self, root: Path) -> None:
+                super().__init__(
+                    root / "gcloud",
+                    root / "config",
+                    root,
+                    FIXTURES_PROJECT_ID,
+                    FIXTURES_PROJECT_NAME,
+                )
+                self.commands: list[tuple[str, ...]] = []
+
+            def read_project(self, project_id: str) -> ApplicationProjectReadback:
+                return ApplicationProjectReadback(
+                    project_id,
+                    True,
+                    "383884906000",
+                    host_project_id=PLATFORM_PROJECT_ID,
+                )
+
+            def _run(self, *arguments: str, check: bool = True):  # type: ignore[no-untyped-def]
+                del check
+                self.commands.append(arguments)
+                return subprocess.CompletedProcess(arguments, 0, "", "")
+
+        with tempfile.TemporaryDirectory() as directory:
+            provider = RecordingProvider(Path(directory))
+            provider.connect_project("application-project", "383884906000")
+
+        network_viewer = next(
+            command
+            for command in provider.commands
+            if command[:2] == ("projects", "add-iam-policy-binding")
+        )
+        subnet_user = next(
+            command
+            for command in provider.commands
+            if command[:4]
+            == ("compute", "networks", "subnets", "add-iam-policy-binding")
+        )
+        self.assertIn("--condition=None", network_viewer)
+        self.assertNotIn("--condition=None", subnet_user)
+
     def test_fixture_bootstrap_uses_the_bounded_storage_command(self) -> None:
         class RecordingProvider(GcloudApplicationProjectProvider):
             def __init__(self, root: Path) -> None:

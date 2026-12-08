@@ -166,6 +166,11 @@ make platform-connect-project \
   APPLICATION_PROJECT_ID=<application-project-id>
 ```
 
+The operator confirmation is the only interactive approval in this step. The Cloud Run service
+agent receives an explicitly unconditional project-level network-viewer binding even when the host
+policy contains unrelated conditional bindings, plus a subnet-user binding scoped to the one
+application subnet.
+
 Read the deployed platform revision and active Registration Generation:
 
 ```bash
@@ -243,6 +248,11 @@ audience in both places checked by platform readback:
 
 - annotation `comfforts.com/identity-audience`; and
 - environment variable `APP_PLATFORM_ASSERTION_AUDIENCE`.
+
+Platform readback ignores unrelated application-owned environment entries, including secret-backed
+entries whose plaintext value is absent. The exact platform audience entry must occur once as a
+literal string. A missing, secret-backed, duplicated, conflicting, annotation-mismatched, or
+bundle-mismatched platform audience stops registration.
 
 For public Identity Delivery `none`, both values are absent. Do not invent an audience, use another
 application's audience, or use the Cloud Run invocation-token audience as Visitor identity.

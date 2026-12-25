@@ -74,7 +74,7 @@ class ArtifactRetentionTests(unittest.TestCase):
         self.assertEqual([entry.digest for entry in preview.retained_recent], [_digest(7)])
         self.assertEqual(
             [entry.image.digest for entry in preview.proposed_removals],
-            [_digest(6), _digest(5), _digest(4)],
+            [_digest(4), _digest(5), _digest(6)],
         )
 
     def test_protected_overflow_and_tag_immutability_are_distinct(self) -> None:
@@ -98,11 +98,11 @@ class ArtifactRetentionTests(unittest.TestCase):
                 self.assertEqual(len(preview.protected_versions), 6)
                 self.assertEqual(preview.retained_recent, ())
                 self.assertEqual(
-                    [entry.image.digest for entry in preview.proposed_removals], [_digest(8), _digest(7)]
+                    [entry.image.digest for entry in preview.proposed_removals], [_digest(7), _digest(8)]
                 )
                 self.assertEqual(
                     [entry.blocked_by_immutable_tags for entry in preview.proposed_removals],
-                    [immutable_tags, False],
+                    [False, immutable_tags],
                 )
 
     def test_upload_order_preserves_nanoseconds_and_breaks_ties_by_digest(self) -> None:
@@ -166,8 +166,49 @@ class ArtifactRetentionTests(unittest.TestCase):
         )
         self.assertEqual(len(preview.retained_recent), 4)
         self.assertEqual(
-            [entry.image.digest for entry in preview.proposed_removals], [_digest(2), _digest(1)]
+            [entry.image.digest for entry in preview.proposed_removals], [_digest(1), _digest(2)]
         )
+
+    def test_oldest_batch_advances_when_previous_proposals_leave_the_inventory(self) -> None:
+        """Keep protected and recent versions while batching excess roots and their manifests."""
+
+        package_labels = (_PACKAGE, _PACKAGE.rsplit("/", 1)[0] + "/fixture")
+        versions = [
+            _image(
+                version,
+                uploaded_at_ns=11 if version == 12 else version,
+                children=(28,) if version == 12 else (),
+            )
+            for version in range(1, 28)
+        ]
+        versions.append(_image(28, deployable=False))
+        for package in package_labels:
+            with self.subTest(package=package):
+                inventory = [replace(image, package=package) for image in reversed(versions)]
+                protections = (ImageProtection(package, _digest(1), ProtectionReason.REVIEWED_ROLLBACK),)
+                for start, end in ((2, 12), (12, 22), (22, 24), (24, 24)):
+                    preview = calculate_retention_preview(
+                        package, _digest(27), inventory, protections, immutable_tags=False,
+                    )
+                    self.assertIsNone(preview.blocker)
+                    self.assertEqual(
+                        [row.image.digest for row in preview.protected_versions], [_digest(27), _digest(1)],
+                    )
+                    self.assertEqual(
+                        [image.digest for image in preview.retained_recent], [_digest(n) for n in (26, 25, 24)],
+                    )
+                    self.assertEqual(
+                        [row.image.digest for row in preview.proposed_removals], [_digest(n) for n in range(start, end)],
+                    )
+                    self.assertEqual(
+                        [image.digest for image in preview.retained_for_later], [_digest(n) for n in range(end, 24)],
+                    )
+                    if start == 2:
+                        self.assertEqual(
+                            [row.image.digest for row in preview.protected_manifests], [_digest(28)],
+                        )
+                    removed = {row.image.digest for row in preview.proposed_removals}
+                    inventory = [image for image in inventory if image.digest not in removed]
 
     def test_equivalent_rows_for_the_same_digest_count_once(self) -> None:
         """Canonicalize unordered tags and retain one row for repeated identical inventory."""

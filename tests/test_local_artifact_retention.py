@@ -285,13 +285,13 @@ class LocalArtifactRetentionTest(unittest.TestCase):
                         output,
                     )
                     self.assertIn(
-                        "Proposed removal (blocked by immutable tags)\n"
-                        f"shared-edge@{_digest(10)} · 1970-01-01T00:00:00.000000010Z · source-{_source(10)}\n",
+                        "Proposed removal (preview only)\n"
+                        f"shared-edge@{_digest(7)} · 1970-01-01T00:00:00.000000007Z · (no tags)\n",
                         output,
                     )
                     self.assertTrue(output.endswith(
-                        "Proposed removal (preview only)\n"
-                        f"shared-edge@{_digest(7)} · 1970-01-01T00:00:00.000000007Z · (no tags)"
+                        "Proposed removal (blocked by immutable tags)\n"
+                        f"shared-edge@{_digest(10)} · 1970-01-01T00:00:00.000000010Z · source-{_source(10)}"
                     ))
                 else:
                     self.assertEqual(saved["proposed"], [])
@@ -314,6 +314,23 @@ class LocalArtifactRetentionTest(unittest.TestCase):
             record = json.loads(next(Path(state).rglob("*.json")).read_bytes())
             self.assertIsNone(record["specification_digest"])
             self.assertIsNone(record["image_digest"])
+
+    def test_review_lists_later_batches_under_retained(self) -> None:
+        """Display and privately record deferred images separately from the removal batch."""
+
+        inventory = self._inventory()
+        inventory = replace(inventory, images=(*inventory.images, *(_image(n) for n in range(11, 27))))
+        with TemporaryDirectory() as state:
+            terminal = _Terminal(False)
+            self._checkpoint(state, _Runtime(), terminal, registry=lambda: inventory).review(_request(), self._history)
+            output = terminal.messages[0]
+            later, proposed = output.split("Keep (later removal batch)\n", 1)[1].split("\n\nProposed removal", 1)
+            self.assertIn(f"shared-edge@{_digest(19)} · ", later)
+            self.assertNotIn(f"shared-edge@{_digest(19)} · ", proposed)
+            self.assertIn(f"shared-edge@{_digest(18)} · ", proposed)
+            evidence = json.loads(next(Path(state).rglob("*.json")).read_bytes())
+            self.assertEqual(evidence["retained_for_later"], [_digest(n) for n in range(19, 27)])
+            self.assertEqual(len(evidence["proposed"]), 10)
 
 
 class ImageRetentionCliTest(unittest.TestCase):

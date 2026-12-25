@@ -556,6 +556,8 @@ After publication or reuse and digest readback, both `platform-deploy` and `fixt
 show the Human Operator (HO) the retention result for their package during the same deployment
 cycle. Show the full registry package in the preview heading and list each image with its
 `package@digest`, upload time, and tags. Group rows by retention reason or removal eligibility.
+Propose up to ten of the oldest excess versions per package. Retain additional excess versions
+for later runs and recalculate the batch from current readback.
 The standalone `platform-image-retention` target exposes the same read-only review for either
 staging package.
 

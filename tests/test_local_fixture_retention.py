@@ -310,8 +310,8 @@ class LocalFixtureArtifactRetentionTests(unittest.TestCase):
             self.assertEqual(output.count(_PACKAGE), 1)
             self.assertIn(
                 "Proposed removal (blocked by immutable tags)\n"
-                f"fixture@{_digest(12)} · 1970-01-01T00:00:00.000000012Z · source-{_source(12)}\n"
-                f"fixture@{_digest(11)} · 1970-01-01T00:00:00.000000011Z · source-{_source(11)}",
+                f"fixture@{_digest(11)} · 1970-01-01T00:00:00.000000011Z · source-{_source(11)}\n"
+                f"fixture@{_digest(12)} · 1970-01-01T00:00:00.000000012Z · source-{_source(12)}",
                 output,
             )
 

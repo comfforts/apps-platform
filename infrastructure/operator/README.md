@@ -17,9 +17,11 @@ fakes and the non-fake command boundary exercise the same orchestration interfac
 
 The internal artifact retention calculator classifies one normalized registry package at a time.
 It retains protected digests first, fills the five-version target by upload time, and keeps
-required manifests outside the version count. The Shared Edge registry reader uses the verified
-Cloud SDK account to read the staging package through Artifact Registry's paginated API. It checks
-repository policy, complete tag bindings, and manifest coverage. Staging `platform-deploy` reviews
+required manifests outside the version count. Each run proposes up to ten of the oldest excess
+versions per package and retains any additional versions for a later batch. The Shared Edge
+registry reader uses the verified Cloud SDK account to read the staging package through Artifact
+Registry's paginated API. It checks repository policy, complete tag bindings, and manifest coverage.
+Staging `platform-deploy` reviews
 the Shared Edge package after its image stage closes. The operator rechecks Cloud Run traffic,
 resolved revision images, retained predecessor bindings, and current deployment, qualification, and
 Accepted recovery bindings before displaying proposals. Terminal Candidate history corroborates

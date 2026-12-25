@@ -93,6 +93,11 @@ five-version ranking. The preview reports any protected overflow and shows the f
 once. Image rows show `package@digest`, UTC upload time, and tags. The headings identify why images
 are kept and which proposed removals immutable tags block.
 
+Each preview proposes up to ten of the oldest excess versions per package. Additional excess
+versions appear under `Keep (later removal batch)`. Repeating a preview against the same inventory
+and protection records shows the same batch. The batch advances as registry readback confirms
+earlier removals.
+
 Press Enter to skip or answer `y` to acknowledge the preview. An incomplete or changed readback
 shows a blocker and no removal proposals. The deployment continues through its existing approval
 and readback gates. Resuming or repeating an unchanged deployment reviews fresh provider data

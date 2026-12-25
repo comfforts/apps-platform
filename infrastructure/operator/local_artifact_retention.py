@@ -278,6 +278,8 @@ class LocalRetentionReview:
                     groups.setdefault(f"Keep ({', '.join(item.reasons)})", []).append(item.image)
                 if result.retained_recent:
                     groups["Keep (recent versions)"] = list(result.retained_recent)
+                if result.retained_for_later:
+                    groups["Keep (later removal batch)"] = list(result.retained_for_later)
                 for proposal in result.proposed_removals:
                     restriction = "blocked by immutable tags" if proposal.blocked_by_immutable_tags else "preview only"
                     groups.setdefault(f"Proposed removal ({restriction})", []).append(proposal.image)
@@ -326,6 +328,7 @@ class LocalRetentionReview:
                 for item in (*preview.protected_versions, *preview.protected_manifests)
             ],
             "retained_recent": [image.digest for image in preview.retained_recent],
+            "retained_for_later": [image.digest for image in preview.retained_for_later],
             "proposed": [
                 {"digest": item.image.digest, "blocked_by_immutable_tags": item.blocked_by_immutable_tags}
                 for item in preview.proposed_removals

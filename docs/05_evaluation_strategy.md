@@ -2029,6 +2029,8 @@ through both deploy entry points to verify package isolation, post-readback orde
 five-version target and protected overflow, complete fixture attachment coverage, rollback and
 candidate digest protection, and fail-closed inventory and reference validation. Exercise
 acknowledged, skipped, and blocked previews. Verify that the preview adapter performs only reads.
+Verify the ten-version proposal cap per package and protect manifests of deferred versions. Use
+successive inventories to prove the next batch is recalculated after the first batch leaves.
 Verify that terminal Shared Edge Candidate history contributes to runtime presence while current
 deployment, qualification, and Accepted recovery still supply image protections.
 Exercise the standalone entry point for both packages through its closed selector. Verify that

@@ -1,6 +1,6 @@
 # AP-BL-009 · Operator-reviewed image retention
 
-Version 0.8 | **Status: Next work item. Preview planned.** Shared Edge and fixture deployment
+Version 0.9 | **Status: Next work item. Preview planned.** Shared Edge and fixture deployment
 previews and the standalone preview are implemented in the repository. Staging evidence remains
 planned.
 
@@ -36,10 +36,13 @@ inventory. Storage reclamation is a future decision.
 
 Count unique deployable image versions by full package and digest. Keep protected versions first,
 then add the newest remaining versions by registry upload time until the package reaches five.
-Sort equal timestamps by digest for stable output. If protected versions alone exceed five, keep
-them all and show the overflow. A child manifest required by a retained image stays protected and
-is reported separately from the deployable-version count. List proposals at the deployable image
-level so a child manifest shared by multiple images cannot become an independent removal proposal.
+Propose at most ten excess versions per package, oldest first. Show any remaining excess in
+`Keep (later removal batch)`. Sort equal timestamps by ascending digest. Each review recalculates
+the batch from fresh inventory and protection readback. If protected versions alone exceed five,
+keep them all and show the overflow. A child manifest required by any retained image, including
+images held for a later batch, stays protected and is reported separately from the deployable
+version count. List proposals at the deployable image level so a shared child manifest cannot
+become an independent removal proposal.
 
 | Protected reference | Required evidence |
 | --- | --- |
@@ -88,8 +91,8 @@ The operator interface is `preview(request) -> result`. The request binds the en
 Source Authority and revision. The selected reader binds the package. Deployment adds the
 specification reference and the published or reused digest. Standalone review instead verifies
 the current protection bindings independently of the initiating source. The result contains
-protected versions and reasons, retained recent versions, proposed removal rows, and overflow
-count. Show the fully qualified registry package once in the heading. Each image row shows
+protected versions and reasons, recent and deferred retained versions, proposed removal rows, and
+overflow count. Show the fully qualified registry package once in the heading. Each image row shows
 `package@digest`, upload time, and tags. Group rows under headings that show the retention reason
 or whether immutable tags block a proposed removal. Incomplete coverage produces a blocked result
 with reason codes and no proposed removals. The preview has no mutation interface and does not
@@ -169,7 +172,8 @@ coverage is unavailable. Standalone fixture records use
 Any proposed deletion-enabled rollout requires its own authority and tests. It would use a
 separate typed HO confirmation of the exact digest and tag list in the same invocation, fresh
 protection readback, and reapproval if that list changes. After approval, the deployment or
-standalone command would perform the approved deletion within that invocation.
+standalone command would perform the approved deletion within that invocation. A subsequent run
+would use fresh readback to select the next oldest batch after registry readback confirms removal.
 [Immutable tag constraints](https://docs.cloud.google.com/artifact-registry/docs/docker/names)
 
 ## Ordered slices
@@ -189,6 +193,8 @@ standalone command would perform the approved deletion within that invocation.
   interruption, missing records, stale inventory, and HO acknowledgement or skip.
 - Shared Edge tests verify that terminal Candidate history contributes runtime presence while
   current qualification, in-flight deployment, and Accepted recovery still protect their images.
+- Both packages cap each proposal at ten and keep dependencies of deferred versions. Deterministic
+  tests simulate successive inventories to verify that the next batch follows observed removals.
 - Standalone CLI checks cover both package selections, review blocking, and the absence of a
   deployment executor. Fixture and Shared Edge tests cover protection without a publication for
   the initiating source.

@@ -1,6 +1,6 @@
 # <u>App Platform system design</u>
 
-Version 1.33 | Status: ADR-015 implemented and Candidate-qualified by AP-M9-W10; AP-M9-W11
+Version 1.34 | Status: ADR-015 implemented and Candidate-qualified by AP-M9-W10; AP-M9-W11
 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 Version 3 schemas, relationship validation,
 every-target readback, atomic Version 2 projection, and the fourth fixture application are
@@ -1534,6 +1534,12 @@ current-candidate images; cleanup begins in dry-run and deletion remains owner-a
 checks reject unbounded or larger runtimes, extra environments or edges, unapproved billable
 services, longer retention, and missing `environment`, `managed_by`, `state_owner`, or applicable
 `application_id` labels.
+
+The [AP-BL-009 plan](plans/work-items/AP-BL-009_artifact_registry_retention.md) adds a read-only
+retention review after verified image publication or reuse during staging deployment. Each deploy
+reviews its own registry package, targets five deployable versions, and protects the exact
+digests needed by active traffic, rollback, recovery, and ongoing qualification. Incomplete
+inventory or protection readback blocks the preview's deletion eligibility.
 
 The platform project pays for Shared Edge and Shared VPC host resources. The dedicated fixture
 project pays for fixture runtimes, images, and state. Other application projects pay for their

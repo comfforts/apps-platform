@@ -1,9 +1,9 @@
 # <u>App Platform backlog</u>
 
-This backlog records useful product and maintenance work that is not part of the active delivery
-sequence. A backlog item is a proposal, not implementation authority. Before work begins, the item
-must be reconciled with the product requirements, accepted architecture decisions, threat model,
-evaluation strategy, implementation plan, and an owner-approved delivery slice.
+This backlog records product and maintenance proposals and links to promoted work. Before work
+begins, reconcile the item with the product requirements, accepted architecture decisions, threat
+model, evaluation strategy, implementation plan, and an owner-approved delivery slice. Use the
+[implementation dashboard](plans/README.md) for the active delivery sequence.
 
 ## Backlog index
 
@@ -522,7 +522,8 @@ remain documented.
 
 ## <u>AP-BL-009 · Operator-reviewed image retention for both registries</u>
 
-Status **Backlog proposal. The initial rollout is preview-only.**
+**Status: Planned.** The [work-item plan](plans/work-items/AP-BL-009_artifact_registry_retention.md)
+defines the preview-only rollout, delivery slices, and verification gates.
 
 ### Problem
 

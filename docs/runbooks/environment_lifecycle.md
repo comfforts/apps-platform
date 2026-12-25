@@ -378,6 +378,10 @@ permanent retirement; it cannot be reversed.
 
 ## Deploy the staging fixtures
 
+**Planned retention preview.** [AP-BL-009](../plans/work-items/AP-BL-009_artifact_registry_retention.md)
+will add a read-only checkpoint to `platform-deploy` and `fixture-deploy` after image publication
+or reuse and digest verification. The checkpoint is awaiting implementation.
+
 The synthetic fixtures exercise the same bundle and registration path as real applications:
 
 ```bash

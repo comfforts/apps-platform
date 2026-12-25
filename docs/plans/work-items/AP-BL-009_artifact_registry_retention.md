@@ -1,0 +1,151 @@
+# AP-BL-009 · Operator-reviewed image retention
+
+Version 0.1 | **Status: Next work item. Preview planned.**
+
+Work branch `feat/artifact-registry-retention` targets `main`. This branch records the delivery
+plan and authority links. Subsequent implementation slices start from updated `main` after their
+predecessor merges. The owner selected this work item before the AP-M10 rehearsal in the delivery
+queue. [AP-M10](../M10_platform_destruction_and_recovery.md) keeps its own entry and evidence
+requirements.
+
+- [Backlog scope](../../07_back_log.md#ap-bl-009) and [planned evaluation](../../05_evaluation_strategy.md#ap-eval-bl-009--operator-reviewed-image-retention-preview).
+- Requirements AP-PR-010 and AP-QR-001, AP-QR-003 through AP-QR-009.
+- Decisions [ADR-010](../../adr/010-use-one-interactive-lifecycle-module.md) and
+  [ADR-011](../../adr/011-bind-interactive-mutation-to-one-verified-session.md).
+- Threats AP-TM-007, AP-TM-008, and AP-TM-010 through AP-TM-013.
+
+## Outcome and scope
+
+Show the Human Operator (HO) a read-only retention preview after publication or reuse and exact
+digest readback. The platform deployment reviews `app-platform-images/shared-edge` in the selected
+platform project. A fixture deployment reviews `app-platform-images/fixture` in the verified
+fixture project. The fixture preview checks the shared package against references from every
+fixture deployment, including both attachments of `fixture-multi-attachment`. Real application
+repositories retain their own registry lifecycle.
+
+The first rollout is limited to admitted staging Candidate and Accepted Source deployments. It
+uses the existing immutable-tag settings and leaves the platform's native cleanup policy in dry
+run. Repository mutations, IAM changes, image or tag deletion, automatic cleanup, and production
+operations require separate authority. The expected storage outcome of a preview is a reviewed
+inventory. Storage reclamation is a future decision.
+
+## Retention policy
+
+Count unique deployable image versions by full package and digest. Keep protected versions first,
+then add the newest remaining versions by registry upload time until the package reaches five.
+Sort equal timestamps by digest for stable output. If protected versions alone exceed five, keep
+them all and show the overflow. A child manifest required by a retained image stays protected and
+is reported separately from the deployable-version count. List proposals at the deployable image
+level so a child manifest shared by multiple images cannot become an independent removal proposal.
+
+| Protected reference | Required evidence |
+| --- | --- |
+| The published or reused image and in-flight releases | Exact digest read back from publication or verified reuse and any readable pending deployment bindings for that package. |
+| Active traffic and tagged Cloud Run revisions | Observed service traffic and revision image digests for the in-scope Shared Edge service or complete fixture service inventory. Protect tagged revisions even when they serve zero percent of traffic. |
+| Reviewed rollback and recovery images | Existing reviewed Registration Generation, retained deployment or fixture records, and matching provider revision and image readback. Include retained fixture source tags still required by fixture detachment, destruction, or recovery. |
+| Still-eligible candidates | Exact Candidate Source and deployment or qualification bindings with corroborated image digests. An unclear candidate disposition protects the image or blocks eligibility. |
+| Dependent manifests | Registry manifest relationships for retained roots. An unresolved relationship blocks eligibility. |
+
+Use the full `project/location/repository/package@digest` as the key. Treat source tags as
+references to verify, and use the digest for version identity. Keep distinct Candidate and Accepted
+Source bindings even when both refer to the same image. When a required page, source record,
+revision binding, or manifest reference is missing, inconsistent, or changed during readback,
+show a blocked preview for the affected package with no proposed deletions. A missing local record
+alone is insufficient to classify a version as unreferenced. On a first deployment, count a
+runtime as absent only when the verified target is absent in provider readback and lifecycle
+records agree that it has no deployment to protect.
+
+## Make tasks
+
+| Task | Planned behavior |
+| --- | --- |
+| `make platform-deploy ENVIRONMENT=staging SOURCE_AUTHORITY=<accepted-or-candidate>` | Preview `shared-edge` after image publication or verified reuse, before the next provider mutation. |
+| `make fixture-deploy ENVIRONMENT=staging SOURCE_AUTHORITY=<accepted-or-candidate> APPLICATION_ID=<fixture> INTEGRATION_BUNDLE=<path>` | Preview `fixture` after image readback, before planning the fixture's Application State. Use the command's normal fixture-project inputs. |
+| `make platform-deploy-check ENVIRONMENT=staging` | Keep the existing readiness rehearsal. The preview hook belongs to the deploy path once a digest has been verified. |
+| `make operator-check` and `make check` | Run deterministic retention and operator-flow checks with injected readback fakes. |
+
+The package comes from the verified deployment context, so the Make targets need no arbitrary
+repository argument. The rollout adds no standalone cleanup or scheduled task.
+
+## Modules and interfaces
+
+| Proposed location | Responsibility and interface |
+| --- | --- |
+| `infrastructure/operator/artifact_retention.py` | Calculate one package preview from normalized registry inventory and protection facts. Own ranking, manifest closure, overflow, and classification. Keep this calculation deterministic. |
+| `infrastructure/operator/local_artifact_retention.py` | Coordinate the read-only provider and lifecycle reads, validate exact package and source bindings, check consistency, and display the result through the existing operator terminal. Keep provider response parsing and local record details behind this interface. |
+| `infrastructure/operator/deployment_provider.py` and `provider_commands.py` | Reuse the verified operator session and closed readback adapters for exact registry and Cloud Run reads. Keep the registry and runtime targets derived from the existing deployment configuration. |
+| `infrastructure/operator/_core.py` and `fixture_lifecycle.py` | Invoke the same preview after their respective image readbacks. Each workflow supplies its own typed deployment context and preserves its existing progress and handoff behavior. |
+
+The proposed operator interface is `preview(request) -> result`. The request binds the environment,
+Source Authority and revision, operation or specification reference, package identity, and the
+published or reused digest. The result contains protected versions and reasons, retained recent
+versions, proposed removal rows, and overflow count. Each proposed row shows the project, location,
+repository, package, digest, tags, upload time, and whether tag immutability would prevent its
+removal. Mark those rows as blocked by the current policy even when the digest exceeds the retention
+target. Return a distinct blocked result with reason codes and no proposed removals when coverage
+is incomplete. The preview has no mutation interface and does not become a public handoff contract.
+
+### Provider APIs
+
+- **Artifact Registry.** Use paginated `dockerImages.list` on the selected repository, match the
+  exact package, and retain upload time, digest, media type, manifest references, and tags. Use
+  paginated package `tags.list` when required to prove the full tag set and its version bindings.
+  Use `repositories.get` to confirm location, format, tag policy, and applicable ownership labels.
+  Keep provider reads within the existing session. [Docker image list](https://docs.cloud.google.com/artifact-registry/docs/reference/rest/v1/projects.locations.repositories.dockerImages/list) ·
+  [Docker image metadata](https://docs.cloud.google.com/artifact-registry/docs/reference/rest/v1/projects.locations.repositories.dockerImages) ·
+  [Package tag list](https://docs.cloud.google.com/artifact-registry/docs/reference/rest/v1/projects.locations.repositories.packages.tags/list)
+- **Cloud Run.** Use the existing service and revision readback conventions to enumerate traffic and
+  tagged revisions, then verify each resolved image digest with `revisions.get`. Use the registration,
+  fixture, and qualification records to find reviewed generations and pending candidates. Recheck
+  binding and traffic identity across the inventory read. An ambiguous tag, missing digest, or
+  observed drift blocks eligibility. [Cloud Run revision readback](https://docs.cloud.google.com/run/docs/reference/rest/v2/projects.locations.services.revisions/get) ·
+  [Cloud Run revisions and traffic](https://docs.cloud.google.com/run/docs/managing/revisions)
+
+Implement the provider interface with the existing command adapter or an approved read-only API
+adapter if the command cannot supply complete paginated metadata. Test it with deterministic
+responses. Repository update, untag, and image deletion operations are outside this interface.
+
+## Operator execution flow
+
+1. Admit the staging deployment and verify its exact package, project, Source Authority, and
+   published or reused image digest through the normal workflow.
+2. For Shared Edge, run the preview after the `image-publish` result closes and before the next
+   provider mutation. For fixtures, run it after the image digest readback and before the apply
+   plan. A resumed invocation can use a verified closed image result. An unchanged deployment
+   may preview the retained image once its source and digest readback agree.
+3. Read the registry inventory and protected references, validate consistency, then display the
+   retention result. Recheck the relevant inventory and bindings before displaying proposals. If
+   another change invalidates the readback, show a blocked preview. Show a bounded reason when
+   the preview is blocked or there are no candidates.
+4. Offer the HO an optional acknowledgement of the preview. Use read-only review wording and
+   default to skip. Retain least-data evidence of the scope, preview and decision through private
+   operator records, separate from the Deployment Specification, progress, and qualification
+   pointers. Preserve the established output of the deployment command. A refreshed or resumed
+   review uses fresh readback. An earlier acknowledgement never authorizes deletion.
+5. Continue the existing deployment after an acknowledged, skipped, or blocked preview whenever
+   the deployment's own prerequisites pass. A publication or digest mismatch still follows the
+   existing deployment failure handling.
+
+Any proposed deletion-enabled rollout requires its own authority and tests. It would use a
+separate typed HO confirmation of the exact digest and tag list after publication, fresh protection
+readback, and reapproval if that list changes. [Immutable tag constraints](https://docs.cloud.google.com/artifact-registry/docs/docker/names)
+
+## Ordered slices
+
+| Slice | Branch and target | Reviewable outcome |
+| --- | --- | --- |
+| 1. Plan and status | `feat/artifact-registry-retention` → `main` | Record AP-BL-009 as the next work item, with preview scope, interfaces, authority, and evaluation. |
+| 2. Shared Edge preview | `feat/shared-edge-image-retention-preview` → `main` | Deliver the reusable retention calculation, approved registry and runtime readbacks, and the platform-deploy review. Cover publication, reuse, resume, and blocked readback with deterministic tests. |
+| 3. Fixture preview | `feat/fixture-image-retention-preview` → `main` | Reuse the preview with the fixture package and both single- and multi-attachment fixtures. Verify fixture source-tag retention and protect references across the suite. |
+| 4. Staging preview evidence | `evidence/artifact-retention-preview` → `main` | Record read-only results for both registries after the preview code merges and the owner approves the staging journeys. Update the operator handoff with verified behavior. |
+
+## Exit evidence
+
+- Focused operator tests and `make check` pass. Cover package isolation, digest and upload-time
+  ranking, shared manifests, protected overflow, Candidate and Accepted Source bindings, reuse,
+  interruption, missing records, stale inventory, and HO acknowledgement or skip.
+- The separately approved staging review covers both registries. Capture the post-publication
+  baseline, exact package and digest, retained and proposed counts, coverage, and HO review
+  outcome. Verify that the preview makes no artifact, tag, repository configuration, or IAM changes.
+- Evidence records its exact source and deployment reference, readback coverage and limitations,
+  and stays under the applicable private operator evidence rules. Report the result as a preview.

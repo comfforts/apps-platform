@@ -1,6 +1,6 @@
 # <u>App Platform threat model</u>
 
-Version 1.35 | Status: ADR-015 controls are implemented and Candidate-qualified by AP-M9-W10;
+Version 1.36 | Status: ADR-015 controls are implemented and Candidate-qualified by AP-M9-W10;
 AP-M9-W11 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 multi-attachment contract, every-target
 readback, atomic activation, all-fixture Version 3 compatibility, fourth-fixture repository controls,
@@ -1038,6 +1038,17 @@ The initial Version 3 family deliberately keeps project, region, network, owner,
 Mode, Identity Delivery, and audience at application scope. Allowing an attachment to override any
 of them would create a new trust boundary and is unavailable without a later accepted decision,
 design, threat update, and evidence gate.
+
+## AP-BL-009 · Planned image-retention controls
+
+Stale inventory, cross-project resolution, or incomplete revision and manifest coverage can make
+a required image appear eligible for removal. The
+[AP-BL-009 plan](plans/work-items/AP-BL-009_artifact_registry_retention.md) binds readback to the
+verified deployment project, package, and digest and suppresses eligibility when it cannot prove
+the protected set (AP-TM-007, AP-TM-008, and AP-TM-011 through AP-TM-013). The operator review
+records least-data evidence and grants no deletion authority (AP-TM-010 and AP-TM-011). Its
+[evaluation gate](05_evaluation_strategy.md#ap-eval-bl-009--operator-reviewed-image-retention-preview)
+separates deterministic coverage from staging readback.
 
 ## <u>Remaining implementation and security decisions</u>
 

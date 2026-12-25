@@ -1,6 +1,6 @@
 # <u>App Platform evaluation strategy</u>
 
-Version 0.43 | Status: AP-M9-W10 Version 2 Candidate Source qualification complete; AP-M9-W11
+Version 0.44 | Status: AP-M9-W10 Version 2 Candidate Source qualification complete; AP-M9-W11
 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 Version 3 contract validation and atomic
 multi-target operator projection plus the fourth fixture application and separate qualifier are
@@ -11,7 +11,8 @@ and handoff-compiler checks. Integration-branch revision
 `366c7bfe4a126869a867498acc282da834958ec1` passed platform/fixture release qualification through
 the same commands. AP-EVAL-M9-10 is complete at the recorded Finance Assistant staging release and
 generation 35 exit readback. AP-EVAL-M10-01 owns live-application rollback and restoration and
-destructive recovery. AP-EVAL-M11-01 owns read-only production readiness.
+destructive recovery. AP-EVAL-M11-01 owns read-only production readiness. AP-EVAL-BL-009 is planned
+for the two staging image-retention previews.
 
 This document preserves AP-EVAL-M3 through AP-EVAL-M7 and the historical unexecuted AP-EVAL-M8 and
 standalone AP-EVAL-M9 proposals. The active AP-EVAL-M9 definition owns the operator-driven
@@ -2019,6 +2020,21 @@ journey, qualified the Version 2 member directory, and restored the reviewed mem
 then repeated the platform and fixture journey from Accepted Source at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`. W12 owns one real-application staging release and
 the AP-M9 exit. The two later gates remain planned.
+
+## AP-EVAL-BL-009 · Operator-reviewed image retention preview
+
+The [AP-BL-009 work-item plan](plans/work-items/AP-BL-009_artifact_registry_retention.md) owns
+the planned preview and the two staging deployment journeys. Use deterministic provider fakes
+through both deploy entry points to verify package isolation, post-readback ordering, the
+five-version target and protected overflow, complete fixture attachment coverage, rollback and
+candidate digest protection, and fail-closed inventory and reference validation. Exercise
+acknowledged, skipped, and blocked previews. Verify that the preview adapter performs only reads.
+
+After the implementation merges and the owner approves the staging journeys, verify each
+registry after publication or reuse and exact digest readback. Record the deployment and source
+references, exact package, retention counts and protection coverage, HO review outcome, and
+unchanged registry contents and policy across the preview. Apply the private evidence boundary.
+This gate proves the preview for the observed staging deployments.
 
 ## AP-EVAL-M10 · Platform destruction and recovery gate
 

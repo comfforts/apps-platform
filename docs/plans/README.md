@@ -1,9 +1,12 @@
 # App Platform implementation dashboard
 
-Version 0.21
+Version 0.22
 
 ## Current implementation status
 
+- **Next work item:** [AP-BL-009 · Operator-reviewed image retention](work-items/AP-BL-009_artifact_registry_retention.md).
+  The planned staging rollout previews retention for both registries during deployment. It comes
+  before the AP-M10 rehearsal in the delivery queue.
 - **Completed milestone:** [AP-M9 · Operator-driven environment lifecycle](M9_interactive_platform_lifecycle.md).
   The [AP-M9-W12 staging closeout](work-items/M9-W12_real_application_staging_adoption.md#staging-closeout-record)
   records the Finance Assistant Accepted Source release and generation 35 staging exit. Accent Coach
@@ -75,7 +78,7 @@ non-additive. Actual verification and evidence, not an estimate, determine compl
 - Name milestone plans `M<id>_<scope>.md` directly under `docs/plans/`. Add an individual
   work-package plan under `work-items/`, named
   `M<id>-W<id>_<scope>.md`, only when the milestone summary no longer provides a practical review
-  map.
+  map. Use `AP-BL-<id>_<scope>.md` in the same folder for a backlog item with its own delivery plan.
 - Update this dashboard's version and the [implementation status page](../04_implementation_plan.md)
   when recorded delivery status or next permitted work changes. Update the owning plan and any
   affected documentation routes and governance tests in the same change.

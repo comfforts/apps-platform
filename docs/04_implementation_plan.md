@@ -2,6 +2,8 @@
 
 ## Current implementation status
 
+- **Next work item:** [AP-BL-009 · Operator-reviewed image retention](plans/work-items/AP-BL-009_artifact_registry_retention.md).
+  The first rollout is a staging preview for both registries.
 - **Completed milestone:** [AP-M9 · Operator-driven environment lifecycle](plans/M9_interactive_platform_lifecycle.md).
   [W12 staging closeout](plans/work-items/M9-W12_real_application_staging_adoption.md#staging-closeout-record)
   records the Accepted Source application release and generation 35 staging exit.
@@ -9,8 +11,8 @@
   includes live-application rollback and restoration. External rehearsal requires its own approvals.
 - [AP-M11 · Production readiness](plans/M11_production_readiness.md) follows M10.
 
-See the [implementation dashboard in `docs/plans/README.md`](plans/README.md) for the milestone
-index, recorded qualification revisions, and detailed plans for current and upcoming work.
+See the [implementation dashboard in `docs/plans/README.md`](plans/README.md) for the delivery
+sequence, milestone index, recorded qualification revisions, and detailed plans.
 
 This page summarizes the recorded plan status. Before implementing or running an operator command,
 follow the [documentation reading order and authority rules](README.md) and the owning plan.

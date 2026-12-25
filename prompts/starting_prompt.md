@@ -18,8 +18,8 @@ credentials, Terraform state, private evidence, or implementation into Apps Plat
 
 Read `AGENTS.md`, follow the complete order in `docs/README.md`, and read:
 
-- `docs/plans/ap_m9/000-m9_interactive_platform_lifecycle.md`;
-- `docs/plans/ap_m9/w12_real_application_staging_adoption.md`;
+- `docs/plans/001-M9_interactive_platform_lifecycle.md`;
+- `docs/plans/work-items/M9-W12_real_application_staging_adoption.md`;
 - `docs/runbooks/application_adoption.md`;
 - `docs/runbooks/environment_lifecycle.md`;
 - `docs/05_evaluation_strategy.md`; and

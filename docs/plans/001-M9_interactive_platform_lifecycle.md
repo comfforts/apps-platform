@@ -8,19 +8,19 @@ pending across application-owned Slice 7 and joint release Slice 8; destruction/
 production readiness are separate W13 and W14 packages
 
 This document is the canonical milestone plan for AP-M9 and its ordered work packages. Use the
-[implementation plan index](../README.md) for plan routing. AP-M9-W10 has a separate
-[work-package plan](w10_platform_member_directory.md) whose implementation detail overrides only
-the W10 summary here.
+[implementation plan index](README.md) for plan routing. AP-M9-W10 has a separate
+[work-package plan](work-items/M9-W10_platform_member_directory.md) whose implementation detail
+overrides only the W10 summary here.
 
 Requirements: AP-PR-001 through AP-PR-012; AP-QR-001 through AP-QR-009
 
 Decisions: ADR-001 through ADR-015; ADR-017
 
-Design: [App Platform system design](../../03_system_design.md)
+Design: [App Platform system design](../03_system_design.md)
 
-Threats: [App Platform threat model](../../06_threat_model.md)
+Threats: [App Platform threat model](../06_threat_model.md)
 
-Evaluation: [App Platform evaluation strategy](../../05_evaluation_strategy.md)
+Evaluation: [App Platform evaluation strategy](../05_evaluation_strategy.md)
 
 ## Authority status
 
@@ -388,7 +388,7 @@ deployment to qualify every named staging mount, admission,
 identity delivery, independent application authorization, direct-origin denial, target failure
 isolation, rollback, and exclusive state ownership without making Apps Platform the application
 deployer or state owner. Leave the complete application active for W13. The detailed handoff is in the
-[W12 work-package plan](w12_real_application_staging_adoption.md).
+[W12 work-package plan](work-items/M9-W12_real_application_staging_adoption.md).
 
 Apps Platform governance and implementation for W12 used the bounded
 `feat/real-application-staging-adoption` integration branch. The governance slice and platform

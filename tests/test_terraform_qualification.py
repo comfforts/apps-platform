@@ -48,6 +48,8 @@ class TerraformQualificationGateTest(unittest.TestCase):
             self.assertNotIn(prohibited_command, terraform_target)
 
     def test_ap_eval_m7_trace_names_every_gate_and_work_package(self) -> None:
+        """Require each AP-M7 evaluation and work package to resolve to its local trace."""
+
         gate_trace = {
             "AP-EVAL-M7-01": (
                 "tests.test_governance.ProjectAuthorityTest",
@@ -92,8 +94,8 @@ class TerraformQualificationGateTest(unittest.TestCase):
                 "docs/04_implementation_plan.md",
                 "docs/plans/README.md",
                 "docs/plans/000-origin-implementation-plan.md",
-                "docs/plans/ap_m9/000-m9_interactive_platform_lifecycle.md",
-                "docs/plans/ap_m9/w10_platform_member_directory.md",
+                "docs/plans/001-M9_interactive_platform_lifecycle.md",
+                "docs/plans/work-items/M9-W10_platform_member_directory.md",
                 "docs/05_evaluation_strategy.md",
                 "docs/06_threat_model.md",
             ),

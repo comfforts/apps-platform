@@ -77,8 +77,8 @@ successful result is bound to revision `d8fdb8afb2048e87b591ae400d7807a38784fd5c
 transfer to a later documentation or implementation revision.
 
 Plan: [App Platform implementation plan index](plans/README.md) and
-[AP-M9 milestone plan](plans/ap_m9/000-m9_interactive_platform_lifecycle.md) and
-[AP-M9-W10 delivery plan](plans/ap_m9/w10_platform_member_directory.md)
+[AP-M9 milestone plan](plans/001-M9_interactive_platform_lifecycle.md) and
+[AP-M9-W10 delivery plan](plans/work-items/M9-W10_platform_member_directory.md)
 
 Design: [App Platform system design](03_system_design.md)
 

@@ -23,7 +23,8 @@ permission to create a resource or perform an external action.
 | `README.md`, `GLOSSARY.md` | product entry point and canonical vocabulary |
 | `docs/` | current requirements, decisions, design, plan compatibility routing, evaluation, and runbooks |
 | `docs/adr/` | canonical architecture-decision index and individual decision records |
-| `docs/plans/` | canonical implementation-plan index, AP-M3 through AP-M8 origin plan, and milestone directories containing `000-` entry points plus substantial work-package plans |
+| `docs/plans/` | canonical implementation-plan index, AP-M3 through AP-M8 origin plan, and numbered milestone plans |
+| `docs/plans/work-items/` | individual work-package plans with milestone and work-package identifiers in their filenames |
 | `docs/history/` | superseded delivery records with no action authority |
 | `prompts/` | bounded next-task entry points subordinate to current documents |
 | `contracts/` | generic Version 1 Application Handoff Request, readable Version 1 predecessors, active Version 2 schemas and compilers, and implemented Version 3 application-handoff contracts |

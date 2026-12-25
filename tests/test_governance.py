@@ -55,6 +55,8 @@ def _repository_files() -> Iterator[Path]:
 
 class ProjectAuthorityTest(unittest.TestCase):
     def test_project_shell_is_self_contained(self) -> None:
+        """Require the repository's entry points, authorities, contracts, and test assets."""
+
         expected_files = (
             ".gitignore",
             ".github/workflows/check.yml",
@@ -79,8 +81,8 @@ class ProjectAuthorityTest(unittest.TestCase):
             "docs/04_implementation_plan.md",
             "docs/plans/README.md",
             "docs/plans/000-origin-implementation-plan.md",
-            "docs/plans/ap_m9/000-m9_interactive_platform_lifecycle.md",
-            "docs/plans/ap_m9/w10_platform_member_directory.md",
+            "docs/plans/001-M9_interactive_platform_lifecycle.md",
+            "docs/plans/work-items/M9-W10_platform_member_directory.md",
             "docs/05_evaluation_strategy.md",
             "docs/06_threat_model.md",
             "docs/README.md",
@@ -1179,30 +1181,40 @@ class ProjectAuthorityTest(unittest.TestCase):
             prompt_index,
         )
 
-    def test_implementation_plan_index_routes_m9_and_w10_to_current_plans(self) -> None:
+    def test_implementation_dashboard_routes_status_and_milestone_plans(self) -> None:
+        """Check status placement, milestone routing, and owning work-package boundaries."""
+
         index = (PROJECT_ROOT / "docs/plans/README.md").read_text(encoding="utf-8")
         origin = (
             PROJECT_ROOT / "docs/plans/000-origin-implementation-plan.md"
         ).read_text(encoding="utf-8")
         m9 = (
-            PROJECT_ROOT / "docs/plans/ap_m9/000-m9_interactive_platform_lifecycle.md"
+            PROJECT_ROOT / "docs/plans/001-M9_interactive_platform_lifecycle.md"
         ).read_text(encoding="utf-8")
         w10 = (
-            PROJECT_ROOT / "docs/plans/ap_m9/w10_platform_member_directory.md"
+            PROJECT_ROOT / "docs/plans/work-items/M9-W10_platform_member_directory.md"
         ).read_text(encoding="utf-8")
         w12 = (
-            PROJECT_ROOT / "docs/plans/ap_m9/w12_real_application_staging_adoption.md"
+            PROJECT_ROOT / "docs/plans/work-items/M9-W12_real_application_staging_adoption.md"
         ).read_text(encoding="utf-8")
-        compatibility = (
+        overview = (
             PROJECT_ROOT / "docs/04_implementation_plan.md"
         ).read_text(encoding="utf-8")
         docs_router = (PROJECT_ROOT / "docs/README.md").read_text(encoding="utf-8")
 
-        self.assertIn("canonical plan router through AP-M9-W14", index)
+        self.assertRegex(index, r"(?m)^Version \d+\.\d+$")
+        self.assertLess(
+            index.index("## Current implementation status"),
+            index.index("## Milestone index"),
+        )
+        self.assertIn("## AP-M9 work-package index", index)
+        for milestone in range(3, 10):
+            with self.subTest(milestone=milestone):
+                self.assertIn(f"| AP-M{milestone} |", index)
         self.assertIn("000-origin-implementation-plan.md", index)
-        self.assertIn("ap_m9/000-m9_interactive_platform_lifecycle.md", index)
-        self.assertIn("ap_m9/w10_platform_member_directory.md", index)
-        self.assertIn("ap_m9/w12_real_application_staging_adoption.md", index)
+        self.assertIn("001-M9_interactive_platform_lifecycle.md", index)
+        self.assertIn("work-items/M9-W10_platform_member_directory.md", index)
+        self.assertIn("work-items/M9-W12_real_application_staging_adoption.md", index)
         self.assertIn("only current plan for that\nidentifier", index)
         self.assertIn("estimation signals", index)
         self.assertIn("# App Platform origin implementation plan", origin)
@@ -1214,24 +1226,24 @@ class ProjectAuthorityTest(unittest.TestCase):
         self.assertIn("### AP-M9-W13", m9)
         self.assertIn("### AP-M9-W14", m9)
         self.assertIn("AP-M9-W11 Accepted Source staging", m9)
-        self.assertIn("compatibility router", compatibility)
-        self.assertIn("plans/README.md", compatibility)
-        self.assertIn(
-            "plans/ap_m9/000-m9_interactive_platform_lifecycle.md",
-            compatibility,
-        )
-        self.assertIn("plans/ap_m9/w10_platform_member_directory.md", compatibility)
-        self.assertIn(
-            "plans/ap_m9/w12_real_application_staging_adoption.md",
-            compatibility,
-        )
+        for page in (overview, index):
+            status = page.split("## Current implementation status\n", 1)[1]
+            status = status.split("\n## ", 1)[0]
+            self.assertIn("**Current milestone:** [AP-M9", status)
+            self.assertIn("**Current work:** [AP-M9-W12", status)
+            self.assertIn("**Next permitted work:**", status)
+            self.assertIn("joint live-application release gate", status)
+        self.assertIn("(plans/README.md)", overview)
+        self.assertIn("plans/001-M9_interactive_platform_lifecycle.md", overview)
+        self.assertIn("plans/work-items/M9-W12_real_application_staging_adoption.md", overview)
         self.assertIn("[Implementation plan index](plans/README.md)", docs_router)
         self.assertIn(
-            "[AP-M9 milestone plan](plans/ap_m9/000-m9_interactive_platform_lifecycle.md)",
+            "[AP-M9 milestone plan](plans/001-M9_interactive_platform_lifecycle.md)",
             docs_router,
         )
         self.assertIn(
-            "[AP-M9-W12 delivery plan](plans/ap_m9/w12_real_application_staging_adoption.md)",
+            "[AP-M9-W12 delivery plan]"
+            "(plans/work-items/M9-W12_real_application_staging_adoption.md)",
             docs_router,
         )
 
@@ -1383,6 +1395,8 @@ class ProjectAuthorityTest(unittest.TestCase):
     def test_ap_m9_handoff_assigns_candidate_accepted_and_production_work_once(
         self,
     ) -> None:
+        """Check the documented handoff from W10 through adoption, recovery, and production."""
+
         requirements = (PROJECT_ROOT / "docs/01_product_requirements.md").read_text(
             encoding="utf-8"
         )
@@ -1390,10 +1404,10 @@ class ProjectAuthorityTest(unittest.TestCase):
             encoding="utf-8"
         )
         m9 = (
-            PROJECT_ROOT / "docs/plans/ap_m9/000-m9_interactive_platform_lifecycle.md"
+            PROJECT_ROOT / "docs/plans/001-M9_interactive_platform_lifecycle.md"
         ).read_text(encoding="utf-8")
         w10 = (
-            PROJECT_ROOT / "docs/plans/ap_m9/w10_platform_member_directory.md"
+            PROJECT_ROOT / "docs/plans/work-items/M9-W10_platform_member_directory.md"
         ).read_text(encoding="utf-8")
         recovery = (
             PROJECT_ROOT
@@ -1592,11 +1606,13 @@ class ProjectAuthorityTest(unittest.TestCase):
             self.assertEqual(len(identifiers), len(set(identifiers)))
 
     def test_ap_m8_history_and_ap_m9_authority_have_unique_identifiers(self) -> None:
+        """Verify historical and active delivery identifiers and the supersession record."""
+
         plan = (PROJECT_ROOT / "docs/plans/000-origin-implementation-plan.md").read_text(
             encoding="utf-8"
         )
         m9 = (
-            PROJECT_ROOT / "docs/plans/ap_m9/000-m9_interactive_platform_lifecycle.md"
+            PROJECT_ROOT / "docs/plans/001-M9_interactive_platform_lifecycle.md"
         ).read_text(encoding="utf-8")
         evaluation = (PROJECT_ROOT / "docs/05_evaluation_strategy.md").read_text(
             encoding="utf-8"
@@ -1903,11 +1919,13 @@ class ProjectAuthorityTest(unittest.TestCase):
         self.assertIn("can supply neither Live nor Adoption evidence", normalized_threat_model)
 
     def test_ap_m6_resolves_runtime_inputs_and_separates_later_delivery(self) -> None:
+        """Check runtime prerequisites and authority boundaries across the routed plans."""
+
         plan = (PROJECT_ROOT / "docs/plans/000-origin-implementation-plan.md").read_text(
             encoding="utf-8"
         )
         m9 = (
-            PROJECT_ROOT / "docs/plans/ap_m9/000-m9_interactive_platform_lifecycle.md"
+            PROJECT_ROOT / "docs/plans/001-M9_interactive_platform_lifecycle.md"
         ).read_text(encoding="utf-8")
         evaluation = (PROJECT_ROOT / "docs/05_evaluation_strategy.md").read_text(
             encoding="utf-8"

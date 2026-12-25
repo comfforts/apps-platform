@@ -37,9 +37,9 @@ Read these documents completely, in order, before modifying the platform:
 6. [Threat model](06_threat_model.md) — trust zones, threats, controls, and evidence classes.
 7. [Implementation plan index](plans/README.md) — routes delivery identifiers to their current
    canonical milestone or work-package plan and preserves the AP-M3 through AP-M8 origin record.
-8. [AP-M9 milestone plan](plans/ap_m9/000-m9_interactive_platform_lifecycle.md) — milestone outcome,
+8. [AP-M9 milestone plan](plans/001-M9_interactive_platform_lifecycle.md) — milestone outcome,
    boundaries, ordered work packages, acceptance criteria, and trace.
-9. [AP-M9-W12 delivery plan](plans/ap_m9/w12_real_application_staging_adoption.md) — current
+9. [AP-M9-W12 delivery plan](plans/work-items/M9-W12_real_application_staging_adoption.md) — current
    environment-label correction, Version 3 complete attachment-set interface, application-neutral
    adoption boundary, separate fourth-fixture qualification, cross-owner sequence, and completion
    gate.

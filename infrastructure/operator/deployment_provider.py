@@ -17,6 +17,7 @@ from infrastructure.operator.artifact_registry import (
     ArtifactRegistryReadbackError,
     read_artifact_registry_inventory,
 )
+from infrastructure.operator.cloud_run_retention import RetentionService, read_cloud_run_retention_service
 from infrastructure.operator.diagnostics import capture_private_command_failure
 from infrastructure.operator.local_deployment import (
     InitialGeneration,
@@ -550,12 +551,14 @@ class GcloudDeploymentProvider:
             "EDGE_IMAGE_READBACK_INVALID",
         )
 
-    def read_shared_edge_registry(self) -> ArtifactRegistryInventory:
-        """Read the staging Shared Edge package with the verified human SDK account.
+    @property
+    def shared_edge_image_package(self) -> str:
+        """Return the same closed package used by Shared Edge image publication."""
 
-        Keep its access token in memory for this read only. The REST adapter has
-        a fixed read-only scope and sanitizes provider and transport failures.
-        """
+        return _IMAGE_PACKAGE
+
+    def _retention_http_client(self) -> httpx.Client:
+        """Build a short-lived, redirect-free REST client from the verified account."""
 
         if self._session is None:
             raise DeploymentProviderError("RETENTION_REGISTRY_SESSION_UNAVAILABLE")
@@ -570,7 +573,7 @@ class GcloudDeploymentProvider:
         token = result.stdout.strip()
         if len(token) > 8192 or _BEARER_TOKEN.fullmatch(token) is None:
             raise DeploymentProviderError("RETENTION_REGISTRY_SESSION_INVALID")
-        with httpx.Client(
+        return httpx.Client(
             headers={
                 "Authorization": f"Bearer {token.decode('ascii')}",
                 "X-Goog-User-Project": _PROJECT_ID,
@@ -578,7 +581,23 @@ class GcloudDeploymentProvider:
             follow_redirects=False,
             timeout=10.0,
             trust_env=False,
-        ) as client:
+        )
+
+    def read_retention_service(self, environment: str) -> RetentionService | None:
+        """Read the exact staging Shared Edge service with the verified human SDK account."""
+
+        if environment != "staging":
+            raise DeploymentProviderError("RETENTION_RUNTIME_ENVIRONMENT_INVALID")
+        with self._retention_http_client() as client:
+            return read_cloud_run_retention_service(
+                client, project=_PROJECT_ID, project_number=_PROJECT_NUMBER,
+                region=_REGION, service="app-platform-edge",
+            )
+
+    def read_shared_edge_registry(self) -> ArtifactRegistryInventory:
+        """Read the staging Shared Edge package through the fixed Artifact Registry REST API."""
+
+        with self._retention_http_client() as client:
             try:
                 return read_artifact_registry_inventory(
                     client,

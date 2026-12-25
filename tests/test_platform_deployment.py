@@ -15,6 +15,7 @@ from infrastructure.operator import (
     OperatorInterrupted,
     StageContext,
 )
+from infrastructure.operator.artifact_retention import ArtifactRetentionCheckpoint
 from infrastructure.operator.deployment import (
     ActionProposal,
     CheckpointVerification,
@@ -452,7 +453,10 @@ class PlatformDeploymentTest(unittest.TestCase):
         executor: DeploymentExecutor,
         *,
         git: FakeGit | None = None,
+        artifact_retention: ArtifactRetentionCheckpoint | None = None,
     ) -> LifecycleOperator:
+        """Build the complete deployment state machine using injected deterministic adapters."""
+
         return LifecycleOperator(
             OperatorAdapters(
                 git=git or FakeGit(),
@@ -480,6 +484,7 @@ class PlatformDeploymentTest(unittest.TestCase):
                 filesystem=LocalFilesystem(PROJECT_ROOT, state_root),
                 clock=FixedClock(),
                 executor=executor,
+                artifact_retention=artifact_retention,
             )
         )
 
@@ -1342,6 +1347,48 @@ class PlatformDeploymentTest(unittest.TestCase):
         self.assertIn("Comfforts Apps Staging", transcript)
         self.assertIn("apps-staging.comfforts.com", transcript)
         self.assertNotIn("oauth_client_secret", transcript)
+
+    def test_retention_checkpoint_runs_after_closed_image_on_deploy_resume_and_reuse(self) -> None:
+        """Interrupt before generation publication, then review again without publishing twice."""
+
+        observed = []
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            working_root = root / "work"
+            terminal = FakeTerminal(approvals=[True] * 9)
+            executor, _, commands = self._executor(working_root, terminal=terminal)
+
+            class Checkpoint:
+                """Observe persisted image-stage ordering and interrupt the first review."""
+
+                def review(self, request, read_history):
+                    """Verify the persisted closed image and record read-only call ordering."""
+
+                    path = root / "state/environments/staging/current-progress.v1.json"
+                    progress = json.loads(path.read_bytes())
+                    completed = tuple(item["stage_id"] for item in progress["completed"])
+                    observed.append((request, completed, read_history(), len(commands.executed_actions)))
+                    if len(observed) == 1:
+                        raise OperatorInterrupted
+
+            operator = self._lifecycle_operator(root / "state", terminal, executor, artifact_retention=Checkpoint())
+            prepared = operator.prepare("staging")
+            self.assertIsNotNone(prepared.specification_digest)
+            interrupted = operator.execute("staging", prepared.specification_digest)
+            resumed = operator.execute("staging", prepared.specification_digest)
+            unchanged = operator.execute("staging", prepared.specification_digest)
+
+        self.assertEqual((interrupted.outcome, resumed.outcome, unchanged.outcome), ("interrupted", "succeeded", "unchanged"))
+        self.assertEqual(resumed.progress_digest, unchanged.progress_digest)
+        self.assertEqual(len(observed), 3)
+        self.assertEqual(observed[0][0], observed[1][0])
+        self.assertEqual(observed[1][0], observed[2][0])
+        self.assertEqual(observed[0][1][-1], "image-publish")
+        self.assertEqual(observed[1][1], observed[0][1])
+        self.assertFalse(observed[1][2].runtime_expected)
+        self.assertTrue(observed[2][2].runtime_expected)
+        self.assertEqual(observed[0][3], observed[1][3])
+        self.assertEqual([context.stage["stage_id"] for context in commands.action_readbacks].count("image-publish"), 1)
 
     def test_interruption_resumes_without_repeating_any_closed_mutation(self) -> None:
         @dataclass

@@ -1,6 +1,7 @@
 # AP-BL-009 · Operator-reviewed image retention
 
-Version 0.2 | **Status: Next work item. Preview planned.**
+Version 0.3 | **Status: Next work item. Preview planned.** Shared Edge preview implemented in the
+repository. Fixture implementation and staging evidence remain planned.
 
 The owner selected `feat/artifact-registry-retention` for all AP-BL-009 implementation and
 documentation changes targeting `main`. Review the checkpoints in order on that branch and obtain
@@ -59,7 +60,7 @@ records agree that it has no deployment to protect.
 
 | Task | Planned behavior |
 | --- | --- |
-| `make platform-deploy ENVIRONMENT=staging SOURCE_AUTHORITY=<accepted-or-candidate>` | Preview `shared-edge` after image publication or verified reuse, before the next provider mutation. |
+| `make platform-deploy ENVIRONMENT=staging SOURCE_AUTHORITY=<accepted-or-candidate>` | Implemented preview for `shared-edge` after image publication or verified reuse, before the next provider mutation. |
 | `make fixture-deploy ENVIRONMENT=staging SOURCE_AUTHORITY=<accepted-or-candidate> APPLICATION_ID=<fixture> INTEGRATION_BUNDLE=<path>` | Preview `fixture` after image readback, before planning the fixture's Application State. Use the command's normal fixture-project inputs. |
 | `make platform-deploy-check ENVIRONMENT=staging` | Keep the existing readiness rehearsal. The preview hook belongs to the deploy path once a digest has been verified. |
 | `make operator-check` and `make check` | Run deterministic retention and operator-flow checks with injected readback fakes. |
@@ -73,6 +74,7 @@ repository argument. The rollout adds no standalone cleanup or scheduled task.
 | --- | --- |
 | `infrastructure/operator/artifact_retention.py` | Calculate one package preview from normalized registry inventory and protection facts. Own ranking, manifest closure, overflow, and classification. Keep this calculation deterministic. |
 | `infrastructure/operator/artifact_registry.py` | Read and normalize paginated Artifact Registry inventory and tag bindings. Verify repository ownership and policy around the read. |
+| `infrastructure/operator/cloud_run_retention.py` | Verify exact staging service readback and normalize traffic, revision identity, and resolved digests. |
 | `infrastructure/operator/local_artifact_retention.py` | Coordinate the read-only provider and lifecycle reads, validate exact package and source bindings, check consistency, and display the result through the existing operator terminal. Keep provider response parsing and local record details behind this interface. |
 | `infrastructure/operator/deployment_provider.py` and `provider_commands.py` | Reuse the verified operator session and closed readback adapters for exact registry and Cloud Run reads. Keep the registry and runtime targets derived from the existing deployment configuration. |
 | `infrastructure/operator/_core.py` and `fixture_lifecycle.py` | Invoke the same preview after their respective image readbacks. Each workflow supplies its own typed deployment context and preserves its existing progress and handoff behavior. |
@@ -95,17 +97,26 @@ is incomplete. The preview has no mutation interface and does not become a publi
   Keep provider reads within the existing session. [Docker image list](https://docs.cloud.google.com/artifact-registry/docs/reference/rest/v1/projects.locations.repositories.dockerImages/list) ·
   [Docker image metadata](https://docs.cloud.google.com/artifact-registry/docs/reference/rest/v1/projects.locations.repositories.dockerImages) ·
   [Package tag list](https://docs.cloud.google.com/artifact-registry/docs/reference/rest/v1/projects.locations.repositories.packages.tags/list)
-- **Cloud Run.** Use the existing service and revision readback conventions to enumerate traffic and
-  tagged revisions, then verify each resolved image digest with `revisions.get`. Use the registration,
-  fixture, and qualification records to find reviewed generations and pending candidates. Recheck
-  binding and traffic identity across the inventory read. An ambiguous tag, missing digest, or
-  observed drift blocks eligibility. [Cloud Run revision readback](https://docs.cloud.google.com/run/docs/reference/rest/v2/projects.locations.services.revisions/get) ·
+- **Cloud Run.** Read the exact service with `services.get` and enumerate its observed traffic and
+  tagged revisions. Read each selected revision to verify Cloud Run's resolved digest. Use the
+  registration, fixture, and qualification records to find reviewed generations and pending
+  candidates. Recheck binding and traffic identity across the inventory read. An ambiguous tag,
+  missing digest, or observed drift blocks eligibility. [Cloud Run service readback](https://docs.cloud.google.com/run/docs/reference/rest/v1/namespaces.services/get) ·
+  [Cloud Run revision readback](https://docs.cloud.google.com/run/docs/reference/rest/v1/namespaces.revisions) ·
   [Cloud Run revisions and traffic](https://docs.cloud.google.com/run/docs/managing/revisions)
 
 The Shared Edge reader uses the read-only REST adapter because the Cloud SDK image list omits
 manifest relationships. It reads tags through the separate package endpoint and uses the verified
 Cloud SDK account for authentication. Deterministic tests cover the REST reads and the session
 boundary. Repository update, untag, and image deletion operations are outside this interface.
+
+For Shared Edge, use the current and reviewed predecessor generation bindings, published successors
+still eligible for activation, the latest successful Accepted deployment for recovery, and retained
+Candidate deployment images. Keep Candidate history
+unless the same source and image succeeded as Accepted Source. Current qualification evidence pins
+its corroborated source and image independently. Recheck those facts together with the full registry
+inventory, including tag bindings. Private review records live under
+`environments/staging/retention-previews/shared-edge/` in the selected operator state directory.
 
 ## Operator execution flow
 

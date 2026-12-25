@@ -41,6 +41,7 @@ from infrastructure.tools.terraform_setup import (
 )
 
 if TYPE_CHECKING:
+    from infrastructure.operator.artifact_retention import ArtifactRetentionCheckpoint
     from infrastructure.operator.local_deployment import OperatorSessionFacts
 
 
@@ -763,6 +764,7 @@ class SystemConsolePageLauncher:
 class _DeploymentExecutorResult:
     executor: StageExecutor | None
     blockers: tuple[str, ...] = ()
+    artifact_retention: ArtifactRetentionCheckpoint | None = None
 
 
 def _local_deployment_executor(
@@ -787,6 +789,7 @@ def _local_deployment_executor(
     )
     from infrastructure.operator.local_deployment import DeploymentConfigurationRenderer
     from infrastructure.operator.local_deployment_commands import LocalDeploymentCommands
+    from infrastructure.operator.local_artifact_retention import LocalArtifactRetention
 
     gcloud = gcp.executable
     configuration = gcp.cloud_sdk_configuration
@@ -879,10 +882,8 @@ def _local_deployment_executor(
         LocalRegistrationGenerationControl,
     )
 
-    generation_control = LocalRegistrationGenerationControl(
-        LocalFilesystem(project_root, resolved_state),
-        generation_provider,
-    )
+    filesystem = LocalFilesystem(project_root, resolved_state)
+    generation_control = LocalRegistrationGenerationControl(filesystem, generation_provider)
 
     try:
         dig = Path(dig_name).resolve()
@@ -918,7 +919,16 @@ def _local_deployment_executor(
                 commands,
                 waiter=SystemWaiter(),
                 checkpoint_page_launcher=SystemConsolePageLauncher(),
-            )
+            ),
+            artifact_retention=None if check_only else LocalArtifactRetention(
+                provider.shared_edge_image_package,
+                provider.read_shared_edge_registry,
+                provider.read_retention_service,
+                generation_provider,
+                generation_control.retention_generation_bindings,
+                filesystem,
+                terminal,
+            ),
         )
     except (OSError, RuntimeError, ValueError):
         return _DeploymentExecutorResult(
@@ -993,6 +1003,7 @@ def build_local_operator(
             execution_blockers=execution.blockers,
             checker=checking.executor,  # type: ignore[arg-type]
             check_blockers=checking.blockers,
+            artifact_retention=execution.artifact_retention,
         ),
         source_authority=source_authority,
         active_source_reader=generations if generation_provider is not None else None,

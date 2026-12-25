@@ -19,9 +19,12 @@ The internal artifact retention calculator classifies one normalized registry pa
 It retains protected digests first, fills the five-version target by upload time, and keeps
 required manifests outside the version count. The Shared Edge registry reader uses the verified
 Cloud SDK account to read the staging package through Artifact Registry's paginated API. It checks
-repository policy, complete tag bindings, and manifest coverage. Deployment previews still need
-runtime protection readback and a deploy checkpoint. `make operator-check` verifies the calculator
-and reader without cloud access.
+repository policy, complete tag bindings, and manifest coverage. Staging `platform-deploy` reviews
+the Shared Edge package after its image stage closes. The operator rechecks Cloud Run traffic,
+resolved revision images, retained predecessor bindings, and private deployment and qualification
+records before displaying proposals. A blocked preview leaves the deployment's own checks in
+charge. Operator review evidence is private and has no approval effect on provider actions.
+`make operator-check` verifies this flow without cloud access.
 
 ## Implemented commands
 

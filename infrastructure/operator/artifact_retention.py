@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from graphlib import CycleError, TopologicalSorter
 import re
+from typing import Protocol
 
 
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
@@ -50,6 +51,44 @@ class ImageProtection:
     package: str
     digest: str
     reason: ProtectionReason
+
+
+@dataclass(frozen=True, slots=True)
+class RetentionRequest:
+    """Bind the checkpoint to the admitted specification and closed image stage."""
+
+    environment: str
+    source_authority: str
+    source_revision: str
+    specification_digest: str
+    image_reference: str
+
+
+@dataclass(frozen=True, order=True, slots=True)
+class RetainedDeploymentImage:
+    """An image from validated, source-bound private deployment history."""
+
+    source_authority: str
+    source_revision: str
+    image_reference: str
+
+
+@dataclass(frozen=True, slots=True)
+class RetentionDeploymentHistory:
+    """Conservative candidate and accepted recovery pins and prior runtime presence."""
+
+    images: tuple[RetainedDeploymentImage, ...]
+    runtime_expected: bool
+
+
+class ArtifactRetentionCheckpoint(Protocol):
+    """Present a post-publication preview without granting provider mutation authority."""
+
+    def review(
+        self,
+        request: RetentionRequest,
+        read_history: Callable[[], RetentionDeploymentHistory],
+    ) -> None: ...
 
 
 @dataclass(frozen=True)

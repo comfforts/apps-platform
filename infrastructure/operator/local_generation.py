@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+from pathlib import PurePosixPath
+import re
 from typing import Any, Protocol
 
+from infrastructure.operator.cloud_run_retention import retention_revision_name
 from infrastructure.operator.integration import (
     GenerationActivationReadback,
     GenerationPublicationReadback,
@@ -43,6 +46,14 @@ class ProviderGenerationBinding:
     content_digest: str
     object_name: str
     object_generation: int
+
+
+@dataclass(frozen=True, slots=True)
+class RetentionGenerationBindings:
+    """Corroborated current, predecessor, and pending registration runtimes."""
+
+    reviewed: tuple[ProviderGenerationBinding, ...] = ()
+    pending: tuple[ProviderGenerationBinding, ...] = ()
 
 
 class GenerationProvider(Protocol):
@@ -574,12 +585,33 @@ class LocalRegistrationGenerationControl:
     ) -> ReviewedGeneration | None:
         """Read one retained generation and corroborate its provider runtime."""
 
+        reviewed = self._reviewed_binding(environment, generation_digest)
+        if reviewed is None:
+            return None
+        proposal, binding = reviewed
+        return ReviewedGeneration(
+            publication_reference=(
+                "urn:comfforts:app-platform:generation:"
+                f"{generation_digest[7:]}:"
+                f"revision:{binding.revision_name}"
+            ),
+            proposal=proposal,
+            platform_source_revision=binding.platform_source_revision,
+        )
+
+    def _reviewed_binding(
+        self, environment: str, generation_digest: str, *, retention: bool = False
+    ) -> tuple[RegistrationGenerationProposal, ProviderGenerationBinding] | None:
+        """Return the reviewed proposal and its freshly corroborated provider binding."""
+
         proposal = self.read_proposal(environment, generation_digest)
         provider = self._provider_record(environment, generation_digest)
         if proposal is None or provider is None:
             return None
         if self._provider is None:
             raise RuntimeError("generation provider is unavailable")
+        if retention:
+            retention_revision_name(provider["revision_name"], "app-platform-edge")
         binding = self._provider.read_revision_binding(
             environment,
             provider["revision_name"],
@@ -590,15 +622,56 @@ class LocalRegistrationGenerationControl:
             or not self._binding_matches_proposal(binding, proposal)
         ):
             raise ValueError("reviewed provider generation binding mismatch")
-        return ReviewedGeneration(
-            publication_reference=(
-                "urn:comfforts:app-platform:generation:"
-                f"{generation_digest[7:]}:"
-                f"revision:{provider['revision_name']}"
-            ),
-            proposal=proposal,
-            platform_source_revision=binding.platform_source_revision,
-        )
+        return proposal, binding
+
+    def retention_generation_bindings(self, environment: str) -> RetentionGenerationBindings:
+        """Corroborate reviewed runtimes and published successors still eligible for activation."""
+
+        current = self.current(environment)
+        publications = self._filesystem.list_state(self._directory(environment), suffix=".provider.v1.json")
+        if current is None:
+            if publications:
+                raise ValueError("current generation binding is unavailable")
+            return RetentionGenerationBindings()
+        digests = [current.generation_digest]
+        previous = current.registration_set.get("previous_generation_digest")
+        generation = current.registration_set.get("generation")
+        if type(generation) is not int or generation < 1:
+            raise ValueError("reviewed generation number is invalid")
+        if generation != 1 or previous is not None:
+            if not isinstance(previous, str) or re.fullmatch(r"sha256:[0-9a-f]{64}", previous) is None:
+                raise ValueError("reviewed predecessor binding is unavailable")
+            digests.append(previous)
+        bindings: list[ProviderGenerationBinding] = []
+        for digest in digests:
+            reviewed = self._reviewed_binding(environment, digest, retention=True)
+            if reviewed is None:
+                raise ValueError("reviewed runtime binding is unavailable")
+            bindings.append(reviewed[1])
+        if len(bindings) == 2 and bindings[1].generation != bindings[0].generation - 1:
+            raise ValueError("reviewed predecessor binding mismatch")
+
+        pending: list[ProviderGenerationBinding] = []
+        for path in sorted(publications):
+            name = PurePosixPath(path).name
+            match = re.fullmatch(r"([0-9a-f]{64})\.provider\.v1\.json", name)
+            if match is None:
+                raise ValueError("retained generation publication path is invalid")
+            digest = f"sha256:{match[1]}"
+            if digest in digests:
+                continue
+            proposal = self.read_proposal(environment, digest)
+            if proposal is None:
+                raise ValueError("retained generation proposal is unavailable")
+            if (
+                proposal.registration_set.get("generation") == generation + 1
+                and proposal.registration_set.get("previous_generation_digest") == current.generation_digest
+            ):
+                binding = self._reviewed_binding(environment, digest, retention=True)
+                if binding is None:
+                    raise ValueError("pending generation binding is unavailable")
+                pending.append(binding[1])
+        return RetentionGenerationBindings(tuple(bindings), tuple(pending))
 
 
 class LocalReviewedGenerationControl:

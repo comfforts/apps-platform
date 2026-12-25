@@ -83,6 +83,22 @@ readable provider facts and reuses that specification when every binding remains
 it performs preparation itself. You do not need to run `platform-prepare` first or copy a digest
 between commands.
 
+### Review Shared Edge image retention during deployment
+
+Staging `platform-deploy` shows a read-only review of `app-platform-images/shared-edge` after
+image publication or verified reuse. It keeps the exact digests needed by serving traffic, tagged
+revisions, pending runtime changes, the reviewed predecessor, and retained Candidate and recovery
+records. The five-version target includes protected versions. The preview reports any protected
+overflow and shows which proposals immutable tags prevent the provider from removing.
+
+Press Enter to skip or answer `y` to acknowledge the preview. An incomplete or changed readback
+shows a blocker and no removal proposals. The deployment continues through its existing approval
+and readback gates. Resuming or repeating an unchanged deployment reviews fresh provider data
+without rebuilding the image. Private review records live under
+`environments/staging/retention-previews/shared-edge/` in the selected operator state directory.
+See the [AP-BL-009 plan](../plans/work-items/AP-BL-009_artifact_registry_retention.md) for the
+verification scope.
+
 ## Check readiness without preparing intent
 
 Run preflight when you want to find and resolve prerequisites before a deployment session:
@@ -378,9 +394,9 @@ permanent retirement; it cannot be reversed.
 
 ## Deploy the staging fixtures
 
-**Planned retention preview.** [AP-BL-009](../plans/work-items/AP-BL-009_artifact_registry_retention.md)
-will add a read-only checkpoint to `platform-deploy` and `fixture-deploy` after image publication
-or reuse and digest verification. The checkpoint is awaiting implementation.
+**Planned fixture retention preview.** The [AP-BL-009 fixture slice](../plans/work-items/AP-BL-009_artifact_registry_retention.md#ordered-slices)
+will add a read-only checkpoint to `fixture-deploy` after image publication or reuse and digest
+verification.
 
 The synthetic fixtures exercise the same bundle and registration path as real applications:
 

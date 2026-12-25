@@ -208,6 +208,31 @@ class LocalGenerationControlTest(unittest.TestCase):
             ],
         )
 
+    def test_retention_reads_the_reviewed_runtime_and_only_eligible_pending_successors(self) -> None:
+        """Corroborate the active generation, predecessor, and resumable published next generation."""
+
+        first = proposal()
+        second = proposal(2, previous=first.generation_digest)
+        pending = proposal(3, previous=second.generation_digest)
+        superseded = proposal(4, previous=first.generation_digest)
+        with tempfile.TemporaryDirectory() as directory:
+            control, provider = self._control(directory)
+            for value in (first, second):
+                publication = control.publish(value)
+                control.activate("staging", publication.publication_reference, value.generation_digest)
+            control.publish(pending)
+            control.publish(superseded)
+            del provider.bindings["app-platform-edge-g4"]
+
+            bindings = control.retention_generation_bindings("staging")
+            self.assertEqual([item.generation for item in bindings.reviewed], [2, 1])
+            self.assertEqual([item.generation for item in bindings.pending], [3])
+            self.assertEqual(len(provider.activations), 2)
+
+            del provider.bindings["app-platform-edge-g3"]
+            with self.assertRaisesRegex(RuntimeError, "generation binding is unavailable"):
+                control.retention_generation_bindings("staging")
+
     def test_adopts_exact_deployed_initial_generation_without_provider_mutation(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             binding = ProviderGenerationBinding(

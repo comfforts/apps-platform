@@ -20,6 +20,8 @@ from infrastructure.operator.application_integration_check import (
     ApplicationIntegrationCheckRequest,
 )
 from infrastructure.operator._core import LifecycleOperator
+from infrastructure.operator._interfaces import OperatorInterrupted
+from infrastructure.operator.artifact_retention import RetentionPreview
 from infrastructure.operator.destruction import DestructionLifecycle
 from infrastructure.operator.fixture_qualification import (
     FixtureQualificationLifecycle,
@@ -45,6 +47,7 @@ from infrastructure.operator.local import (
     build_local_operator,
     build_local_project_lifecycle,
     build_local_qualification,
+    review_local_image_retention,
 )
 from infrastructure.operator.local_handoffs import LocalApplicationHandoffs
 from infrastructure.operator.local_generation_status import LocalGenerationStatus
@@ -95,6 +98,7 @@ def _parser() -> argparse.ArgumentParser:
             "cancel",
             "deploy",
             "deploy-check",
+            "image-retention",
             "detach",
             "outputs",
             "preflight",
@@ -137,6 +141,11 @@ def _parser() -> argparse.ArgumentParser:
         choices=("accepted", "candidate"),
         default="accepted",
         help="accepted main or a clean pushed staging candidate",
+    )
+    parser.add_argument(
+        "--retention-package",
+        choices=("shared-edge", "fixture"),
+        help="staging package to preview with image-retention (default: shared-edge)",
     )
     parser.add_argument(
         "--preflight-mode",
@@ -468,6 +477,9 @@ def _main(
     deployment_check_factory: Callable[
         [Path, str], LifecycleOperator
     ] = _default_deployment_check_factory,
+    retention_review: Callable[
+        [Path, Path, str, str, str], RetentionPreview
+    ] = review_local_image_retention,
     application_integration_check_factory: Callable[
         [Path, str], ApplicationIntegrationCheck
     ] = _default_application_integration_check_factory,
@@ -502,6 +514,8 @@ def _main(
     arguments = parser.parse_args(argv)
     if arguments.operation != "preflight" and arguments.preflight_mode != "operational":
         parser.error("--preflight-mode=development is valid only for preflight")
+    if arguments.operation != "image-retention" and arguments.retention_package is not None:
+        parser.error("--retention-package is valid only for image-retention")
     selected_fixture = (
         str(_required(arguments, "application_id"))
         if arguments.operation
@@ -509,6 +523,26 @@ def _main(
         else None
     )
     _trace_invocation(arguments, selected_fixture)
+    if arguments.operation == "image-retention":
+        package = arguments.retention_package or "shared-edge"
+        try:
+            preview = retention_review(
+                PROJECT_ROOT, arguments.state_directory, arguments.environment, arguments.source_authority, package,
+            )
+        except (KeyboardInterrupt, OperatorInterrupted):
+            preview = RetentionPreview(package, blocker="RETENTION_PREVIEW_INTERRUPTED")
+        _print(
+            {
+                "blockers": [preview.blocker] if preview.blocker else [],
+                "environment": arguments.environment,
+                "outcome": "blocked" if preview.blocker else "previewed",
+                "package": preview.package,
+                "proposed_removals": len(preview.proposed_removals),
+                "source_authority": arguments.source_authority,
+            }
+        )
+        return 2 if preview.blocker else 0
+
     if arguments.operation in {
         "cancel",
         "deploy",
@@ -1574,6 +1608,9 @@ def main(
     deployment_check_factory: Callable[
         [Path, str], LifecycleOperator
     ] = _default_deployment_check_factory,
+    retention_review: Callable[
+        [Path, Path, str, str, str], RetentionPreview
+    ] = review_local_image_retention,
     application_integration_check_factory: Callable[
         [Path, str], ApplicationIntegrationCheck
     ] = _default_application_integration_check_factory,
@@ -1610,6 +1647,7 @@ def main(
             operator_factory=operator_factory,
             preflight_factory=preflight_factory,
             deployment_check_factory=deployment_check_factory,
+            retention_review=retention_review,
             application_integration_check_factory=application_integration_check_factory,
             application_handoff_factory=application_handoff_factory,
             integration_factory=integration_factory,

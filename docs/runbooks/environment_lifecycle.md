@@ -99,6 +99,23 @@ without rebuilding the image. Private review records live under
 See the [AP-BL-009 plan](../plans/work-items/AP-BL-009_artifact_registry_retention.md) for the
 verification scope.
 
+### Preview retention on demand
+
+```bash
+make platform-image-retention ENVIRONMENT=staging
+make platform-image-retention ENVIRONMENT=staging RETENTION_PACKAGE=fixture
+```
+
+The first command reviews Shared Edge. The second reviews the package shared by the entire fixture
+suite. Use the same private operator state directory and verified staging Cloud SDK session as
+deployment. From a clean, pushed Candidate branch, pass `SOURCE_AUTHORITY=candidate`. The checkout
+does not need its own published image. The fixture review uses the existing dedicated project
+connection. Neither command starts a deployment or runs Terraform.
+
+The command uses the same protection checks, proposed digest and tag list, and optional
+acknowledgement as deployment. A blocked preview produces no removal proposals and exits with
+status 2. Acknowledgement records a private review. This rollout is preview-only.
+
 ## Check readiness without preparing intent
 
 Run preflight when you want to find and resolve prerequisites before a deployment session:

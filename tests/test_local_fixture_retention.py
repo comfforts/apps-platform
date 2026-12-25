@@ -9,7 +9,7 @@ import unittest
 
 from contracts.lifecycle import canonical_lifecycle_bytes, lifecycle_digest
 from infrastructure.operator.artifact_registry import ArtifactRegistryInventory
-from infrastructure.operator.artifact_retention import ProtectionReason, RegistryImage
+from infrastructure.operator.artifact_retention import ProtectionReason, RegistryImage, RetentionRequest
 from infrastructure.operator.cloud_run_retention import RetentionRevision, RetentionService, RetentionTraffic
 from infrastructure.operator.deployment_provider import FixtureRuntimeReadback
 from infrastructure.operator.fixture_lifecycle import (
@@ -298,8 +298,17 @@ class LocalFixtureArtifactRetentionTests(unittest.TestCase):
             self.assertIn(ProtectionReason.TAGGED_REVISION, protected[_digest(10)])
             self.assertEqual([row.image.digest for row in preview.proposed_removals], [_digest(11)])
 
+            standalone = state.review.review_package(RetentionRequest("staging", "candidate", _source(99)))
+            self.assertIsNone(standalone.blocker)
+            self.assertEqual(
+                tuple(row for row in preview.protected_versions if row.image.digest != _digest(_NEW)),
+                standalone.protected_versions,
+            )
+            record = next(Path(directory).glob("environments/staging/retention-previews/fixture/package/*.json"))
+            self.assertIsNone(json.loads(record.read_bytes())["image_digest"])
+
             state.provider.images = tuple(image for image in state.provider.images if image.digest != _digest(6))
-            blocked = state.review.preview(_request())
+            blocked = state.review.review_package(RetentionRequest("staging", "candidate", _source(99)))
             self.assertEqual(blocked.blocker, "RETENTION_FIXTURE_SOURCE_TAG_MISSING")
             self.assertEqual(blocked.proposed_removals, ())
 

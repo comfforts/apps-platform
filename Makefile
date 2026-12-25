@@ -2,6 +2,7 @@ PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 ENVIRONMENT ?= staging
 OPERATOR_STATE_DIRECTORY ?= .platform-operator
 SOURCE_AUTHORITY ?= accepted
+RETENTION_PACKAGE ?= shared-edge
 PREFLIGHT_MODE ?= operational
 SPECIFICATION_DIGEST ?=
 APPLICATION_ID ?=
@@ -86,6 +87,11 @@ platform-deploy-check: terraform-setup
 ## Check platform readiness, then prepare, approve, and execute fresh exact plans.
 platform-deploy: terraform-setup
 	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m infrastructure.operator deploy --environment "$(ENVIRONMENT)" --state-directory "$(OPERATOR_STATE_DIRECTORY)" --source-authority "$(SOURCE_AUTHORITY)" $(if $(SPECIFICATION_DIGEST),--specification-digest "$(SPECIFICATION_DIGEST)",)
+
+.PHONY: platform-image-retention
+## Preview removal candidates for the staging shared-edge or fixture package.
+platform-image-retention:
+	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m infrastructure.operator image-retention --environment "$(ENVIRONMENT)" --state-directory "$(OPERATOR_STATE_DIRECTORY)" --source-authority "$(SOURCE_AUTHORITY)" --retention-package "$(RETENTION_PACKAGE)"
 
 ## Report local desired and execution state without changing it.
 platform-status:

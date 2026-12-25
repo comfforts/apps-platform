@@ -555,15 +555,16 @@ package bindings. Incomplete or inconsistent readback blocks deletion eligibilit
 After publication or reuse and digest readback, both `platform-deploy` and `fixture-deploy` should
 show the Human Operator (HO) the retention result for their package during the same deployment
 cycle. List each proposed deletion with its project, repository, package, exact digest, tags, and
-upload time. Display the protected items and their retention reasons. Run the preview only within
-deployment. It records a read-only proposal and grants no deletion authority.
+upload time. Display the protected items and their retention reasons. The standalone
+`platform-image-retention` target exposes the same read-only review for either staging package.
 
 Any later deletion-enabled rollout requires a separate scope decision and repository settings
 review. Artifact Registry blocks deletion of tagged versions while tag immutability is enabled.
 Keep the existing immutable-tag posture and the platform cleanup policy in dry run for the preview
 rollout. If deletion is authorized later, require the HO to confirm the exact digest and tag list
-in the post-publication checkpoint. Revalidate the inventory and protections before deletion, and
-require fresh approval when they change. Declining cleanup lets deployment continue.
+in the post-publication checkpoint or standalone review. Revalidate the inventory and protections
+before deletion, and require fresh approval when they change. The same invocation performs the
+approved deletion. Declining cleanup lets deployment continue.
 Approval follows the [operator mutation decision](adr/011-bind-interactive-mutation-to-one-verified-session.md).
 
 ### Preview completion evidence

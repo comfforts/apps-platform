@@ -1,4 +1,4 @@
-"""Post-publication retention review for the dedicated fixture project."""
+"""Preview retention during deployment or on demand for the dedicated fixture project."""
 
 from __future__ import annotations
 
@@ -88,11 +88,14 @@ class LocalFixtureArtifactRetention:
         self._fixture_evidence = LocalFixtureQualificationEvidence(filesystem)
         self._reviewer = LocalRetentionReview(filesystem, terminal)
 
-    def _connection(self, request: FixtureApplicationDeployRequest) -> ApplicationProjectConnection:
-        """Require the deployed bundle's exact dedicated project and network connection."""
+    def _connection(self, environment: str, bundle: dict[str, Any] | None) -> ApplicationProjectConnection:
+        """Read the dedicated project connection and verify the bundle when deploying."""
 
-        connection = self._connections.read_connection(request.environment, self._project_id)
-        bundle = request.integration_bundle
+        connection = self._connections.read_connection(environment, self._project_id)
+        if connection.environment != environment or connection.project_id != self._project_id:
+            raise ValueError("RETENTION_FIXTURE_CONNECTION_MISMATCH")
+        if bundle is None:
+            return connection
         if bundle.get("application_project") != {
             "project_id": connection.project_id, "project_number": connection.project_number,
         } or bundle.get("network") != {
@@ -102,7 +105,7 @@ class LocalFixtureArtifactRetention:
             "network_reference": connection.network_reference,
             "subnetwork_reference": connection.subnetwork_reference,
             "egress_mode": connection.egress_mode,
-        } or connection.environment != request.environment or connection.project_id != self._project_id:
+        }:
             raise ValueError("RETENTION_FIXTURE_CONNECTION_MISMATCH")
         return connection
 
@@ -278,7 +281,7 @@ class LocalFixtureArtifactRetention:
         return tuple(digests), tuple(sources)
 
     def _snapshot(
-        self, connection: ApplicationProjectConnection, request: FixtureApplicationDeployRequest
+        self, connection: ApplicationProjectConnection, bundle: dict[str, Any] | None
     ) -> _FixtureProtectionSnapshot:
         """Collect complete fixture runtime, generation, and retained source coverage."""
 
@@ -287,10 +290,11 @@ class LocalFixtureArtifactRetention:
             raise ValueError("RETENTION_FIXTURE_RUNTIME_COVERAGE_INCOMPLETE")
         generations = self._generations.retention_generation_bindings(connection.environment)
         active = self._generation_provider.read_active_binding(connection.environment)
-        if (
-            not generations.reviewed or active != generations.reviewed[0]
-            or active.generation != request.integration_bundle.get("generation")
-            or active.platform_source_revision != request.integration_bundle.get("platform_source_revision")
+        if not generations.reviewed or active != generations.reviewed[0]:
+            raise ValueError("RETENTION_FIXTURE_ACTIVE_GENERATION_MISMATCH")
+        if bundle is not None and (
+            active.generation != bundle.get("generation")
+            or active.platform_source_revision != bundle.get("platform_source_revision")
         ):
             raise ValueError("RETENTION_FIXTURE_ACTIVE_GENERATION_MISMATCH")
         retained = self._retained_sources(connection)
@@ -348,29 +352,41 @@ class LocalFixtureArtifactRetention:
         return tuple(pins)
 
     def preview(self, request: FixtureApplicationDeployRequest) -> RetentionPreview:
-        """Calculate a preview only when two complete fixture observations agree."""
+        """Preview the fixture package and bind the deployed digest to its source tag."""
+
+        if request.application_id not in _APPLICATIONS or request.image.source_revision != request.source_revision:
+            return RetentionPreview(self._provider.fixture_image_package, blocker="RETENTION_REQUEST_INVALID")
+        review = RetentionRequest(
+            request.environment, request.source_authority, request.source_revision,
+            image_reference=request.image.reference,
+        )
+        return self._preview(review, request.integration_bundle)
+
+    def _preview(self, review: RetentionRequest, bundle: dict[str, Any] | None) -> RetentionPreview:
+        """Use the same complete fixture coverage and consistency checks for either entry point."""
 
         package = self._provider.fixture_image_package
         try:
-            if (request.environment != "staging" or request.application_id not in _APPLICATIONS
-                    or request.source_authority not in {"accepted", "candidate"}
-                    or not _REVISION.fullmatch(request.source_revision)
-                    or request.image.source_revision != request.source_revision):
+            if (review.environment != "staging" or review.source_authority not in {"accepted", "candidate"}
+                    or not _REVISION.fullmatch(review.source_revision)):
                 raise ValueError("RETENTION_REQUEST_INVALID")
-            digest = retention_image_digest(package, request.image.reference)
-            connection = self._connection(request)
+            digest = None
+            if review.image_reference is not None:
+                digest = retention_image_digest(package, review.image_reference)
+            connection = self._connection(review.environment, bundle)
             inventory = self._provider.read_fixture_registry(connection)
-            covered = self._snapshot(connection, request)
+            covered = self._snapshot(connection, bundle)
             if inventory.package != package:
                 raise ValueError("RETENTION_REGISTRY_SCOPE_MISMATCH")
             if (
-                self._connection(request) != connection
+                self._connection(review.environment, bundle) != connection
                 or self._provider.read_fixture_registry(connection) != inventory
-                or self._snapshot(connection, request) != covered
+                or self._snapshot(connection, bundle) != covered
             ):
                 raise ValueError("RETENTION_READBACK_CHANGED")
-            if not any(image.digest == digest and f"source-{request.source_revision}" in image.tags
-                       for image in inventory.images):
+            if digest is not None and not any(
+                image.digest == digest and f"source-{review.source_revision}" in image.tags for image in inventory.images
+            ):
                 raise ValueError("RETENTION_SOURCE_TAG_MISMATCH")
             return calculate_retention_preview(
                 package, digest, inventory.images, self._protections(covered, inventory),
@@ -388,4 +404,11 @@ class LocalFixtureArtifactRetention:
         )
         self._reviewer.review(
             review, lambda: self.preview(request), subject="Fixture suite", namespace=f"fixture/{request.application_id}",
+        )
+
+    def review_package(self, request: RetentionRequest) -> RetentionPreview:
+        """Display the whole fixture package preview using current reviewed staging bindings."""
+
+        return self._reviewer.review(
+            request, lambda: self._preview(request, None), subject="Fixture suite", namespace="fixture/package",
         )

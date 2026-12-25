@@ -2029,6 +2029,9 @@ through both deploy entry points to verify package isolation, post-readback orde
 five-version target and protected overflow, complete fixture attachment coverage, rollback and
 candidate digest protection, and fail-closed inventory and reference validation. Exercise
 acknowledged, skipped, and blocked previews. Verify that the preview adapter performs only reads.
+Exercise the standalone entry point for both packages through its closed selector. Verify that
+it shares protection and review logic, needs no image publication for the initiating source, and
+never arms the deployment executor.
 
 After the implementation merges and the owner approves the staging journeys, verify each
 registry after publication or reuse and exact digest readback. Record the deployment and source

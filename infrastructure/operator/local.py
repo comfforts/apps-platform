@@ -1,4 +1,4 @@
-"""Local, path-bounded filesystem implementation for operator state."""
+"""Compose local lifecycle adapters, including private state and staging image retention."""
 
 from __future__ import annotations
 
@@ -41,7 +41,8 @@ from infrastructure.tools.terraform_setup import (
 )
 
 if TYPE_CHECKING:
-    from infrastructure.operator.artifact_retention import ArtifactRetentionCheckpoint
+    from infrastructure.operator.artifact_retention import ArtifactRetentionCheckpoint, RetentionPreview
+    from infrastructure.operator.deployment_provider import GcloudDeploymentProvider
     from infrastructure.operator.local_deployment import OperatorSessionFacts
 
 
@@ -678,6 +679,8 @@ def _verified_gcp_session(
     state_root: Path,
     terminal: ConsoleTerminal,
 ) -> _VerifiedGcpSession:
+    """Verify the human Cloud SDK session and ADC for staging using private operator state."""
+
     executable = gcp.executable
     configuration = gcp.cloud_sdk_configuration
     if executable is None or not executable.is_file():
@@ -722,6 +725,26 @@ def _verified_gcp_session(
         configuration,
         resolved_state,
         facts,
+    )
+
+
+def _verified_image_provider(
+    project_root: Path, verified: _VerifiedGcpSession, fixture_project: str
+) -> GcloudDeploymentProvider:
+    """Bind image publication and readback adapters to the verified staging SDK session."""
+
+    from infrastructure.operator.deployment_provider import ClosedDeploymentGcloudRunner, GcloudDeploymentProvider
+
+    return GcloudDeploymentProvider(
+        executable=verified.executable,
+        cloud_sdk_configuration=verified.configuration,
+        working_root=project_root,
+        runner=ClosedDeploymentGcloudRunner(
+            verified.executable, project_root, verified.configuration, session=verified.facts,
+        ),
+        fixture_project_id=fixture_project,
+        private_state_root=verified.state_root,
+        session=verified.facts,
     )
 
 
@@ -1027,6 +1050,66 @@ def build_local_deployment_check(
     )
 
 
+def review_local_image_retention(
+    project_root: Path, state_root: Path, environment: str, source_authority: str, package: str
+) -> RetentionPreview:
+    """Admit a staging source and review the selected package using readback and private state."""
+
+    from infrastructure.operator.artifact_retention import RetentionPreview, RetentionRequest
+    from infrastructure.operator.local_application_handoff import LocalApplicationHandoffStore
+    from infrastructure.operator.local_artifact_retention import LocalArtifactRetention
+    from infrastructure.operator.local_fixture_retention import LocalFixtureArtifactRetention
+    from infrastructure.operator.local_generation import LocalRegistrationGenerationControl
+    from infrastructure.operator.local_handoffs import LocalApplicationHandoffs
+    from infrastructure.operator.local_project_connections import LocalProjectConnectionStore
+    from infrastructure.operator.source_authority import source_authority_blockers
+
+    if environment != "staging":
+        return RetentionPreview(package, blocker="RETENTION_ENVIRONMENT_UNSUPPORTED")
+    if package not in {"shared-edge", "fixture"}:
+        return RetentionPreview(package, blocker="RETENTION_PACKAGE_UNSUPPORTED")
+    project_root = project_root.resolve()
+    source = LocalGit(project_root).inspect()
+    blockers = source_authority_blockers(source, environment, source_authority)
+    if blockers:
+        return RetentionPreview(package, blocker=blockers[0])
+
+    executable_name = shutil.which("gcloud")
+    configured = os.environ.get("CLOUDSDK_CONFIG")
+    configuration = Path(configured).expanduser() if configured else Path.home() / ".config" / "gcloud"
+    terminal = ConsoleTerminal()
+    try:
+        verified = _verified_gcp_session(
+            ProfileGcp(Path(executable_name).resolve() if executable_name else None, configuration.resolve()),
+            state_root,
+            terminal,
+        )
+    except RuntimeError as error:
+        return RetentionPreview(package, blocker=str(error))
+
+    fixture_project = fixtures_project_id()
+    provider = _verified_image_provider(project_root, verified, fixture_project)
+    generation_provider = _local_generation_provider(project_root, verified.state_root)
+    if generation_provider is None:
+        return RetentionPreview(package, blocker="GENERATION_COMMAND_ADAPTER_UNAVAILABLE")
+    filesystem = LocalFilesystem(project_root, verified.state_root)
+    generations = LocalRegistrationGenerationControl(filesystem, generation_provider)
+    request = RetentionRequest(environment, source_authority, source.revision)
+    if package == "fixture":
+        fixture_retention = LocalFixtureArtifactRetention(
+            fixture_project, provider, LocalProjectConnectionStore(filesystem), generations, generation_provider,
+            LocalApplicationHandoffs(filesystem), LocalApplicationHandoffStore(filesystem), filesystem, terminal,
+        )
+        return fixture_retention.review_package(request)
+
+    lifecycle = build_local_operator(project_root, verified.state_root, source_authority, arm_executor=False)
+    retention = LocalArtifactRetention(
+        provider.shared_edge_image_package, provider.read_shared_edge_registry, provider.read_retention_service,
+        generation_provider, generations.retention_generation_bindings, filesystem, terminal,
+    )
+    return retention.review(request, lambda: lifecycle.read_retention_deployment_history(environment))
+
+
 def build_local_member_lifecycle(
     project_root: Path,
     state_root: Path,
@@ -1303,10 +1386,6 @@ def build_local_fixture_operator(
         TerraformCliAdapter,
     )
     from infrastructure.operator.deployment import DeploymentExecutor
-    from infrastructure.operator.deployment_provider import (
-        ClosedDeploymentGcloudRunner,
-        GcloudDeploymentProvider,
-    )
     from infrastructure.operator.fixture_lifecycle import FixtureSuiteLifecycle
     from infrastructure.operator.integration import ApplicationIntegrationLifecycle
     from infrastructure.operator.local_fixture_deployment import (
@@ -1353,7 +1432,6 @@ def build_local_fixture_operator(
         state_root,
         terminal,
     )
-    gcloud = verified.executable
     configuration = verified.configuration
     resolved_state = verified.state_root
     fixture_project = fixtures_project_id()
@@ -1370,20 +1448,7 @@ def build_local_fixture_operator(
         ),
         private_state_root=resolved_state,
     )
-    image_provider = GcloudDeploymentProvider(
-        executable=gcloud,
-        cloud_sdk_configuration=configuration,
-        working_root=resolved_project,
-        runner=ClosedDeploymentGcloudRunner(
-            gcloud,
-            resolved_project,
-            configuration,
-            session=verified.facts,
-        ),
-        fixture_project_id=fixture_project,
-        private_state_root=resolved_state,
-        session=verified.facts,
-    )
+    image_provider = _verified_image_provider(resolved_project, verified, fixture_project)
     generation_provider = _local_generation_provider(resolved_project, resolved_state)
     if generation_provider is None:
         raise RuntimeError("GCLOUD_COMMAND_ADAPTER_UNAVAILABLE")

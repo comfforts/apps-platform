@@ -1,10 +1,13 @@
 """Deterministic coverage for Shared Edge runtime protection and the local preview."""
 
+from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import replace
+from io import StringIO
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import Mock, patch
 
 import httpx
 
@@ -15,6 +18,7 @@ from infrastructure.operator.artifact_retention import (
     RegistryImage,
     RetainedDeploymentImage,
     RetentionDeploymentHistory,
+    RetentionPreview,
     RetentionRequest,
 )
 from infrastructure.operator.cloud_run_retention import (
@@ -26,7 +30,8 @@ from infrastructure.operator.cloud_run_retention import (
     retention_revision,
     retention_service,
 )
-from infrastructure.operator.local import LocalFilesystem
+from infrastructure.operator.cli import main
+from infrastructure.operator.local import LocalFilesystem, review_local_image_retention
 from infrastructure.operator.local_artifact_retention import LocalArtifactRetention
 from infrastructure.operator.local_generation import ProviderGenerationBinding, RetentionGenerationBindings
 from infrastructure.operator.provider_commands import (
@@ -271,6 +276,54 @@ class LocalArtifactRetentionTest(unittest.TestCase):
                     self.assertIn("blocked by immutable tags", terminal.messages[0])
                 else:
                     self.assertEqual(saved["proposed"], [])
+
+    def test_standalone_review_uses_history_without_a_publication_for_the_checked_out_source(self) -> None:
+        """Show candidates while protecting a different source's unfinished deployment image."""
+
+        history = replace(
+            self._history(),
+            in_flight_image=RetainedDeploymentImage("accepted", _source(7), f"{_PACKAGE}@{_digest(7)}"),
+        )
+        with TemporaryDirectory() as state:
+            terminal = _Terminal(True)
+            request = RetentionRequest(_ENVIRONMENT, "candidate", _source(99))
+            checkpoint = self._checkpoint(state, _Runtime(), terminal)
+            preview = checkpoint.review(request, lambda: history)
+            protected = {row.image.digest: row.reasons for row in preview.protected_versions}
+            self.assertEqual(protected[_digest(7)], (ProtectionReason.IN_FLIGHT_DEPLOYMENT,))
+            self.assertIn(f"{_PACKAGE}@{_digest(10)}", terminal.messages[0])
+            record = json.loads(next(Path(state).rglob("*.json")).read_bytes())
+            self.assertIsNone(record["specification_digest"])
+            self.assertIsNone(record["image_digest"])
+
+
+class ImageRetentionCliTest(unittest.TestCase):
+    """Exercise standalone CLI dispatch without building a deployment executor."""
+
+    def test_dispatches_the_selected_package_and_reports_blockers(self) -> None:
+        """Default to Shared Edge and allow only the known fixture package as an alternative."""
+
+        flags = ["image-retention", "--environment", "staging", "--source-authority", "candidate"]
+        for package, selection, blocker in (
+            ("shared-edge", [], None),
+            ("fixture", ["--retention-package", "fixture"], "RETENTION_READBACK_CHANGED"),
+        ):
+            with self.subTest(package=package), redirect_stdout(StringIO()) as stdout, redirect_stderr(StringIO()):
+                review = Mock(return_value=RetentionPreview(package, blocker=blocker))
+                deploy = Mock(side_effect=AssertionError("standalone preview armed deployment"))
+                code = main([*flags, *selection], retention_review=review, operator_factory=deploy)
+                self.assertEqual(review.call_args.args[2:], ("staging", "candidate", package))
+                deploy.assert_not_called()
+                self.assertEqual(code, 2 if blocker else 0)
+                self.assertEqual(json.loads(stdout.getvalue())["outcome"], "blocked" if blocker else "previewed")
+
+    def test_production_is_blocked_before_authentication(self) -> None:
+        """Refuse production repository readback without opening a Cloud SDK session."""
+
+        with patch("infrastructure.operator.local._verified_gcp_session") as verify:
+            result = review_local_image_retention(Path.cwd(), Path("unused"), "production", "accepted", "shared-edge")
+        self.assertEqual(result.blocker, "RETENTION_ENVIRONMENT_UNSUPPORTED")
+        verify.assert_not_called()
 
 
 class CloudRunRetentionTest(unittest.TestCase):

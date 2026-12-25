@@ -56,13 +56,13 @@ class ImageProtection:
 
 @dataclass(frozen=True, slots=True)
 class RetentionRequest:
-    """Bind the checkpoint to the admitted specification and closed image stage."""
+    """Identify an admitted review and its closed image when run during deployment."""
 
     environment: str
     source_authority: str
     source_revision: str
-    specification_digest: str
-    image_reference: str
+    specification_digest: str | None = None
+    image_reference: str | None = None
     application_id: str | None = None
 
 
@@ -105,6 +105,8 @@ class RetentionDeploymentHistory:
 
     images: tuple[RetainedDeploymentImage, ...]
     runtime_expected: bool
+    progress_digest: str | None = None
+    in_flight_image: RetainedDeploymentImage | None = None
 
 
 class ArtifactRetentionCheckpoint(Protocol):
@@ -114,7 +116,8 @@ class ArtifactRetentionCheckpoint(Protocol):
         self,
         request: RetentionRequest,
         read_history: Callable[[], RetentionDeploymentHistory],
-    ) -> None: ...
+    ) -> RetentionPreview | None:
+        """Review a closed image stage through the operator's read-only checkpoint."""
 
 
 @dataclass(frozen=True)
@@ -179,7 +182,7 @@ def _index_inventory(package: str, inventory: Iterable[RegistryImage]) -> dict[s
 
 def calculate_retention_preview(
     package: str,
-    current_digest: str,
+    current_digest: str | None,
     inventory: Iterable[RegistryImage],
     protections: Iterable[ImageProtection],
     *,
@@ -192,7 +195,8 @@ def calculate_retention_preview(
     then digest ascending. Conflicting inventory, cross-package references, missing
     protected images, or an unresolved manifest graph block all proposals. The caller
     verifies provider coverage and freshness before invoking this calculation. This
-    function performs no I/O and conveys no deletion authority.
+    function performs no I/O and conveys no deletion authority. Standalone reviews
+    supply no current publication and rely on the verified protection facts.
     """
 
     if not package or type(immutable_tags) is not bool:
@@ -202,7 +206,9 @@ def calculate_retention_preview(
     except _InvalidInventory as error:
         return RetentionPreview(package, blocker=str(error))
 
-    reasons: dict[str, set[ProtectionReason]] = {current_digest: {ProtectionReason.CURRENT_IMAGE}}
+    reasons: dict[str, set[ProtectionReason]] = {}
+    if current_digest is not None:
+        reasons[current_digest] = {ProtectionReason.CURRENT_IMAGE}
     for protection in protections:
         if protection.package != package:
             return RetentionPreview(package, blocker="RETENTION_PACKAGE_MISMATCH")

@@ -1375,6 +1375,7 @@ class PlatformDeploymentTest(unittest.TestCase):
             prepared = operator.prepare("staging")
             self.assertIsNotNone(prepared.specification_digest)
             interrupted = operator.execute("staging", prepared.specification_digest)
+            standalone = operator.read_retention_deployment_history("staging")
             resumed = operator.execute("staging", prepared.specification_digest)
             unchanged = operator.execute("staging", prepared.specification_digest)
 
@@ -1384,6 +1385,9 @@ class PlatformDeploymentTest(unittest.TestCase):
         self.assertEqual(observed[0][0], observed[1][0])
         self.assertEqual(observed[1][0], observed[2][0])
         self.assertEqual(observed[0][1][-1], "image-publish")
+        self.assertIsNotNone(standalone.in_flight_image)
+        self.assertEqual(standalone.in_flight_image.image_reference, observed[0][0].image_reference)
+        self.assertEqual(standalone.progress_digest, observed[0][2].progress_digest)
         self.assertEqual(observed[1][1], observed[0][1])
         self.assertFalse(observed[1][2].runtime_expected)
         self.assertTrue(observed[2][2].runtime_expected)

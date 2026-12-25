@@ -1,4 +1,4 @@
-"""Read, display, and privately record the staging Shared Edge retention preview."""
+"""Read the Shared Edge package and present staging retention previews."""
 
 from __future__ import annotations
 
@@ -145,6 +145,8 @@ class LocalArtifactRetention:
         for binding in (*snapshot.history.images, *qualified):
             reason = ProtectionReason.CANDIDATE if binding.source_authority == "candidate" else ProtectionReason.RECOVERY
             pins.append(self._source_pin(binding, tags, reason))
+        if snapshot.history.in_flight_image is not None:
+            pins.append(self._source_pin(snapshot.history.in_flight_image, tags, ProtectionReason.IN_FLIGHT_DEPLOYMENT))
         if snapshot.service is None:
             return tuple(pins)
 
@@ -187,21 +189,26 @@ class LocalArtifactRetention:
         try:
             if (
                 request.environment != "staging" or request.source_authority not in {"accepted", "candidate"}
-                or not _SOURCE.fullmatch(request.source_revision) or not _DIGEST.fullmatch(request.specification_digest)
+                or not _SOURCE.fullmatch(request.source_revision)
+                or (request.image_reference is None) != (request.specification_digest is None)
+                or (request.specification_digest is not None and not _DIGEST.fullmatch(request.specification_digest))
             ):
                 raise ValueError("RETENTION_REQUEST_INVALID")
-            current = retention_image_digest(self._package, request.image_reference)
+            current = None
+            if request.image_reference is not None:
+                current = retention_image_digest(self._package, request.image_reference)
             inventory = self._registry()
             coverage = self._snapshot(request.environment, read_history)
             if inventory.package != self._package:
                 raise ValueError("RETENTION_REGISTRY_SCOPE_MISMATCH")
             if self._registry() != inventory or self._snapshot(request.environment, read_history) != coverage:
                 raise ValueError("RETENTION_READBACK_CHANGED")
-            tags = {tag: image.digest for image in inventory.images for tag in image.tags}
-            self._source_pin(
-                RetainedDeploymentImage(request.source_authority, request.source_revision, request.image_reference),
-                tags, ProtectionReason.CURRENT_IMAGE,
-            )
+            if request.image_reference is not None:
+                tags = {tag: image.digest for image in inventory.images for tag in image.tags}
+                self._source_pin(
+                    RetainedDeploymentImage(request.source_authority, request.source_revision, request.image_reference),
+                    tags, ProtectionReason.CURRENT_IMAGE,
+                )
             return calculate_retention_preview(
                 self._package, current, inventory.images, self._protections(coverage, inventory),
                 immutable_tags=inventory.immutable_tags,
@@ -209,10 +216,10 @@ class LocalArtifactRetention:
         except (OSError, ValueError, RuntimeError) as error:
             return blocked_retention_preview(self._package, error)
 
-    def review(self, request: RetentionRequest, read_history: Callable[[], RetentionDeploymentHistory]) -> None:
-        """Show and record a Shared Edge preview without changing deployment progress."""
+    def review(self, request: RetentionRequest, read_history: Callable[[], RetentionDeploymentHistory]) -> RetentionPreview:
+        """Return the displayed and privately recorded Shared Edge preview."""
 
-        self._reviewer.review(
+        return self._reviewer.review(
             request, lambda: self.preview(request, read_history),
             subject="Shared Edge", namespace="shared-edge",
         )
@@ -242,8 +249,8 @@ class LocalRetentionReview:
         *,
         subject: str,
         namespace: str,
-    ) -> None:
-        """Show one scoped preview and collect an optional acknowledgement."""
+    ) -> RetentionPreview:
+        """Show and return one scoped preview and collect an optional acknowledgement."""
 
         try:
             result = preview()
@@ -277,6 +284,7 @@ class LocalRetentionReview:
                 except EOFError:
                     pass
             self._record(request, result, decision, namespace)
+            return result
         except KeyboardInterrupt:
             raise OperatorInterrupted from None
 
@@ -287,10 +295,12 @@ class LocalRetentionReview:
 
         if preview.blocker == "RETENTION_REQUEST_INVALID":
             return
-        try:
-            current_digest = retention_image_digest(preview.package, request.image_reference)
-        except ValueError:
-            current_digest = None
+        current_digest = None
+        if request.image_reference is not None:
+            try:
+                current_digest = retention_image_digest(preview.package, request.image_reference)
+            except ValueError:
+                pass
         evidence = {
             "environment": request.environment,
             "source_authority": request.source_authority,

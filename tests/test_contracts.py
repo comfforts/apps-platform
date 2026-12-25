@@ -235,7 +235,12 @@ class ContractSchemaTest(unittest.TestCase):
             makefile,
         )
         self.assertNotIn("fixture-handoff:", makefile)
-        self.assertEqual(makefile.count("PYTHONDONTWRITEBYTECODE=1"), 37)
+        self.assertIn(
+            "platform-image-retention:\n"
+            "\tPYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m infrastructure.operator image-retention",
+            makefile,
+        )
+        self.assertEqual(makefile.count("PYTHONDONTWRITEBYTECODE=1"), 38)
 
     def test_contract_layer_runs_from_an_extracted_project_copy(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:

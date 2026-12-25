@@ -1312,20 +1312,32 @@ class LifecycleOperator:
                 outputs[(stage_id, str(output["name"]))] = str(output["value"])
         return closed, outputs
 
-    def _retention_deployment_history(
-        self, environment: str, progress_digest: str
+    def read_retention_deployment_history(
+        self, environment: str, progress_digest: str | None = None
     ) -> RetentionDeploymentHistory:
         """Read candidate image pins and the most recent successful accepted recovery image.
 
-        Require consistent terminal records and the same current deployment while
-        the preview runs. A Candidate that also succeeded as Accepted Source no
-        longer needs a separate historical Candidate pin for the identical image.
+        Bind a deployment review to its closed progress snapshot. For a standalone
+        review, include the in-flight image binding and progress digest so changes
+        are detected between reads. A Candidate that also succeeded as Accepted
+        Source no longer needs a separate historical pin for the identical image.
         """
 
         current = self._load_progress(environment)
-        if current is None or _digest(current) != progress_digest:
-            raise ValueError("deployment changed during retention readback")
-        closed, _ = self._closed_outputs(current)
+        if current is None:
+            raise ValueError("RETENTION_DEPLOYMENT_PROGRESS_UNAVAILABLE")
+        current_digest = _digest(current)
+        if progress_digest is not None and current_digest != progress_digest:
+            raise ValueError("RETENTION_READBACK_CHANGED")
+        closed, current_outputs = self._closed_outputs(current)
+        current_image = current_outputs.get(_RETENTION_IMAGE_OUTPUT)
+        in_flight = None
+        if progress_digest is None and current_image is not None and current["status"] not in _REPLACEABLE_PROGRESS:
+            specification = self._load_specification(environment, current["specification_digest"])
+            source = specification["source"]
+            if current["source_revision"] != source["revision"]:
+                raise ValueError("RETENTION_DEPLOYMENT_SOURCE_MISMATCH")
+            in_flight = RetainedDeploymentImage(source["authority"], source["revision"], current_image)
         runtime_expected = "shared-edge" in closed
         directory = f"{self._state_directory(environment)}/progress"
         candidates: set[RetainedDeploymentImage] = set()
@@ -1369,7 +1381,7 @@ class LifecycleOperator:
         }
         if accepted:
             pins.add(accepted[0])
-        return RetentionDeploymentHistory(tuple(sorted(pins)), runtime_expected)
+        return RetentionDeploymentHistory(tuple(sorted(pins)), runtime_expected, current_digest, in_flight)
 
     def _review_artifact_retention(
         self, environment: str, progress: dict[str, Any], image: str | None
@@ -1385,7 +1397,7 @@ class LifecycleOperator:
                 environment, self._source_authority, progress["source_revision"],
                 progress["specification_digest"], image,
             ),
-            lambda: self._retention_deployment_history(environment, digest),
+            lambda: self.read_retention_deployment_history(environment, digest),
         )
 
     def _latest_successful_outputs(

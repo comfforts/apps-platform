@@ -33,6 +33,12 @@ qualification, and recovery records before showing the optional preview. Incompl
 coverage suppresses removal proposals. Review occurs before Terraform planning and writes only
 private review evidence.
 
+`platform-image-retention` runs these same package previews outside deployment. It accepts
+`RETENTION_PACKAGE=shared-edge` or `RETENTION_PACKAGE=fixture` and defaults to Shared Edge. It
+uses the admitted staging source and the verified Cloud SDK session to read existing protection
+bindings, including Shared Edge progress and the fixture project's reviewed active generation.
+The command writes private preview evidence and requires no Terraform executor.
+
 ## Implemented commands
 
 The W9 deployed evidence describes the Version 1 predecessor operation. Repository consumers emit
@@ -52,6 +58,8 @@ make platform-prepare ENVIRONMENT=staging
 make platform-status ENVIRONMENT=staging
 make platform-generation-status ENVIRONMENT=staging
 make platform-deploy ENVIRONMENT=staging
+make platform-image-retention ENVIRONMENT=staging
+make platform-image-retention ENVIRONMENT=staging RETENTION_PACKAGE=fixture
 make fixture-project-bootstrap \
   ENVIRONMENT=staging \
   FIXTURES_PROJECT_ID=comfforts-fixtures-nonprod \

@@ -1536,8 +1536,9 @@ services, longer retention, and missing `environment`, `managed_by`, `state_owne
 `application_id` labels.
 
 The [AP-BL-009 plan](plans/work-items/AP-BL-009_artifact_registry_retention.md) adds a read-only
-retention review after verified image publication or reuse during staging deployment. Each deploy
-reviews its own registry package, targets five deployable versions, and protects the exact
+retention review after verified image publication or reuse during staging deployment.
+`platform-image-retention` uses the same review on demand for either staging package. Each review
+targets five deployable versions and protects the exact
 digests needed by active traffic, rollback, recovery, and ongoing qualification. Incomplete
 inventory or protection readback blocks the preview's deletion eligibility.
 

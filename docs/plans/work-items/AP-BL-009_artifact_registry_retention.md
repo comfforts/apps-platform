@@ -72,6 +72,7 @@ repository argument. The rollout adds no standalone cleanup or scheduled task.
 | Proposed location | Responsibility and interface |
 | --- | --- |
 | `infrastructure/operator/artifact_retention.py` | Calculate one package preview from normalized registry inventory and protection facts. Own ranking, manifest closure, overflow, and classification. Keep this calculation deterministic. |
+| `infrastructure/operator/artifact_registry.py` | Read and normalize paginated Artifact Registry inventory and tag bindings. Verify repository ownership and policy around the read. |
 | `infrastructure/operator/local_artifact_retention.py` | Coordinate the read-only provider and lifecycle reads, validate exact package and source bindings, check consistency, and display the result through the existing operator terminal. Keep provider response parsing and local record details behind this interface. |
 | `infrastructure/operator/deployment_provider.py` and `provider_commands.py` | Reuse the verified operator session and closed readback adapters for exact registry and Cloud Run reads. Keep the registry and runtime targets derived from the existing deployment configuration. |
 | `infrastructure/operator/_core.py` and `fixture_lifecycle.py` | Invoke the same preview after their respective image readbacks. Each workflow supplies its own typed deployment context and preserves its existing progress and handoff behavior. |
@@ -101,9 +102,10 @@ is incomplete. The preview has no mutation interface and does not become a publi
   observed drift blocks eligibility. [Cloud Run revision readback](https://docs.cloud.google.com/run/docs/reference/rest/v2/projects.locations.services.revisions/get) ·
   [Cloud Run revisions and traffic](https://docs.cloud.google.com/run/docs/managing/revisions)
 
-Implement the provider interface with the existing command adapter or an approved read-only API
-adapter if the command cannot supply complete paginated metadata. Test it with deterministic
-responses. Repository update, untag, and image deletion operations are outside this interface.
+The Shared Edge reader uses the read-only REST adapter because the Cloud SDK image list omits
+manifest relationships. It reads tags through the separate package endpoint and uses the verified
+Cloud SDK account for authentication. Deterministic tests cover the REST reads and the session
+boundary. Repository update, untag, and image deletion operations are outside this interface.
 
 ## Operator execution flow
 

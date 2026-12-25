@@ -854,9 +854,11 @@ def _local_deployment_executor(
                 gcloud,
                 project_root,
                 configuration,
+                session=None if check_only else session,
             ),
             fixture_project_id=fixtures_project_id(),
             private_state_root=resolved_state,
+            session=None if check_only else session,
         )
     except (OSError, RuntimeError, ValueError):
         return _DeploymentExecutorResult(

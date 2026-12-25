@@ -10,10 +10,18 @@ import stat
 import subprocess
 from typing import Any, Protocol
 
+import httpx
+
+from infrastructure.operator.artifact_registry import (
+    ArtifactRegistryInventory,
+    ArtifactRegistryReadbackError,
+    read_artifact_registry_inventory,
+)
 from infrastructure.operator.diagnostics import capture_private_command_failure
 from infrastructure.operator.local_deployment import (
     InitialGeneration,
     LocalDeploymentInputError,
+    OperatorSessionFacts,
     existing_initial_generation_reference,
 )
 from infrastructure.operator.provider_commands import (
@@ -29,6 +37,7 @@ _ALLOWED_ENVIRONMENT = {
 }
 _ALLOWED_COMMANDS = {
     ("artifacts", "docker", "images", "describe"),
+    ("auth", "print-access-token"),
     ("builds", "submit"),
     ("compute", "ssl-certificates", "describe"),
     ("kms", "keys", "versions", "list"),
@@ -84,6 +93,7 @@ _MEMBER_RUNTIME_ROLE = (
 _MEMBER_RUNTIME_PERMISSIONS = ("datastore.entities.get",)
 _PROJECT_ID_PATTERN = re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]")
 _SOURCE_REVISION = re.compile(r"[0-9a-f]{40}")
+_BEARER_TOKEN = re.compile(rb"[A-Za-z0-9._~+/-]+=*")
 _VERSION_REFERENCE = re.compile(
     r"projects/comfforts-platform-non-prod/locations/us-west1/keyRings/"
     r"app-platform/cryptoKeys/edge-signing/cryptoKeyVersions/[1-9][0-9]*"
@@ -103,7 +113,22 @@ class DeploymentProviderError(RuntimeError):
 
 
 class DeploymentProviderRunner(Protocol):
+    """Execute one closed deployment-provider command and return its private result."""
+
     def run(self, request: ProviderCommandRequest) -> ProviderCommandResult: ...
+
+
+def _registry_token_arguments(session: OperatorSessionFacts) -> tuple[str, ...]:
+    """Bind token readback to the verified human account in the staging project."""
+
+    return (
+        "auth",
+        "print-access-token",
+        session.active_account,
+        f"--project={_PROJECT_ID}",
+        "--quiet",
+        "--verbosity=error",
+    )
 
 
 class ClosedDeploymentGcloudRunner:
@@ -114,12 +139,19 @@ class ClosedDeploymentGcloudRunner:
         executable: Path,
         working_root: Path,
         cloud_sdk_configuration: Path,
+        *,
+        session: OperatorSessionFacts | None = None,
     ) -> None:
+        """Bind executable, workspace, and SDK configuration to the caller's session."""
+
         self._executable = executable.resolve()
         self._working_root = working_root.resolve()
         self._cloud_sdk_configuration = cloud_sdk_configuration.resolve()
+        self._session = session
 
     def validate(self, request: ProviderCommandRequest) -> None:
+        """Reject requests outside the approved command, session, and input boundary."""
+
         if len(request.argv) < 3 or Path(request.argv[0]).resolve() != self._executable:
             raise ValueError("deployment provider command is outside the approved set")
         if not any(
@@ -127,6 +159,10 @@ class ClosedDeploymentGcloudRunner:
             for command in _ALLOWED_COMMANDS
         ):
             raise ValueError("deployment provider command is outside the approved set")
+        if request.argv[1:3] == ("auth", "print-access-token") and (
+            self._session is None or request.argv[1:] != _registry_token_arguments(self._session)
+        ):
+            raise ValueError("registry access token requires the verified operator session")
         cwd = request.cwd.resolve()
         if cwd != self._working_root and self._working_root not in cwd.parents:
             raise ValueError("deployment provider working directory escapes its root")
@@ -154,6 +190,8 @@ class ClosedDeploymentGcloudRunner:
                 raise ValueError("deployment provider input exceeds the approved bound")
 
     def run(self, request: ProviderCommandRequest) -> ProviderCommandResult:
+        """Execute the validated command without a shell and capture output in memory."""
+
         self.validate(request)
         completed = subprocess.run(
             list(request.argv),
@@ -206,11 +244,15 @@ class GcloudDeploymentProvider:
         runner: DeploymentProviderRunner,
         fixture_project_id: str,
         private_state_root: Path | None = None,
+        session: OperatorSessionFacts | None = None,
     ) -> None:
+        """Bind the staging Cloud SDK provider to validated paths and optional session facts."""
+
         self._executable = executable.resolve()
         self._cloud_sdk_configuration = cloud_sdk_configuration.resolve()
         self._working_root = working_root.resolve()
         self._runner = runner
+        self._session = session
         if (
             _PROJECT_ID_PATTERN.fullmatch(fixture_project_id) is None
             or fixture_project_id == _PROJECT_ID
@@ -242,6 +284,8 @@ class GcloudDeploymentProvider:
             self._private_state_root = resolved_state
 
     def _environment(self) -> tuple[tuple[str, str], ...]:
+        """Return the closed environment used by Cloud SDK subprocesses."""
+
         return (
             ("CLOUDSDK_CONFIG", str(self._cloud_sdk_configuration)),
             ("CLOUDSDK_CORE_DISABLE_PROMPTS", "1"),
@@ -254,6 +298,8 @@ class GcloudDeploymentProvider:
         stdin: bytes | None = None,
         timeout_seconds: int = 300,
     ) -> ProviderCommandRequest:
+        """Assemble exact command arguments, environment, and optional private input."""
+
         return ProviderCommandRequest(
             argv=(str(self._executable), *arguments),
             cwd=self._working_root,
@@ -268,6 +314,8 @@ class GcloudDeploymentProvider:
         stdin: bytes | None = None,
         timeout_seconds: int = 300,
     ) -> ProviderCommandResult:
+        """Run a closed command and map execution failures to one public blocker."""
+
         try:
             return self._runner.run(
                 self._request(
@@ -286,6 +334,8 @@ class GcloudDeploymentProvider:
         stdin: bytes | None = None,
         timeout_seconds: int = 300,
     ) -> ProviderCommandResult:
+        """Return a successful private command result or raise the supplied safe code."""
+
         result = self._try(
             *arguments,
             stdin=stdin,
@@ -499,6 +549,50 @@ class GcloudDeploymentProvider:
             source_revision,
             "EDGE_IMAGE_READBACK_INVALID",
         )
+
+    def read_shared_edge_registry(self) -> ArtifactRegistryInventory:
+        """Read the staging Shared Edge package with the verified human SDK account.
+
+        Keep its access token in memory for this read only. The REST adapter has
+        a fixed read-only scope and sanitizes provider and transport failures.
+        """
+
+        if self._session is None:
+            raise DeploymentProviderError("RETENTION_REGISTRY_SESSION_UNAVAILABLE")
+        try:
+            result = self._run(
+                "RETENTION_REGISTRY_SESSION_UNAVAILABLE",
+                *_registry_token_arguments(self._session),
+                timeout_seconds=30,
+            )
+        except DeploymentProviderError:
+            raise DeploymentProviderError("RETENTION_REGISTRY_SESSION_UNAVAILABLE") from None
+        token = result.stdout.strip()
+        if len(token) > 8192 or _BEARER_TOKEN.fullmatch(token) is None:
+            raise DeploymentProviderError("RETENTION_REGISTRY_SESSION_INVALID")
+        with httpx.Client(
+            headers={
+                "Authorization": f"Bearer {token.decode('ascii')}",
+                "X-Goog-User-Project": _PROJECT_ID,
+            },
+            follow_redirects=False,
+            timeout=10.0,
+            trust_env=False,
+        ) as client:
+            try:
+                return read_artifact_registry_inventory(
+                    client,
+                    package=_IMAGE_PACKAGE,
+                    project_number=_PROJECT_NUMBER,
+                    labels={
+                        "environment": "staging",
+                        "managed_by": "terraform",
+                        "state_owner": "platform",
+                    },
+                    require_cleanup_dry_run=True,
+                )
+            except ArtifactRegistryReadbackError as error:
+                raise DeploymentProviderError(str(error)) from None
 
     def read_fixture_image(self, source_revision: str) -> str | None:
         return self._read_image(

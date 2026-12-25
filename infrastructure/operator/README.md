@@ -17,8 +17,11 @@ fakes and the non-fake command boundary exercise the same orchestration interfac
 
 The internal artifact retention calculator classifies one normalized registry package at a time.
 It retains protected digests first, fills the five-version target by upload time, and keeps
-required manifests outside the version count. The AP-BL-009 deployment checkpoints and provider
-readback remain planned. The calculator runs through `make operator-check` without cloud access.
+required manifests outside the version count. The Shared Edge registry reader uses the verified
+Cloud SDK account to read the staging package through Artifact Registry's paginated API. It checks
+repository policy, complete tag bindings, and manifest coverage. Deployment previews still need
+runtime protection readback and a deploy checkpoint. `make operator-check` verifies the calculator
+and reader without cloud access.
 
 ## Implemented commands
 

@@ -14,6 +14,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from contracts.lifecycle import canonical_lifecycle_bytes, lifecycle_digest
 from infrastructure.operator import (
     DiscoverySnapshot,
     GitSnapshot,
@@ -33,6 +34,7 @@ from infrastructure.operator.local import (
     SystemConsolePageLauncher,
     build_local_operator,
 )
+from infrastructure.operator.local_deployment import initial_generation
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -794,6 +796,7 @@ class OperatorLifecycleTest(unittest.TestCase):
         self.assertEqual(deployed.outcome, "succeeded")
         self.assertEqual(unchanged.outcome, "unchanged")
         self.assertEqual(status["lifecycle_state"], "deployed")
+        self.assertEqual(status["qualification_status"], "unqualified")
         self.assertEqual(status["last_closed_stage"], "readback")
         self.assertRegex(str(status["progress_digest"]), r"^sha256:[0-9a-f]{64}$")
         self.assertEqual(len(progress_files), 1)
@@ -855,6 +858,98 @@ class OperatorLifecycleTest(unittest.TestCase):
             ],
         )
         self.assertEqual(status["blockers"], [])
+
+    def test_cli_status_qualifies_only_matching_accepted_evidence(self) -> None:
+        """Exercise the status command against an exact deployed generation and its evidence."""
+
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            filesystem = LocalFilesystem(PROJECT_ROOT, state)
+            operator, _ = self._operator(state, executor=FakeExecutor())
+            prepared = operator.prepare("staging")
+            assert prepared.specification_digest is not None
+            deployed = operator.execute("staging", prepared.specification_digest)
+            self.assertEqual(deployed.outcome, "succeeded")
+            status = operator.status("staging").environment_status
+
+            generation = initial_generation(status["source_revision"])
+            digest = generation.generation_digest
+            generation_root = "environments/staging/generations"
+            pointer = {
+                "generation_digest": digest,
+                "revision_name": "app-platform-edge-initial",
+            }
+            for tail, record in (
+                ("current.v1.json", pointer),
+                (
+                    f"{digest[7:]}.provider.v1.json",
+                    {**pointer, "object_generation": 1},
+                ),
+                (
+                    f"{digest[7:]}.proposal.v1.json",
+                    {
+                        "environment": "staging",
+                        "registration_set": generation.registration_set,
+                        "compiled_configuration": generation.compiled_configuration,
+                        "ownership_manifest": generation.ownership_manifest,
+                        "generation_digest": digest,
+                        "content_digest": generation.content_digest,
+                    },
+                ),
+            ):
+                filesystem.write_state(
+                    f"{generation_root}/{tail}", self._canonical_json(record), replace=False
+                )
+
+            vector = (
+                PROJECT_ROOT / "contracts/lifecycle/test-vectors/valid/"
+                "qualification-evidence.staging.synthetic.v1.json"
+            )
+            evidence = json.loads(vector.read_text(encoding="utf-8"))
+            evidence.update(
+                profile_digest=status["profile_digest"],
+                source_revision=status["source_revision"],
+                specification_digest=status["specification_digest"],
+                deployment_progress_digest=status["progress_digest"],
+            )
+            root = "environments/staging/qualification"
+            for evidence_generation, expected in (
+                (digest, "qualified"),
+                ("sha256:" + "3" * 64, "unqualified"),
+            ):
+                with self.subTest(expected=expected):
+                    evidence["registration_generation_digest"] = evidence_generation
+                    evidence_digest = lifecycle_digest(evidence, "qualification-evidence")
+                    filesystem.write_state(
+                        f"{root}/evidence/{evidence_digest[7:]}.v1.json",
+                        canonical_lifecycle_bytes(evidence, "qualification-evidence"),
+                        replace=False,
+                    )
+                    filesystem.write_state(
+                        f"{root}/current-evidence.v1.json",
+                        self._canonical_json(
+                            {"evidence_digest": evidence_digest, "outcome": "qualified"}
+                        ),
+                        replace=True,
+                    )
+                    with (
+                        mock.patch.object(
+                            local_adapters, "_local_generation_provider", return_value=None
+                        ),
+                        mock.patch.object(
+                            local_adapters.LocalGit,
+                            "inspect",
+                            return_value=FakeGit(revision="b" * 40).inspect(),
+                        ),
+                        mock.patch("sys.stdout", new_callable=io.StringIO) as stdout,
+                        mock.patch("sys.stderr", new_callable=io.StringIO),
+                    ):
+                        code = operator_main(
+                            ["status", "--environment", "staging", "--state-directory", str(state)]
+                        )
+                    output = json.loads(stdout.getvalue())
+                    self.assertEqual(code, 0, output)
+                    self.assertEqual(output["qualification_status"], expected)
 
     def test_operator_stages_are_numbered_and_tls_resume_repeats_stage_six(self) -> None:
         @dataclass

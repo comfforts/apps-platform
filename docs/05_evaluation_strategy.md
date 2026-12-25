@@ -1927,6 +1927,11 @@ detection, operator-attested versus verified labels, and final source-bound stat
 malformed, expired, mismatched, skipped, or prohibited record fails rather than being waived or
 reconstructed.
 
+Verify that `platform-status` reports a deployed environment as `qualified` only when accepted
+evidence matches the exact deployment revision, profile, specification, progress, and recorded
+active Registration Generation. Exercise the CLI with matching evidence and with evidence for a
+stale generation. The qualification read uses private records and performs no mutation.
+
 Deterministically verify that `platform-generation-status` reads the completed runtime-activation
 generation and parses the current generation directly from the revision in the local
 current-generation pointer without proposal reconciliation, credentials, provider access, or

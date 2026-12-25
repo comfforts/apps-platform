@@ -2,7 +2,8 @@
 
 Preparation records one source/profile-bound operation fingerprint. Deployment
 follows the fixed stage order below and atomically replaces one private progress
-file after each successful readback. Exact plan creation, confirmation, apply,
+file after each successful readback. Status verifies current accepted qualification
+against local deployment and registration records. Exact plan creation, confirmation, apply,
 and provider readback remain in ``deployment.py``; this module does not model a
 generic lifecycle graph or journal chain.
 """
@@ -13,7 +14,7 @@ from dataclasses import dataclass
 import hashlib
 import json
 from types import MappingProxyType
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from contracts.lifecycle import load_lifecycle_document, validate_lifecycle_material
 from infrastructure.operator._interfaces import (
@@ -31,10 +32,14 @@ from infrastructure.operator._interfaces import (
     StageExecution,
     StatusResult,
 )
+from infrastructure.operator.qualification import accepted_qualification_status
 from infrastructure.operator.source_authority import (
     source_authority_blockers,
     validate_source_authority,
 )
+
+if TYPE_CHECKING:
+    from infrastructure.operator.local_qualification import RegistrationGenerationReader
 
 
 _PROFILE_PATHS = {
@@ -425,16 +430,22 @@ class LifecycleOperator:
         *,
         source_authority: str = "accepted",
         active_source_reader: ActivePlatformSourceReader | None = None,
+        generation_reader: RegistrationGenerationReader | None = None,
     ) -> None:
+        """Bind the workflow adapters and optional provider and local status readers."""
+
         self._adapters = adapters
         self._source_authority = validate_source_authority(source_authority)
         self._active_source_reader = active_source_reader
+        self._generation_reader = generation_reader
 
     @staticmethod
     def _state_directory(environment: str) -> str:
         return f"environments/{environment}"
 
     def _read_json_state(self, relative_path: str) -> dict[str, Any] | None:
+        """Read a private JSON object, returning None for absence and raising on invalid content."""
+
         payload = self._adapters.filesystem.read_state(relative_path)
         if payload is None:
             return None
@@ -1370,8 +1381,35 @@ class LifecycleOperator:
         self._report_blockers(blockers)
         return ExecutionResult("blocked", None, None, self.status(environment), blockers)
 
+    def _deployed_qualification_status(
+        self, environment: str, status: dict[str, Any]
+    ) -> str:
+        """Verify accepted evidence against the recorded current generation without mutation.
+
+        A blocked deployment, known runtime-source difference, or missing or
+        unreadable generation leaves status unqualified. Provider access is
+        handled separately by the optional runtime source reader.
+        """
+
+        if (
+            self._generation_reader is None
+            or status["source_authority"] != "accepted"
+            or status["blockers"]
+            or status["active_runtime_source_revision"] not in (None, status["source_revision"])
+        ):
+            return "unqualified"
+        try:
+            generation = self._generation_reader.current(environment)
+        except (OSError, ValueError):
+            return "unqualified"
+        if generation is None:
+            return "unqualified"
+        return accepted_qualification_status(
+            self._adapters.filesystem, environment, status, generation.generation_digest
+        )
+
     def status(self, environment: str) -> StatusResult:
-        """Read source/profile binding and private progress without mutation."""
+        """Read source, profile, progress, and qualification without changing state."""
 
         profile, profile_digest = self._load_profile(environment)
         profile_blockers = tuple(profile.get("blockers", ()))
@@ -1507,8 +1545,12 @@ class LifecycleOperator:
                 str(completed[-1]["stage_id"]) if completed else None
             ),
             "blockers": list(ordered_conflicts),
-            "qualification_status": "unqualified" if state == "deployed" else "not-run",
+            "qualification_status": "not-run",
         }
+        if state == "deployed":
+            value["qualification_status"] = self._deployed_qualification_status(
+                environment, value
+            )
         return StatusResult(value, ordered_conflicts)
 
     def execute(

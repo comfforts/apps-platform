@@ -252,8 +252,10 @@ the source serving the active Shared Edge, desired configuration, execution prog
 registration generation, and latest qualification state without changing the provider or
 repository. These three source revisions can legitimately differ during candidate maintenance, so
 status reports their alignment as diagnostics rather than treating every difference as a failed
-read. An unreadable or internally inconsistent record remains a blocker. A deployed resource is
-not necessarily qualified; status reports those states separately.
+read. An unreadable or internally inconsistent lifecycle record remains a blocker. For a deployed
+environment, `qualification_status` is `qualified` when the accepted evidence matches the
+deployment, profile, and recorded active Registration Generation. A known serving-source mismatch
+or missing, invalid, stale, or Candidate Source evidence yields `unqualified`.
 
 `platform-generation-status` reads only private operator files and prints
 `current_progress_generation` from the completed deployment's `runtime-activation` output plus

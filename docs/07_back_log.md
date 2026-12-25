@@ -17,6 +17,7 @@ evaluation strategy, implementation plan, and an owner-approved delivery slice.
 | [AP-BL-006](#ap-bl-006) | Legacy same-project fixture state-bucket disposition |
 | [AP-BL-007](#ap-bl-007) | Trusted client classification for per-client edge limits |
 | [AP-BL-008](#ap-bl-008) | Shared-origin browser isolation between applications |
+| [AP-BL-009](#ap-bl-009) | Operator-reviewed image retention for both registries |
 
 <a name="ap-bl-001"></a>
 
@@ -516,3 +517,58 @@ including cross-application request rejection or scoping, cookie forwarding beha
 framing restrictions. Live staging evidence must exercise a browser on the deployed hostname with
 two registered applications and show which cross-application effects are prevented and which
 remain documented.
+
+<a name="ap-bl-009"></a>
+
+## <u>AP-BL-009 · Operator-reviewed image retention for both registries</u>
+
+Status **Backlog proposal. The initial rollout is preview-only.**
+
+### Problem
+
+New source revisions accumulate as tagged image versions in the platform registry
+(`app-platform-images/shared-edge`) and the dedicated fixture project registry
+(`app-platform-images/fixture`). Both repositories enforce immutable tags. The platform's
+Artifact Registry cleanup policy runs in dry-run mode. Deployments need an inventory of removable
+versions while preserving the images required to qualify, serve, roll back, and recover. This
+proposal covers only the two Apps Platform image packages. Application-owned registries follow
+their own lifecycle.
+
+### Retention target and protected digests
+
+Target five image digests per package, counting protected versions first and filling the remaining
+slots with the most recently uploaded versions. Keep every protected digest when protections alone
+exceed five, and display the reason for the overflow. Protect:
+
+- the image just published or reused, and images needed by in-flight deployment and qualification;
+- images used by active traffic and tagged serving revisions, including a complete attachment set;
+- the exact digests for reviewed rollback generations and still-eligible Candidate Qualifications;
+- retained fixture images and source tags needed for detachment, destruction, or recovery; and
+- child manifests and other image references required by any protected digest.
+
+Resolve protections from registry, provider, and lifecycle records with explicit project and
+package bindings. Incomplete or inconsistent readback blocks deletion eligibility.
+
+### Post-publication review and approval
+
+After publication or reuse and digest readback, both `platform-deploy` and `fixture-deploy` should
+show the Human Operator (HO) the retention result for their package during the same deployment
+cycle. List each proposed deletion with its project, repository, package, exact digest, tags, and
+upload time. Display the protected items and their retention reasons. Run the preview only within
+deployment. It records a read-only proposal and grants no deletion authority.
+
+Any later deletion-enabled rollout requires a separate scope decision and repository settings
+review. Artifact Registry blocks deletion of tagged versions while tag immutability is enabled.
+Keep the existing immutable-tag posture and the platform cleanup policy in dry run for the preview
+rollout. If deletion is authorized later, require the HO to confirm the exact digest and tag list
+in the post-publication checkpoint. Revalidate the inventory and protections before deletion, and
+require fresh approval when they change. Declining cleanup lets deployment continue.
+Approval follows the [operator mutation decision](adr/011-bind-interactive-mutation-to-one-verified-session.md).
+
+### Preview completion evidence
+
+Deterministic checks must cover ranking per package, protected overflow, candidate and rollback
+bindings, retention of fixture source tags, missing readback, and stale or concurrent changes.
+An authorized staging preview must show the exact retention result for each registry with zero
+image deletions, tag changes, or repository configuration changes. Production follows its own
+environment and approval boundary.

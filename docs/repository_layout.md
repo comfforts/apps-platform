@@ -1,6 +1,6 @@
 # App Platform repository layout
 
-Version 2.27 | Status: canonical dedicated repository; ADR-015 implemented and Candidate-qualified
+Version 2.30 | Status: canonical dedicated repository; ADR-015 implemented and Candidate-qualified
 by AP-M9-W10; AP-M9-W11 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; AP-M9-W12 target-stage validation, ADR-017 Version 3
 contracts, atomic multi-target projection, the fourth fixture application, its separate
@@ -8,8 +8,9 @@ qualification module, all-fixture Version 3 compatibility, and the split integra
 are implemented. Integration-branch revision `efd0d009490821e7d15bab067d32e6431068c493` passed
 platform/fixture candidate qualification through `platform-qualify` and separate `fixture-qualify`;
 main revision `366c7bfe4a126869a867498acc282da834958ec1` passed platform/fixture release
-qualification through the same commands. Live-application qualification has not run;
-application-owned Candidate Qualification and joint release qualification remain planned
+qualification through the same commands. The
+[W12 closeout](plans/work-items/M9-W12_real_application_staging_adoption.md#staging-closeout-record)
+records the live staging release and AP-M9 exit.
 
 Paths are relative to the dedicated repository root. A path records ownership; it does not grant
 permission to create a resource or perform an external action.
@@ -23,9 +24,9 @@ permission to create a resource or perform an external action.
 | `README.md`, `GLOSSARY.md` | product entry point and canonical vocabulary |
 | `docs/` | current requirements, decisions, design, plan compatibility routing, evaluation, and runbooks |
 | `docs/adr/` | canonical architecture-decision index and individual decision records |
-| `docs/plans/` | canonical implementation-plan index, AP-M3 through AP-M8 origin plan, and milestone directories containing `000-` entry points plus substantial work-package plans |
+| `docs/plans/` | canonical implementation-plan index, AP-M3 through AP-M8 origin plan, and milestone plans named `M<id>_<scope>.md` |
+| `docs/plans/work-items/` | individual work-package plans with milestone and work-package identifiers in their filenames |
 | `docs/history/` | superseded delivery records with no action authority |
-| `prompts/` | bounded next-task entry points subordinate to current documents |
 | `contracts/` | generic Version 1 Application Handoff Request, readable Version 1 predecessors, active Version 2 schemas and compilers, and implemented Version 3 application-handoff contracts |
 | `contracts/lifecycle/` | AP-M9 profiles plus the generic request and readable Version 1, Version 2, and Version 3 handoff schemas, vectors, digests, and cross-document validation |
 | [`fixtures/`](../fixtures/README.md) | current networked synthetic applications plus the retained deterministic Version 1 reference harness |
@@ -162,7 +163,7 @@ policy stay testable without credentials or network access.
 
 ## Placement and ownership rules
 
-- Keep platform code, contracts, documents, tests, prompts, and secret-free historical indexes in
+- Keep platform code, contracts, documents, tests, and secret-free historical indexes in
   this repository.
 - Keep Terraform state, saved plans, credentials, secret values, provider responses, private
   deployment progress, and private Live evidence outside Git.
@@ -186,6 +187,6 @@ authority declaration, and source-repository cleanup are complete. `comfforts/ap
 sole App Platform authority. The containing Finance Assistant repository retains its own authority
 and no Finance requirement, state, deployment, or credential transferred during extraction.
 
-The reviewed [extraction runbook](runbooks/repository_extraction.md) and
-[handoff](repository_extraction_handoff.md) are the evidence for that completed transition. A new
-repository move would require new authority.
+The [extraction runbook](runbooks/repository_extraction.md) describes the procedure, and the
+[historical handoff](history/repository_extraction_handoff.md) records the completed transition.
+A new repository move would require new authority.

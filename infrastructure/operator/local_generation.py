@@ -154,6 +154,8 @@ class LocalRegistrationGenerationControl:
         )
 
     def _read_json(self, path: str) -> dict[str, Any] | None:
+        """Read a private generation record, distinguishing absence from invalid JSON."""
+
         payload = self._filesystem.read_state(path)
         if payload is None:
             return None
@@ -170,6 +172,8 @@ class LocalRegistrationGenerationControl:
         environment: str,
         generation_digest: str,
     ) -> RegistrationGenerationProposal | None:
+        """Read an immutable proposal and verify its environment and generation digest."""
+
         value = self._read_json(self._proposal_path(environment, generation_digest))
         if value is None:
             return None
@@ -186,6 +190,8 @@ class LocalRegistrationGenerationControl:
         environment: str,
         generation_digest: str,
     ) -> dict[str, Any] | None:
+        """Read the retained provider revision binding and verify its generation digest."""
+
         value = self._read_json(self._provider_path(environment, generation_digest))
         if value is None:
             return None
@@ -203,6 +209,12 @@ class LocalRegistrationGenerationControl:
         self,
         environment: str,
     ) -> RegistrationGenerationProposal | None:
+        """Resolve the current local pointer against its proposal and recorded revision.
+
+        Return None for an absent pointer and raise on inconsistent records.
+        The lookup performs no provider calls or state writes.
+        """
+
         pointer = self._read_json(self._pointer_path(environment))
         if pointer is None:
             return None

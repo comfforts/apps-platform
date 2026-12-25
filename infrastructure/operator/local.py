@@ -933,7 +933,9 @@ def build_local_operator(
     arm_executor: bool = True,
     arm_checker: bool = False,
 ) -> LifecycleOperator:
-    """Construct the local operator around the active human Cloud SDK session."""
+    """Construct the local operator with private state readers and optional Cloud SDK access."""
+
+    from infrastructure.operator.local_generation import LocalRegistrationGenerationControl
 
     resolved_project = project_root.resolve()
     executable_name = shutil.which("gcloud")
@@ -971,17 +973,8 @@ def build_local_operator(
         else _DeploymentExecutorResult(None)
     )
     filesystem = LocalFilesystem(resolved_project, state_root)
-    active_source_reader = None
     generation_provider = _local_generation_provider(resolved_project, state_root)
-    if generation_provider is not None:
-        from infrastructure.operator.local_generation import (
-            LocalRegistrationGenerationControl,
-        )
-
-        active_source_reader = LocalRegistrationGenerationControl(
-            filesystem,
-            generation_provider,
-        )
+    generations = LocalRegistrationGenerationControl(filesystem, generation_provider)
     return LifecycleOperator(
         OperatorAdapters(
             git=LocalGit(resolved_project),
@@ -1000,7 +993,8 @@ def build_local_operator(
             check_blockers=checking.blockers,
         ),
         source_authority=source_authority,
-        active_source_reader=active_source_reader,
+        active_source_reader=generations if generation_provider is not None else None,
+        generation_reader=generations,
     )
 
 

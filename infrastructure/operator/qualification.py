@@ -1,4 +1,4 @@
-"""Revision-bound AP-M9 qualification behind two injected read-only seams."""
+"""Revision-bound AP-M9 qualification and read-only evidence verification."""
 
 from __future__ import annotations
 
@@ -11,9 +11,67 @@ from typing import Any, Mapping, Protocol
 
 from contracts.lifecycle import (
     lifecycle_digest,
+    load_lifecycle_document,
     validate_lifecycle_document,
     validate_lifecycle_material,
 )
+from infrastructure.operator._interfaces import FilesystemAdapter
+
+
+def accepted_qualification_status(
+    filesystem: FilesystemAdapter,
+    environment: str,
+    status: Mapping[str, object],
+    generation_digest: str,
+) -> str:
+    """Check private Accepted Source evidence against the deployment and active generation.
+
+    Read the local accepted evidence pointer and its canonical document without
+    writing state or calling a provider. Return ``qualified`` only when the
+    passing result matches every current binding. Unreadable, stale, invalid,
+    or candidate evidence leaves the deployment ``unqualified``.
+    """
+
+    if status.get("source_authority") != "accepted":
+        return "unqualified"
+    root = f"environments/{environment}/qualification"
+    try:
+        payload = filesystem.read_state(f"{root}/current-evidence.v1.json")
+        if payload is None:
+            return "unqualified"
+        pointer = json.loads(payload)
+        if not isinstance(pointer, dict) or pointer.get("outcome") != "qualified":
+            return "unqualified"
+        digest = pointer.get("evidence_digest")
+        if (
+            not isinstance(digest, str)
+            or re.fullmatch(r"sha256:[0-9a-f]{64}", digest) is None
+        ):
+            return "unqualified"
+        loaded = load_lifecycle_document(
+            filesystem.state_path(f"{root}/evidence/{digest[7:]}.v1.json"),
+            "qualification-evidence",
+        )
+    except (OSError, ValueError):
+        return "unqualified"
+    evidence = loaded.value
+    if evidence is None or loaded.violations or loaded.digest != digest:
+        return "unqualified"
+    bindings = {
+        "environment": environment,
+        "source_authority": "accepted",
+        "source_revision": status.get("source_revision"),
+        "profile_digest": status.get("profile_digest"),
+        "specification_digest": status.get("specification_digest"),
+        "deployment_progress_digest": status.get("progress_digest"),
+        "registration_generation_digest": generation_digest,
+        "verdict": "qualified",
+    }
+    return (
+        "qualified"
+        if all(evidence.get(name) == expected for name, expected in bindings.items())
+        else "unqualified"
+    )
 
 
 _CHECKS = {
@@ -576,4 +634,5 @@ __all__ = (
     "QualificationStateReader",
     "QualificationSuiteEvaluator",
     "QualificationVerificationResult",
+    "accepted_qualification_status",
 )

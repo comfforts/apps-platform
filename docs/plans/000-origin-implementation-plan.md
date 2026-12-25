@@ -5,7 +5,7 @@ Version 0.19 | Status: canonical historical plan through AP-M8
 This document preserves the consolidated delivery plan for AP-M3 through AP-M8. AP-M8-W1/W2
 remain historical merged work; AP-M8-W3 through AP-M8-W12 were superseded without execution.
 Use the [implementation plan index](README.md) to resolve current delivery authority. AP-M9 is
-governed by its separate [milestone plan](ap_m9/000-m9_interactive_platform_lifecycle.md).
+governed by its separate [milestone plan](M9_interactive_platform_lifecycle.md).
 
 Requirements: AP-PR-001 through AP-PR-009; AP-QR-001 through AP-QR-006
 

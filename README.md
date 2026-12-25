@@ -91,9 +91,8 @@ and other members never do.
 > `efd0d009490821e7d15bab067d32e6431068c493` passed platform/fixture candidate qualification through
 > `platform-qualify` and separate `fixture-qualify`. Main revision
 > `366c7bfe4a126869a867498acc282da834958ec1` passed platform/fixture release qualification through
-> the same two commands. Live-application qualification has not run. The selected application's
-> separately governed Slice 7 implementation and Candidate Qualification are next; Slice 8 owns
-> joint live-application release qualification.
+> the same two commands. The [W12 closeout](docs/plans/work-items/M9-W12_real_application_staging_adoption.md#staging-closeout-record)
+> records the Accepted Source live staging release and generation 35 exit.
 
 ### Catalogue visibility
 
@@ -869,11 +868,11 @@ authenticated multi-attachment fixture implementation plus its separate fixture-
 Integration-branch revision `efd0d009490821e7d15bab067d32e6431068c493` passed platform/fixture
 candidate qualification through `platform-qualify` and separate `fixture-qualify`. Main revision
 `366c7bfe4a126869a867498acc282da834958ec1` passed platform/fixture release qualification through
-the same two commands. Live-application qualification has not run. The selected application-owned
-Slice 7 and its Candidate Qualification are next, followed by joint live-application release
-qualification in Slice 8. W13 owns
-destructive rehearsal and recovery; W14 owns the read-only production readiness and ownership
-check.
+the same two commands. AP-M9 closed with the Accepted Source live application deployed, active,
+and release-qualified in staging. The [W12 closeout](docs/plans/work-items/M9-W12_real_application_staging_adoption.md#staging-closeout-record)
+records Finance Assistant and Accent Coach. [AP-M10](docs/plans/M10_platform_destruction_and_recovery.md)
+owns live-application rollback and restoration and the destructive rehearsal. [AP-M11](docs/plans/M11_production_readiness.md) owns read-only production
+readiness and the ownership check.
 
-See [the documentation index](docs/README.md) for the current work-package sequence, evidence
-boundary, and historical delivery record.
+See the [implementation dashboard](docs/plans/README.md) for delivery status and the
+[documentation index](docs/README.md) for authority and evidence rules.

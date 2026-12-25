@@ -371,7 +371,7 @@ later-slice behavior has entered the branch. W10 is ready to advance to W11 only
 - the owner-only member baseline is restored after qualification;
 - `make check` passes with exact results reported; and
 - documentation truthfully distinguishes implementation, Candidate Source qualification, the W11
-  Accepted Source operation, W12 Application Adoption, W13 destructive recovery, and W14
+  Accepted Source operation, W12 Application Adoption, AP-M10 destructive recovery, and AP-M11
   production readiness.
 
 Revision `d8fdb8afb2048e87b591ae400d7807a38784fd5c` satisfied an exact Candidate Source qualification
@@ -379,4 +379,4 @@ and owner-only baseline-restoration result. Later corrections and documentation 
 before the complete integration branch was frozen and merged atomically to `main`. AP-M9-W11 then
 completed Accepted Source staging platform and fixture qualification at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`. This completed plan does not authorize W12 adoption,
-W13 destruction/recovery, or W14 production work.
+AP-M10 destruction/recovery, or AP-M11 production work.

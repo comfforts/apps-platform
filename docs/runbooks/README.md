@@ -9,7 +9,7 @@ evaluation gates. Every external mutation still requires the approval named by i
 - [Repository extraction](repository_extraction.md) governs the history-preserving extraction that
   established `https://github.com/comfforts/apps-platform.git`; all five checkpoints are complete.
   It performed no cloud, DNS, identity, Terraform, deployment, or Application Adoption action.
-- [Repository extraction handoff](../repository_extraction_handoff.md) records the secret-free
+- [Repository extraction handoff](../history/repository_extraction_handoff.md) records the secret-free
   extraction, workflow, repository-setting, reconciliation, cutover, and cleanup evidence.
 - [Environment lifecycle](environment_lifecycle.md) is the operator guide for checking readiness,
   preparing, deploying, inspecting, qualifying, recovering, and destroying one isolated staging or

@@ -5,7 +5,23 @@ sequence. A backlog item is a proposal, not implementation authority. Before wor
 must be reconciled with the product requirements, accepted architecture decisions, threat model,
 evaluation strategy, implementation plan, and an owner-approved delivery slice.
 
-## <u>Feature-rich catalogue experience</u>
+## Backlog index
+
+| ID | Backlog item |
+| --- | --- |
+| [AP-BL-001](#ap-bl-001) | Feature-rich catalogue experience |
+| [AP-BL-002](#ap-bl-002) | Catalogue deployment context indicator |
+| [AP-BL-003](#ap-bl-003) | Platform observability review and operational diagnostics |
+| [AP-BL-004](#ap-bl-004) | Fixture project disconnect and clean lifecycle |
+| [AP-BL-005](#ap-bl-005) | Environment-derived platform project identity and hostname |
+| [AP-BL-006](#ap-bl-006) | Legacy same-project fixture state-bucket disposition |
+| [AP-BL-007](#ap-bl-007) | Trusted client classification for per-client edge limits |
+| [AP-BL-008](#ap-bl-008) | Shared-origin browser isolation between applications |
+| [AP-BL-009](#ap-bl-009) | Operator-reviewed image retention for both registries |
+
+<a name="ap-bl-001"></a>
+
+## <u>AP-BL-001 · Feature-rich catalogue experience</u>
 
 ### Problem
 
@@ -65,7 +81,9 @@ and rollback. Live staging evidence must show that the richer catalogue does not
 routing authority and that its failure leaves application routes and protected admission
 fail-closed.
 
-## <u>Catalogue deployment context indicator</u>
+<a name="ap-bl-002"></a>
+
+## <u>AP-BL-002 · Catalogue deployment context indicator</u>
 
 ### Problem
 
@@ -112,7 +130,9 @@ prove that the label cannot affect routing or admission. Live staging evidence m
 Candidate Source testing deployment from an Accepted Source release candidate. Production
 evidence remains subject to its separately approved deployment and cutover authority.
 
-## <u>Platform observability review and operational diagnostics</u>
+<a name="ap-bl-003"></a>
+
+## <u>AP-BL-003 · Platform observability review and operational diagnostics</u>
 
 ### Problem
 
@@ -167,7 +187,9 @@ query one event for each approved failure class, confirm bucket/view access and 
 and prove the default exclusion and no-export posture. The review must leave a concise operator
 troubleshooting map and explicitly record signals that remain unavailable or intentionally absent.
 
-## <u>Fixture project disconnect and clean lifecycle</u>
+<a name="ap-bl-004"></a>
+
+## <u>AP-BL-004 · Fixture project disconnect and clean lifecycle</u>
 
 ### Problem
 
@@ -262,7 +284,9 @@ inventory scoping, and redacted readback. A later live staging rehearsal must pr
 recorded fixture project remains active, disconnected, free of the approved removable inventory,
 and able to be bootstrapped and connected again without changing its project identity.
 
-## <u>Environment-derived platform project identity and hostname</u>
+<a name="ap-bl-005"></a>
+
+## <u>AP-BL-005 · Environment-derived platform project identity and hostname</u>
 
 ### Problem
 
@@ -337,7 +361,9 @@ names and URLs, and unchanged historical-record compatibility. A later authentic
 readback must confirm that the resolved identity and hostname still point to the existing platform
 environment and do not propose resource replacement, DNS/TLS replacement, or state migration.
 
-## <u>Legacy same-project fixture state-bucket disposition</u>
+<a name="ap-bl-006"></a>
+
+## <u>AP-BL-006 · Legacy same-project fixture state-bucket disposition</u>
 
 ### Problem
 
@@ -371,7 +397,9 @@ and idempotent readback. Live evidence must identify the reviewed buckets by imm
 identity and prove either their approved retention posture or their completed purge without
 touching the platform-state bucket or dedicated fixture-project state.
 
-## <u>Trusted client classification for per-client edge limits</u>
+<a name="ap-bl-007"></a>
+
+## <u>AP-BL-007 · Trusted client classification for per-client edge limits</u>
 
 ### Problem
 
@@ -431,7 +459,9 @@ independent per-client buckets, that a spoofed forwarding header does not change
 that the login-start limit applies. Until then, documentation must state that only the instance
 cap is active in deployed environments.
 
-## <u>Shared-origin browser isolation between applications</u>
+<a name="ap-bl-008"></a>
+
+## <u>AP-BL-008 · Shared-origin browser isolation between applications</u>
 
 ### Problem
 
@@ -487,3 +517,58 @@ including cross-application request rejection or scoping, cookie forwarding beha
 framing restrictions. Live staging evidence must exercise a browser on the deployed hostname with
 two registered applications and show which cross-application effects are prevented and which
 remain documented.
+
+<a name="ap-bl-009"></a>
+
+## <u>AP-BL-009 · Operator-reviewed image retention for both registries</u>
+
+Status **Backlog proposal. The initial rollout is preview-only.**
+
+### Problem
+
+New source revisions accumulate as tagged image versions in the platform registry
+(`app-platform-images/shared-edge`) and the dedicated fixture project registry
+(`app-platform-images/fixture`). Both repositories enforce immutable tags. The platform's
+Artifact Registry cleanup policy runs in dry-run mode. Deployments need an inventory of removable
+versions while preserving the images required to qualify, serve, roll back, and recover. This
+proposal covers only the two Apps Platform image packages. Application-owned registries follow
+their own lifecycle.
+
+### Retention target and protected digests
+
+Target five image digests per package, counting protected versions first and filling the remaining
+slots with the most recently uploaded versions. Keep every protected digest when protections alone
+exceed five, and display the reason for the overflow. Protect:
+
+- the image just published or reused, and images needed by in-flight deployment and qualification;
+- images used by active traffic and tagged serving revisions, including a complete attachment set;
+- the exact digests for reviewed rollback generations and still-eligible Candidate Qualifications;
+- retained fixture images and source tags needed for detachment, destruction, or recovery; and
+- child manifests and other image references required by any protected digest.
+
+Resolve protections from registry, provider, and lifecycle records with explicit project and
+package bindings. Incomplete or inconsistent readback blocks deletion eligibility.
+
+### Post-publication review and approval
+
+After publication or reuse and digest readback, both `platform-deploy` and `fixture-deploy` should
+show the Human Operator (HO) the retention result for their package during the same deployment
+cycle. List each proposed deletion with its project, repository, package, exact digest, tags, and
+upload time. Display the protected items and their retention reasons. Run the preview only within
+deployment. It records a read-only proposal and grants no deletion authority.
+
+Any later deletion-enabled rollout requires a separate scope decision and repository settings
+review. Artifact Registry blocks deletion of tagged versions while tag immutability is enabled.
+Keep the existing immutable-tag posture and the platform cleanup policy in dry run for the preview
+rollout. If deletion is authorized later, require the HO to confirm the exact digest and tag list
+in the post-publication checkpoint. Revalidate the inventory and protections before deletion, and
+require fresh approval when they change. Declining cleanup lets deployment continue.
+Approval follows the [operator mutation decision](adr/011-bind-interactive-mutation-to-one-verified-session.md).
+
+### Preview completion evidence
+
+Deterministic checks must cover ranking per package, protected overflow, candidate and rollback
+bindings, retention of fixture source tags, missing readback, and stale or concurrent changes.
+An authorized staging preview must show the exact retention result for each registry with zero
+image deletions, tag changes, or repository configuration changes. Production follows its own
+environment and approval boundary.

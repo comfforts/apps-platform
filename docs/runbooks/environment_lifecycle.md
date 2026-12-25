@@ -8,9 +8,9 @@ state, identity, OAuth client, DNS and TLS resources, application registrations,
 > `efd0d009490821e7d15bab067d32e6431068c493` passed platform/fixture candidate qualification through
 > `platform-qualify` and separate `fixture-qualify`. Main revision
 > `366c7bfe4a126869a867498acc282da834958ec1` passed platform/fixture release qualification through
-> the same commands. Live-application qualification has not run. Application-owned Candidate
-> Qualification and joint live-application release qualification remain later work, followed by
-> platform destruction/recovery and read-only production readiness.
+> the same commands. The [live-application staging closeout](../plans/work-items/M9-W12_real_application_staging_adoption.md#staging-closeout-record)
+> records the accepted staging releases. Live-application rollback and restoration, platform
+> destruction and recovery, and read-only production readiness have separate approvals.
 
 | Environment | Intended hostname | Current operating boundary |
 | --- | --- | --- |
@@ -252,8 +252,10 @@ the source serving the active Shared Edge, desired configuration, execution prog
 registration generation, and latest qualification state without changing the provider or
 repository. These three source revisions can legitimately differ during candidate maintenance, so
 status reports their alignment as diagnostics rather than treating every difference as a failed
-read. An unreadable or internally inconsistent record remains a blocker. A deployed resource is
-not necessarily qualified; status reports those states separately.
+read. An unreadable or internally inconsistent lifecycle record remains a blocker. For a deployed
+environment, `qualification_status` is `qualified` when the accepted evidence matches the
+deployment, profile, and recorded active Registration Generation. A known serving-source mismatch
+or missing, invalid, stale, or Candidate Source evidence yields `unqualified`.
 
 `platform-generation-status` reads only private operator files and prints
 `current_progress_generation` from the completed deployment's `runtime-activation` output plus

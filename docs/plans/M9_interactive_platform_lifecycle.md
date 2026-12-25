@@ -1,26 +1,30 @@
 # AP-M9 · Operator-driven environment lifecycle
 
-Version 0.14 | Status: AP-M9-W1 through AP-M9-W10 complete; AP-M9-W11 Accepted Source staging
-platform and fixture qualification completed at `b43333756b509d0f35cb82938a13f6abc459f7c4`;
-AP-M9-W12 platform/fixture candidate qualification passed at integration revision `efd0d009…` and
-release qualification passed at main revision `366c7bfe…`; live-application qualification remains
-pending across application-owned Slice 7 and joint release Slice 8; destruction/recovery and
-production readiness are separate W13 and W14 packages
+Version 0.18 | **Status: Complete**
+
+AP-M9-W1 through AP-M9-W12 are complete. Finance Assistant met the live staging exit condition.
+Its Accepted Source release qualified on registration generation 32, and its complete registration
+was active in qualified generation 35 at milestone exit. Accent Coach also qualified its staging
+release on generation 35. See the
+[AP-EVAL-M9-10 closeout evidence](work-items/M9-W12_real_application_staging_adoption.md#staging-closeout-record).
+
+[AP-M10](M10_platform_destruction_and_recovery.md) owns the live-application rollback and
+restoration exercise and the staging destruction and recovery rehearsal.
 
 This document is the canonical milestone plan for AP-M9 and its ordered work packages. Use the
-[implementation plan index](../README.md) for plan routing. AP-M9-W10 has a separate
-[work-package plan](w10_platform_member_directory.md) whose implementation detail overrides only
-the W10 summary here.
+[implementation plan index](README.md) for plan routing. AP-M9-W10 has a separate
+[work-package plan](work-items/M9-W10_platform_member_directory.md) whose implementation detail
+overrides only the W10 summary here.
 
 Requirements: AP-PR-001 through AP-PR-012; AP-QR-001 through AP-QR-009
 
 Decisions: ADR-001 through ADR-015; ADR-017
 
-Design: [App Platform system design](../../03_system_design.md)
+Design: [App Platform system design](../03_system_design.md)
 
-Threats: [App Platform threat model](../../06_threat_model.md)
+Threats: [App Platform threat model](../06_threat_model.md)
 
-Evaluation: [App Platform evaluation strategy](../../05_evaluation_strategy.md)
+Evaluation: [AP-EVAL-M9-01 through AP-EVAL-M9-10](../05_evaluation_strategy.md#ap-eval-m9--operator-driven-environment-lifecycle-gate)
 
 ## Authority status
 
@@ -56,11 +60,11 @@ separately named approval.
 
 ## Outcome
 
-AP-M9 delivers one Python operator product that prepares, deploys, inspects, integrates, qualifies,
-and safely destroys an isolated Platform Environment. It deploys and qualifies staging with
-synthetic Fixture Applications, generates versioned application handoffs, supports reversible
-detachment and terminal retirement, and prepares production ownership transfer without changing
-the existing Finance-owned production deployment.
+AP-M9 delivers the interactive Python operator lifecycle through staging deployment and qualification
+of one independently owned live application. It deploys and qualifies the staging platform and
+synthetic fixtures, generates versioned application handoffs, and supports reversible detachment
+and terminal retirement. W8 delivers the guarded destruction interface. The live destruction and
+recovery rehearsal and the production ownership check belong to later milestones.
 
 The current operator interface is:
 
@@ -110,14 +114,18 @@ AP-M9 includes:
 - interactive OAuth/Secret Manager and external Squarespace DNS checkpoints;
 - application registration, detach/reactivate, permanent retirement, and complete-generation
   activation;
-- synthetic Fixture Application deployment, Live qualification, evidence, rollback, and safe
-  platform destruction; and
-- read-only production preparation and a Finance ownership-transfer handoff.
+- synthetic Fixture Application deployment, Live qualification, evidence, and rollback;
+- deterministic verification of the safe platform destruction controls and disabled production
+  profile; and
+- one separately governed live application deployed, registered, and release-qualified in staging.
 
 AP-M9 excludes:
 
 - automatic Finance Assistant adoption, script mutation, state import, production cutover, or
   ownership transfer;
+- the live-application rollback and restoration exercise and the staging destruction and recovery
+  rehearsal, owned by [AP-M10](M10_platform_destruction_and_recovery.md), and read-only
+  production readiness, owned by [AP-M11](M11_production_readiness.md);
 - implicit import or replacement of any existing `apps.comfforts.com` resource;
 - application runtime, store, provider, secret, principal, or Feature Entitlement ownership;
 - a service-account key, long-lived credential, secret payload in a prompt or bundle, routine broad
@@ -219,6 +227,8 @@ destruction defaults without invoking them.
 
 ### AP-M9-W9 · Fixture Application deployment lifecycle — implemented and candidate-qualified
 
+W9 began after W8 merged. Candidate staging exposed and corrected the same-project fixture gap.
+
 Implement one interactive fixture-application operator over the existing image, bundle, Terraform,
 provider, and registration seams. A one-time `fixture-project-bootstrap` creates or repairs a
 dedicated fixture application project, required services, private versioned state bucket, and image
@@ -246,8 +256,8 @@ only on staging, publishes separate candidate evidence, and cannot authorize pro
 qualification. Candidate staging at revision
 `2fd045f6f720fe122103d42b3ebb6d25f5fbdac8` exercised the three cross-project fixtures, browser and
 runtime qualification, restricted-fixture detachment, Application State destruction, redeployment,
-and reactivation. Generation 8 was restored active after the qualification rollback exercise. This
-is W9 Candidate Qualification, not an accepted staging result.
+and reactivation. Generation 8 was restored active after the qualification rollback exercise.
+The W9 Candidate Qualification is diagnostic pre-merge evidence for that revision and topology.
 
 The fixture handoff persists the canonical integration and attachment bundle pair plus registration
 intent in ignored private state, prints their paths and digests for inspection, and stops before
@@ -365,30 +375,20 @@ The Accepted Source result is bound to
 `b43333756b509d0f35cb82938a13f6abc459f7c4`. Private evidence remains outside Git.
 
 W11 did not detach or destroy the fixture suite and did not destroy or redeploy the Platform
-Environment. Those destructive claims are intentionally moved to W13 so a real application can
-first prove the cross-owner adoption boundary and then remain untouched while the platform is
-destroyed and recovered.
+Environment. [AP-M10](M10_platform_destruction_and_recovery.md) owns that rehearsal after M9
+closes, with the real application's resources preserved through platform destruction and recovery.
 
-### AP-M9-W12 · First real-application staging adoption qualification
+### AP-M9-W12 · First real-application staging adoption qualification — complete
 
-Select one real application only through matching platform and application-repository authority.
-Replace the fixture-only target-readback assumption with closed, project-independent staging
-candidate/release target-stage validation. Implement
-ADR-017 as a closed Version 3 application-handoff family containing one required root target plus
-optional complete additional target and binding sets, validate and read back every target
-atomically, and project the result into the existing Version 2 multi-attachment registration and
-complete-generation flow. Keep the qualified Version 2 single-target fixture path readable, use
-root-only Version 3 for the three existing fixtures without changing their application behavior,
-and add a fourth
-authenticated `fixture-multi-attachment` application with one frontend root service, one dummy
-`/api` backend service, and one independent Application State root. Qualify it through a
-fixture-scoped command, evidence record, and status separate from `platform-qualify`. Then use the
-existing project connection and application-owned
-deployment to qualify every named staging mount, admission,
-identity delivery, independent application authorization, direct-origin denial, target failure
-isolation, rollback, and exclusive state ownership without making Apps Platform the application
-deployer or state owner. Leave the complete application active for W13. The detailed handoff is in the
-[W12 work-package plan](w12_real_application_staging_adoption.md).
+W12 implemented staging target validation for Candidate and Accepted Source releases across
+application projects. ADR-017 introduced the Version 3 handoff with a required root target and
+optional additional targets with matching bindings. The operator validates every target before
+activating a complete Version 2 Registration Generation. The three original fixture applications
+use root-only Version 3 handoffs, and the Version 2 single-target path remains readable. The
+fourth fixture, `fixture-multi-attachment`, uses a frontend root and dummy `/api` backend with
+independent Application State, and records qualification separately from `platform-qualify`.
+The detailed handoff is in the
+[W12 work-package plan](work-items/M9-W12_real_application_staging_adoption.md).
 
 Apps Platform governance and implementation for W12 used the bounded
 `feat/real-application-staging-adoption` integration branch. The governance slice and platform
@@ -396,38 +396,14 @@ Slices 1 through 6 targeted that branch in order. Exact integration-branch revis
 `efd0d009490821e7d15bab067d32e6431068c493` passed platform/fixture candidate qualification through
 `platform-qualify` and separate `fixture-qualify` before one cumulative pull request merged to
 `main`. Main revision `366c7bfe4a126869a867498acc282da834958ec1` then passed platform/fixture
-release qualification through the same two commands. No live-application qualification is implied.
-The selected application's separately governed Slice 7 implementation and Candidate Qualification
-are next; Slice 8 joint live-application release qualification follows only after that
-implementation merges.
-
-### AP-M9-W13 · Platform destruction, recovery, and requalification
-
-Prove the platform refuses destruction while any application attachment is active. Detach the real
-application and fixtures through platform lifecycle operations; destroy only fixture Application
-State through fixture authority, while deliberately retaining the real application's runtime,
-data, and state. Under separately approved destructive authority, destroy the platform-owned
-environment scope, verify retained backends/evidence/recovery and the connected Shared VPC
-foundation, and prove the real application's provider resources were untouched.
-
-Redeploy the platform from Accepted Source, read back or restore its owner-member baseline,
-reconnect where required, generate fresh application-scoped bundles, reattach and register the
-retained real application, redeploy/register the fixtures, and repeat mandatory platform and
-application qualification. Leave staging deployed, qualified, and ready.
-
-### AP-M9-W14 · Production readiness and ownership handoff
-
-Run only read-only production preparation. Prove staging/production isolation, discover existing
-`apps.comfforts.com`, DNS, traffic, cloud-resource, and Terraform-state ownership, return
-`OWNERSHIP_TRANSFER_REQUIRED`, and inventory future Platform versus application ownership. Define
-the prerequisites for resource transfer or replacement, application-owned adoption, DNS/traffic
-cutover, rollback, and evidence. This package changes no production resource. Actual production
-deployment remains a later separately approved platform checkpoint plus the selected
-application's own adoption authority.
+release qualification through the same two commands. Finance Assistant completed Slice 7 Candidate
+Qualification and separately qualified its Accepted Source staging release. Slice 8 recorded the
+release and generation 35 exit in the
+[W12 closeout](work-items/M9-W12_real_application_staging_adoption.md#staging-closeout-record).
 
 ## Ordered delivery and external-action gate
 
-AP-M9-W1 through AP-M9-W14 are ordered planning containers. Substantial work packages are delivered
+AP-M9-W1 through AP-M9-W12 are ordered planning containers. Substantial work packages are delivered
 through separately merged functional slices rather than being forced into one branch. No staging
 resource is created merely because W6 contains shared-platform deployment mechanics or W9 contains
 Fixture Application deployment mechanics. The clean pushed W9 pull-request revision deliberately
@@ -441,23 +417,26 @@ cumulative pull request merges it to `main`. Candidate qualification passed at r
 cumulative merge to `main`. W11 then repeated the complete journey from Accepted Source and
 produced the first accepted staging platform/fixture result at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`. W12 follows that result with one named real
-application; W13 owns destructive rehearsal only after adoption; W14 owns read-only production
-readiness only after recovery succeeds.
+application. Its Accepted Source staging deployment and joint release qualification close AP-M9.
 
 Within W10 the operator first deployed the directory infrastructure, deliberately bootstrapped the
 owner, exercised member lifecycle, deployed the Version 2 fixtures, and performed candidate
 qualification. W11 repeated deployment, member verification, fixture handoff/registration, and
-qualification from Accepted Source. W12 performs one cross-owner real-application adoption. W13
-then detaches applications, preserves the real application's state, destroys and recovers only the
-platform and fixture-owned scopes, reattaches, and requalifies. W14 performs the production
-ownership check without mutation. The first failed or discrepant stage stops every dependent
-action.
+qualification from Accepted Source. W12 performs one cross-owner real-application adoption. The
+first failed or discrepant stage stops every dependent action.
+
+[AP-M11](M11_production_readiness.md) follows AP-M10 with a read-only production ownership
+and readiness check.
 
 ## Acceptance criteria
 
-AP-M9 is accepted only when:
+AP-M9 passed the milestone acceptance criteria below. The AP-M9-W11 Accepted Source staging
+qualification established the platform baseline. The
+[W12 closeout](work-items/M9-W12_real_application_staging_adoption.md#staging-closeout-record)
+records the application release, qualified platform and fixture results, and active registration
+at exit.
 
-1. AP-M9-W1 through AP-M9-W14 complete in order, their repository changes merge, and the complete
+1. AP-M9-W1 through AP-M9-W12 complete in order, their repository changes merge, and the complete
    deterministic gate passes.
 2. A fresh operator can deploy staging from reviewed source through one interactive session.
 3. OAuth and Squarespace actions use exact same-process Enter checkpoints and truthful readback or
@@ -474,14 +453,11 @@ AP-M9 is accepted only when:
 8. One named real application passes its own AP-M9-W12 staging adoption authority while Apps
    Platform validates its complete Version 3 attachment set, activates one Version 2 Registration
    Generation atomically, and retains no Application State authority.
-9. AP-EVAL-M9 passes for the exact platform and application revisions with secret-free evidence.
-10. Platform destruction refuses unsafe state, changes no real-application-owned resource, and
-    passes its approved destruction, recovery, reattachment, and requalification rehearsal.
-11. Production preparation proves staging/production isolation and blocks on current external
-    ownership rather than importing or mutating it.
-12. `make check` remains deterministic, credential-free, network-free, and non-mutating.
-13. `apps.comfforts.com` and every application not explicitly selected for W12 remain unchanged
-    pending their own adoption and production-cutover approvals.
+9. AP-EVAL-M9-01 through AP-EVAL-M9-10 pass with secret-free evidence. The joint Accepted Source
+   closeout binds the exact platform and application revisions, the evaluated release generation,
+   and the qualified exit generation with the complete application active in staging.
+10. `make check` remains deterministic, credential-free, network-free, and non-mutating.
+11. Production cutover and any other application's adoption require their own approvals.
 
 ## Trace
 
@@ -495,5 +471,3 @@ AP-M9 is accepted only when:
 | AP-M9-W10 | AP-PR-004 through AP-PR-006, AP-PR-008, AP-PR-010, AP-PR-011; AP-QR-001, AP-QR-002, AP-QR-004, AP-QR-006 through AP-QR-009 | ADR-003, ADR-004, ADR-006, ADR-008, ADR-012, ADR-014, ADR-015 | AP-TM-004 through AP-TM-011, AP-TM-013, AP-TM-014 |
 | AP-M9-W11 | AP-PR-001 through AP-PR-012; AP-QR-001 through AP-QR-009 | ADR-001 through ADR-015 | AP-TM-001 through AP-TM-014 |
 | AP-M9-W12 | AP-PR-001 through AP-PR-012; AP-QR-001 through AP-QR-009 | ADR-001 through ADR-015; ADR-017 | AP-TM-001 through AP-TM-014 |
-| AP-M9-W13 | AP-PR-001 through AP-PR-003, AP-PR-007 through AP-PR-012; AP-QR-001, AP-QR-003 through AP-QR-009 | ADR-001, ADR-002, ADR-004, ADR-007, ADR-008, ADR-010 through ADR-015 | AP-TM-007 through AP-TM-014 |
-| AP-M9-W14 | AP-PR-007, AP-PR-009 through AP-PR-012; AP-QR-001, AP-QR-003 through AP-QR-009 | ADR-001, ADR-002, ADR-004, ADR-007, ADR-010 through ADR-015 | AP-TM-007 through AP-TM-014 |

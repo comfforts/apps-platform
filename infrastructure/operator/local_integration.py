@@ -6,7 +6,6 @@ import json
 import hashlib
 from typing import Any, Protocol
 
-from contracts.lifecycle import load_lifecycle_document
 from infrastructure.operator._interfaces import StatusResult
 from infrastructure.operator.integration import (
     PlatformIntegrationState,
@@ -18,6 +17,7 @@ from infrastructure.operator.local_qualification import (
     EnvironmentStatusReader,
     RegistrationGenerationReader,
 )
+from infrastructure.operator.qualification import accepted_qualification_status
 
 
 _STAGING_HOSTNAME = "apps-staging.comfforts.com"
@@ -114,58 +114,6 @@ class LocalPlatformIntegrationReader:
                     raise ValueError("current deployment progress is invalid")
                 outputs[item["name"]] = item["value"]
         return outputs
-
-    def _qualification_status(
-        self,
-        environment: str,
-        status: dict[str, Any],
-        generation: RegistrationGenerationProposal,
-    ) -> str:
-        if status.get("source_authority") != "accepted":
-            return "unqualified"
-        pointer_payload = self._filesystem.read_state(
-            f"environments/{environment}/qualification/current-evidence.v1.json"
-        )
-        if pointer_payload is None:
-            return "unqualified"
-        try:
-            pointer = json.loads(pointer_payload)
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            return "unqualified"
-        if not isinstance(pointer, dict) or pointer.get("outcome") != "qualified":
-            return "unqualified"
-        digest = pointer.get("evidence_digest")
-        if not isinstance(digest, str):
-            return "unqualified"
-        path = (
-            f"environments/{environment}/qualification/evidence/"
-            f"{digest[7:]}.v1.json"
-        )
-        loaded = load_lifecycle_document(
-            self._filesystem.state_path(path),
-            "qualification-evidence",
-        )
-        if loaded.value is None or loaded.violations or loaded.digest != digest:
-            return "unqualified"
-        evidence = loaded.value
-        bindings = (
-            ("environment", environment),
-            ("source_authority", "accepted"),
-            ("source_revision", status.get("source_revision")),
-            ("profile_digest", status.get("profile_digest")),
-            ("specification_digest", status.get("specification_digest")),
-            ("deployment_progress_digest", status.get("progress_digest")),
-            (
-                "registration_generation_digest",
-                generation.generation_digest,
-            ),
-            ("verdict", "qualified"),
-        )
-        return (
-            "qualified"
-            if all(evidence.get(name) == expected for name, expected in bindings)
-            else "unqualified"
-        )
 
     def _bind_initial_generation(
         self,
@@ -265,6 +213,13 @@ class LocalPlatformIntegrationReader:
             ) from error
 
     def read_platform(self, environment: str) -> PlatformIntegrationState:
+        """Read deployed handoff facts and validate accepted evidence against the generation.
+
+        Reconcile the initial local generation if the verified bootstrap binding
+        is available. Raise on inconsistent deployment or generation readback.
+        Missing or stale qualification evidence leaves the handoff unqualified.
+        """
+
         if environment != "staging":
             raise ValueError("platform integration environment is unavailable")
         result: StatusResult = self._status_reader.status(environment)
@@ -329,10 +284,11 @@ class LocalPlatformIntegrationReader:
             hostname=_STAGING_HOSTNAME,
             oauth_client_id=oauth_client_id,
             edge_caller_reference=_EDGE_CALLER,
-            qualification_status=self._qualification_status(
+            qualification_status=accepted_qualification_status(
+                self._filesystem,
                 environment,
                 status,
-                generation,
+                generation.generation_digest,
             ),
             source_authority=str(status["source_authority"]),
         )

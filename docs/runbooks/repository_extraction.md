@@ -89,9 +89,10 @@ repeat_split="$(git -C "$extraction_workspace/source" subtree split \
 test "$repeat_split" = "$split_revision"
 ```
 
-The extracted root must contain `AGENTS.md`, `README.md`, `Makefile`, `uv.lock`, `.github/workflows/`
-and the canonical `contracts/`, `fixtures/`, `edge/`, `docs/`, `prompts/`, `tests/`, and inactive
-`integrations/` packages. It must not contain an `apps-platform/` wrapper directory, Finance
+The extracted root at the approved source revision must contain `AGENTS.md`, `README.md`, `Makefile`,
+`uv.lock`, `.github/workflows/`, and the `contracts/`, `fixtures/`, `edge/`, `docs/`, `tests/`, and
+inactive `integrations/` directories, along with the historical prompt files present at that
+revision. It must not contain an `apps-platform/` wrapper directory, Finance
 Assistant implementation, containing-repository workflow, Terraform state, saved plan, credential,
 or authenticated artifact.
 
@@ -158,7 +159,7 @@ infrastructure, state, DNS, identity, deployment, or access.
 ## Evidence and failure handling
 
 The current secret-free checkpoint evidence is recorded in the
-[repository extraction handoff](../repository_extraction_handoff.md).
+[repository extraction handoff](../history/repository_extraction_handoff.md).
 
 The secret-free handoff records:
 
@@ -189,6 +190,6 @@ Acceptance proves repository continuity only. It proves no Terraform, provider, 
 identity, deployment, Live, or Application Adoption behavior and does not authorize AP-M7 edits
 until their separate proposal is approved.
 
-The [repository extraction handoff](../repository_extraction_handoff.md) records that every
+The [repository extraction handoff](../history/repository_extraction_handoff.md) records that every
 acceptance condition and separately approved cleanup checkpoint completed. This runbook is now a
 historical procedure; it does not authorize another repository transition.

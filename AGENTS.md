@@ -25,14 +25,13 @@ documentation. [docs/README.md](docs/README.md) is the canonical router to that 
 
 ## Authority routing
 
-- Use the precedence, status meanings, completed/next sequence, and task-specific reading branches
-  in `docs/README.md`. Do not recreate them in this file.
+- Use the precedence, status meanings, and task-specific reading routes in
+  [docs/README.md](docs/README.md). Do not recreate them in this file.
 - Use the product requirements and accepted architecture decisions reached through that router as
   the source of truth for behavior. Use the active design, contracts, plan, evaluation strategy,
   threat model, layout, and runbooks for their documented responsibilities.
-- Treat historical material as evidence, not current instruction, unless the documentation router
-  explicitly activates it. Treat prompts as bounded entry points subordinate to the authority they
-  cite.
+- Use historical material as evidence. Follow it as instruction only when the documentation router
+  explicitly activates it.
 - Keep claims truthful: repository implementation, merge, deployment, qualification, and adoption
   are distinct states unless the active evaluation authority says otherwise.
 - Keep each project-specific rule in its authoritative project document. Update that source and
@@ -47,7 +46,7 @@ documentation. [docs/README.md](docs/README.md) is the canonical router to that 
   unredacted external payloads out of Git and review artifacts.
 - Use only the external-operation entry points and approval boundaries defined by the active
   authority. An approved implementation slice does not implicitly authorize an external mutation.
-- Keep repository-owned implementation, contracts, tests, documentation, prompts, and permitted
+- Keep repository-owned implementation, contracts, tests, documentation, and permitted
   evidence inside this repository. Do not import authority from another project.
 - Update a public contract and all repository consumers in the same bounded slice. Record
   unimplemented behavior as planned rather than operational.
@@ -105,8 +104,8 @@ documentation. [docs/README.md](docs/README.md) is the canonical router to that 
   checkpoints, and never rewrite published history without owner approval.
 - Keep later-slice implementation out of the current branch even when its directories or
   interfaces are already reserved.
-- Follow the completed/next sequence in `docs/README.md`; do not infer a new sequence from branch
-  names or discussion history.
+- Follow the completed and next work in the [implementation dashboard](docs/plans/README.md).
+  Use the owning plan for its delivery sequence.
 
 ## Verification and handoff
 

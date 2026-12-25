@@ -5,7 +5,9 @@ all four fixture profiles implemented by AP-M9-W12 Slices 2–6; integration-bra
 `efd0d009490821e7d15bab067d32e6431068c493` passed platform/fixture candidate qualification through
 `platform-qualify` and separate `fixture-qualify`, and main revision
 `366c7bfe4a126869a867498acc282da834958ec1` passed platform/fixture release qualification through
-the same commands; live-application qualification has not run
+the same commands. The
+[W12 closeout](../plans/work-items/M9-W12_real_application_staging_adoption.md#staging-closeout-record)
+records a qualified Accepted Source live application using the complete attachment set.
 
 Requirements: AP-PR-002, AP-PR-003, AP-PR-007, AP-PR-009, AP-PR-011, AP-PR-012,
 AP-QR-001 through AP-QR-004, AP-QR-006 through AP-QR-009

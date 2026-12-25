@@ -81,12 +81,13 @@ class ProjectAuthorityTest(unittest.TestCase):
             "docs/04_implementation_plan.md",
             "docs/plans/README.md",
             "docs/plans/000-origin-implementation-plan.md",
-            "docs/plans/001-M9_interactive_platform_lifecycle.md",
+            "docs/plans/M9_interactive_platform_lifecycle.md",
             "docs/plans/work-items/M9-W10_platform_member_directory.md",
+            "docs/plans/work-items/M9-W12_real_application_staging_adoption.md",
             "docs/05_evaluation_strategy.md",
             "docs/06_threat_model.md",
             "docs/README.md",
-            "docs/repository_extraction_handoff.md",
+            "docs/history/repository_extraction_handoff.md",
             "docs/repository_layout.md",
             "docs/history/README.md",
             "docs/history/ap_m8_manifest_delivery.md",
@@ -134,8 +135,6 @@ class ProjectAuthorityTest(unittest.TestCase):
             "infrastructure/workflows/exact-main-apply.yml.tmpl",
             "infrastructure/workflows/force-unlock.yml.tmpl",
             "infrastructure/workflows/rollback.yml.tmpl",
-            "prompts/README.md",
-            "prompts/starting_prompt.md",
             "pyproject.toml",
             "tests/test_contracts.py",
             "tests/test_edge_runtime.py",
@@ -355,11 +354,14 @@ class ProjectAuthorityTest(unittest.TestCase):
         self.assertNotIn(".terraform.lock.hcl", ignore)
 
     def test_agent_instructions_route_to_platform_authority(self) -> None:
+        """Verify agent instructions route authority and delivery status to their owning docs."""
+
         instructions = (PROJECT_ROOT / "AGENTS.md").read_text(encoding="utf-8")
         normalized_instructions = " ".join(instructions.split())
 
         self.assertIn("docs/README.md", instructions)
         self.assertIn("canonical router to that authority", instructions)
+        self.assertIn("[implementation dashboard](docs/plans/README.md)", instructions)
         self.assertIn("Do not recreate them in this file", instructions)
         self.assertIn(
             "Keep each project-specific rule in its authoritative project document",
@@ -470,29 +472,33 @@ class ProjectAuthorityTest(unittest.TestCase):
         self.assertIn("`fixture-destroy`", design)
 
     def test_documentation_truthfully_records_planning_and_evidence_status(self) -> None:
-        index = (PROJECT_ROOT / "docs/README.md").read_text(encoding="utf-8")
+        """Check that the project overview and authority routes distinguish plans from evidence."""
+
+        router = (PROJECT_ROOT / "docs/README.md").read_text(encoding="utf-8")
+        dashboard = (PROJECT_ROOT / "docs/plans/README.md").read_text(encoding="utf-8")
+        threats = (PROJECT_ROOT / "docs/06_threat_model.md").read_text(encoding="utf-8")
         layout = (PROJECT_ROOT / "docs/repository_layout.md").read_text(encoding="utf-8")
         overview = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
         history = (
             PROJECT_ROOT / "docs/history/ap_m8_manifest_delivery.md"
         ).read_text(encoding="utf-8")
-        normalized_index = " ".join(index.split())
+        normalized_router = " ".join(router.split())
         normalized_layout = " ".join(layout.split())
         normalized_overview = " ".join(overview.split())
 
-        self.assertIn("AP-M9-W10 complete", normalized_index)
-        self.assertIn("Contract (`C`) and Fixture (`F`) evidence", normalized_index)
-        self.assertIn("Candidate Source Live (`L`) evidence", normalized_index)
+        self.assertIn("[implementation dashboard](plans/README.md)", router)
+        self.assertIn("[threat model's evidence classes](06_threat_model.md#evidence-classes)", router)
         self.assertIn(
-            "W11 then produced Accepted Source Live evidence",
-            normalized_index,
+            "Keep implementation, merge, deployment, qualification, and adoption claims separate",
+            normalized_router,
         )
-        self.assertIn("Application Adoption (`A`) evidence does not yet exist", normalized_index)
-        self.assertIn("AP-M8 | historical", index)
-        self.assertIn("AP-M9-W1 — governance rebaseline", index)
-        self.assertIn("AP-M9-W12 — first real-application staging adoption", index)
-        self.assertIn("AP-M9-W13 — platform destruction and recovery", index)
-        self.assertIn("AP-M9-W14 — production readiness", index)
+        self.assertNotIn("| Milestone | Status |", router)
+        self.assertNotIn("## Completed AP-M9 sequence", router)
+        for evidence_class in ("Contract (`C`)", "Fixture (`F`)", "Live (`L`)", "Adoption (`A`)"):
+            self.assertIn(f"| {evidence_class} |", threats)
+        self.assertIn("| AP-M8 | Historical", dashboard)
+        self.assertIn("| AP-M9-W10 | Complete", dashboard)
+        self.assertIn("| AP-M9-W12 | **Complete · M9 exit**", dashboard)
         self.assertIn("qualified the staging platform and all three cross-project fixtures", normalized_overview.lower())
         self.assertIn("does not qualify a real application", normalized_overview.lower())
         self.assertIn("Platform Integration Bundle", overview)
@@ -601,14 +607,17 @@ class ProjectAuthorityTest(unittest.TestCase):
             PROJECT_ROOT / "docs/README.md",
             PROJECT_ROOT / "docs/repository_layout.md",
             PROJECT_ROOT / "docs/05_evaluation_strategy.md",
-            PROJECT_ROOT / "prompts/starting_prompt.md",
+            PROJECT_ROOT / "docs/04_implementation_plan.md",
         ):
             contents = current_entry_point.read_text(encoding="utf-8")
             self.assertNotIn("make -C apps-platform check", contents)
             self.assertNotIn("temporarily colocated", contents)
 
     def test_repository_extraction_runbook_preserves_history_and_authority(self) -> None:
+        """Check routing to the completed extraction procedure and its approval boundaries."""
+
         index = (PROJECT_ROOT / "docs/README.md").read_text(encoding="utf-8")
+        history_index = (PROJECT_ROOT / "docs/history/README.md").read_text(encoding="utf-8")
         runbook_index = (PROJECT_ROOT / "docs/runbooks/README.md").read_text(
             encoding="utf-8"
         )
@@ -616,21 +625,27 @@ class ProjectAuthorityTest(unittest.TestCase):
             PROJECT_ROOT / "docs/runbooks/repository_extraction.md"
         ).read_text(encoding="utf-8")
         handoff = (
-            PROJECT_ROOT / "docs/repository_extraction_handoff.md"
+            PROJECT_ROOT / "docs/history/repository_extraction_handoff.md"
         ).read_text(encoding="utf-8")
         normalized = " ".join(runbook.split())
         normalized_handoff = " ".join(handoff.split())
 
-        self.assertIn("[Runbook index](runbooks/README.md)", index)
-        self.assertIn("[Repository extraction runbook](runbooks/repository_extraction.md)", index)
+        self.assertIn("](runbooks/README.md)", index)
+        self.assertIn("](runbooks/repository_extraction.md)", index)
         self.assertIn(
-            "[handoff](repository_extraction_handoff.md)",
+            "[handoff](history/repository_extraction_handoff.md)",
             index,
         )
         self.assertIn(
-            "[repository extraction handoff](../repository_extraction_handoff.md)",
+            "[Repository extraction handoff](repository_extraction_handoff.md)",
+            history_index,
+        )
+        self.assertIn("](../history/repository_extraction_handoff.md)", runbook_index)
+        self.assertIn(
+            "[repository extraction handoff](../history/repository_extraction_handoff.md)",
             runbook,
         )
+        self.assertIn("](../runbooks/repository_extraction.md)", handoff)
         self.assertIn("no action is authorized merely because a runbook exists", runbook_index)
         for boundary in (
             "https://github.com/hankgalt/ai_finance_assitant.git",
@@ -983,12 +998,13 @@ class ProjectAuthorityTest(unittest.TestCase):
             "passed platform/fixture candidate qualification through `platform-qualify` and separate `fixture-qualify`",
             "Main revision `366c7bfe4a126869a867498acc282da834958ec1`",
             "passed platform/fixture release qualification through the same commands",
-            "Live-application qualification has not run",
+            "records the Finance Assistant and Accent Coach staging release evidence",
             "final Slice 7 prerequisite for Slice 8",
             "Slice 8 owns the joint live-application release qualification",
             "`environment=qualification` does not prove Candidate Qualification",
             "`environment=staging` does not prove release qualification",
-            "AP-M9-W12 remains open until Slice 8 records the joint live-application release result",
+            "Slice 8 recorded the joint live-application release result",
+            "has its own approval and evidence in AP-M10",
         ):
             self.assertIn(boundary, normalized)
 
@@ -1093,7 +1109,7 @@ class ProjectAuthorityTest(unittest.TestCase):
             "grants no implementation or external-operation authority",
             normalized_index,
         )
-        self.assertIn("[Architecture decision index](adr/README.md)", docs_router)
+        self.assertIn("](adr/README.md)", docs_router)
 
     def test_proposed_operator_recovery_separates_current_posture_from_history(
         self,
@@ -1126,60 +1142,29 @@ class ProjectAuthorityTest(unittest.TestCase):
     def test_ap_m9_w12_handoff_requires_application_candidate_before_slice_8(
         self,
     ) -> None:
-        prompt = (PROJECT_ROOT / "prompts/starting_prompt.md").read_text(encoding="utf-8")
-        prompt_index = (PROJECT_ROOT / "prompts/README.md").read_text(encoding="utf-8")
-        normalized_prompt = " ".join(prompt.split())
+        """Verify the W12 plan requires application Candidate Qualification before release."""
 
-        for authority in (
-            "AGENTS.md",
-            "docs/README.md",
-            "AP-M9-W12",
-            "AP-PR-001 through AP-PR-012",
-            "AP-QR-001 through AP-QR-009",
-            "ADR-015",
-            "ADR-017",
-            "AP-EVAL-M9-10",
-            "AP-TM-001 through AP-TM-014",
-        ):
-            self.assertIn(authority, normalized_prompt)
-        for boundary in (
-            "application-neutral",
-            "matching adoption authority",
-            "Finance Assistant is the intended first application",
-            "Apps Platform has no intervening implementation slice",
-            "evidence/multi-attachment-staging-adoption",
-            "efd0d009490821e7d15bab067d32e6431068c493",
-            "366c7bfe4a126869a867498acc282da834958ec1",
-            "platform/fixture candidate qualification through `platform-qualify` and separate `fixture-qualify`",
-            "platform/fixture release qualification through the same commands",
-            "Live-application qualification has not run",
-            "environment=qualification",
-            "environment=staging",
-            "Candidate Qualification",
-            "joint Accepted Source release and evidence pass",
-            "application-integration-check",
-            "application-handoff-check",
-            "Platform Integration Bundle",
-            "Application Attachment Bundle",
-            "Version 3",
-            "fixture-multi-attachment",
-            "fixture-qualify",
-            "platform-qualify",
-            "passes `make check`",
-            "Leave the selected real application active for AP-M9-W13",
-            "Do not perform platform destruction",
-        ):
-            self.assertIn(boundary, normalized_prompt)
-        for excluded_later_slice in (
-            "docs/identity-delivery-operator-handoff",
-        ):
-            self.assertNotIn(excluded_later_slice, prompt)
-        self.assertNotIn("### AP-PR-", prompt)
-        self.assertNotIn("## ADR-", prompt)
-        self.assertIn(
-            "[AP-M9-W12 real-application staging adoption](starting_prompt.md)",
-            prompt_index,
-        )
+        plan = (
+            PROJECT_ROOT / "docs/plans/work-items/M9-W12_real_application_staging_adoption.md"
+        ).read_text(encoding="utf-8")
+        candidate, release = plan.split("### Slice 7 ·", 1)[1].split("### Slice 8 ·", 1)
+        candidate = " ".join(candidate.split())
+        release = " ".join(release.split("## Verification strategy", 1)[0].split())
+
+        self.assertIn("requires matching authority in both repositories", " ".join(plan.split()))
+        self.assertIn("occurs only in the selected application's repository", candidate)
+        self.assertIn("`environment=qualification` on every selected target", candidate)
+        self.assertIn("revision-bound Candidate Qualification", candidate)
+        self.assertIn("Failure blocks the application merge", candidate)
+        self.assertIn("Only after Slices 1 through 7 merge", release)
+        self.assertIn("the real-application Candidate Qualification passes", release)
+        self.assertIn("both owners deliberately authorize the operation", release)
+        self.assertIn("separately stored `fixture-multi-attachment` qualification", release)
+        self.assertIn("`environment=staging`", release)
+        self.assertIn("`application-integration-check`", release)
+        self.assertIn("`application-handoff-check`", release)
+        self.assertIn("least-data, revision-scoped AP-EVAL-M9-10 evidence in both repositories", release)
+        self.assertIn("Leave the selected real application active in staging", release)
 
     def test_implementation_dashboard_routes_status_and_milestone_plans(self) -> None:
         """Check status placement, milestone routing, and owning work-package boundaries."""
@@ -1189,7 +1174,7 @@ class ProjectAuthorityTest(unittest.TestCase):
             PROJECT_ROOT / "docs/plans/000-origin-implementation-plan.md"
         ).read_text(encoding="utf-8")
         m9 = (
-            PROJECT_ROOT / "docs/plans/001-M9_interactive_platform_lifecycle.md"
+            PROJECT_ROOT / "docs/plans/M9_interactive_platform_lifecycle.md"
         ).read_text(encoding="utf-8")
         w10 = (
             PROJECT_ROOT / "docs/plans/work-items/M9-W10_platform_member_directory.md"
@@ -1208,11 +1193,11 @@ class ProjectAuthorityTest(unittest.TestCase):
             index.index("## Milestone index"),
         )
         self.assertIn("## AP-M9 work-package index", index)
-        for milestone in range(3, 10):
+        for milestone in range(3, 12):
             with self.subTest(milestone=milestone):
                 self.assertIn(f"| AP-M{milestone} |", index)
         self.assertIn("000-origin-implementation-plan.md", index)
-        self.assertIn("001-M9_interactive_platform_lifecycle.md", index)
+        self.assertIn("M9_interactive_platform_lifecycle.md", index)
         self.assertIn("work-items/M9-W10_platform_member_directory.md", index)
         self.assertIn("work-items/M9-W12_real_application_staging_adoption.md", index)
         self.assertIn("only current plan for that\nidentifier", index)
@@ -1223,29 +1208,32 @@ class ProjectAuthorityTest(unittest.TestCase):
         self.assertIn("# AP-M9 · Operator-driven environment lifecycle", m9)
         self.assertIn("### AP-M9-W10", m9)
         self.assertIn("### AP-M9-W12", m9)
-        self.assertIn("### AP-M9-W13", m9)
-        self.assertIn("### AP-M9-W14", m9)
+        self.assertNotIn("### AP-M9-W13", m9)
+        self.assertNotIn("### AP-M9-W14", m9)
         self.assertIn("AP-M9-W11 Accepted Source staging", m9)
         for page in (overview, index):
             status = page.split("## Current implementation status\n", 1)[1]
             status = status.split("\n## ", 1)[0]
-            self.assertIn("**Current milestone:** [AP-M9", status)
-            self.assertIn("**Current work:** [AP-M9-W12", status)
-            self.assertIn("**Next permitted work:**", status)
-            self.assertIn("joint live-application release gate", status)
+            self.assertIn("**Completed milestone:** [AP-M9", status)
+            self.assertIn("**Next planned milestone:** [AP-M10", status)
+            self.assertIn("generation 35", status)
+            self.assertIn("rollback and restoration", status)
         self.assertIn("(plans/README.md)", overview)
-        self.assertIn("plans/001-M9_interactive_platform_lifecycle.md", overview)
+        self.assertIn("plans/M9_interactive_platform_lifecycle.md", overview)
         self.assertIn("plans/work-items/M9-W12_real_application_staging_adoption.md", overview)
+        for milestone, plan_name, gate in (
+            ("AP-M10", "M10_platform_destruction_and_recovery.md", "AP-EVAL-M10-01"),
+            ("AP-M11", "M11_production_readiness.md", "AP-EVAL-M11-01"),
+        ):
+            with self.subTest(milestone=milestone):
+                followup = (PROJECT_ROOT / "docs/plans" / plan_name).read_text(
+                    encoding="utf-8"
+                )
+                self.assertTrue(followup.startswith(f"# {milestone} ·"))
+                self.assertIn("Status: Planned.", followup)
+                self.assertIn(gate, followup)
+                self.assertIn(f"]({plan_name})", index)
         self.assertIn("[Implementation plan index](plans/README.md)", docs_router)
-        self.assertIn(
-            "[AP-M9 milestone plan](plans/001-M9_interactive_platform_lifecycle.md)",
-            docs_router,
-        )
-        self.assertIn(
-            "[AP-M9-W12 delivery plan]"
-            "(plans/work-items/M9-W12_real_application_staging_adoption.md)",
-            docs_router,
-        )
 
         for section in (
             "## Current platform baseline",
@@ -1353,44 +1341,45 @@ class ProjectAuthorityTest(unittest.TestCase):
             self.assertIn(boundary, " ".join(w12.split()))
 
     def test_incremental_delivery_sequence_keeps_later_slices_separate(self) -> None:
-        index = (PROJECT_ROOT / "docs/README.md").read_text(encoding="utf-8")
-        prompt = (PROJECT_ROOT / "prompts/starting_prompt.md").read_text(encoding="utf-8")
-        normalized_index = " ".join(index.split())
-        normalized_prompt = " ".join(prompt.split())
+        """Check AP-M9 ordering and the handoff to its separate successor milestones."""
 
-        for work_package in range(1, 15):
-            self.assertIn(f"AP-M9-W{work_package}", index)
-        self.assertIn(
-            "Milestones and work packages are planning containers rather than automatic branch boundaries",
-            normalized_index,
+        journey = (PROJECT_ROOT / "docs/plans/M9_interactive_platform_lifecycle.md").read_text(
+            encoding="utf-8"
         )
-        self.assertIn(
-            "W10 is an explicitly planned atomic integration exception",
-            normalized_index,
+        w10 = (
+            PROJECT_ROOT / "docs/plans/work-items/M9-W10_platform_member_directory.md"
+        ).read_text(encoding="utf-8")
+        w12 = (
+            PROJECT_ROOT / "docs/plans/work-items/M9-W12_real_application_staging_adoption.md"
+        ).read_text(encoding="utf-8")
+        m10 = (PROJECT_ROOT / "docs/plans/M10_platform_destruction_and_recovery.md").read_text(
+            encoding="utf-8"
         )
-        self.assertIn("feat/platform-member-directory", normalized_index)
-        self.assertIn("no partial W10 implementation merges to `main`", normalized_index)
-        self.assertIn(
-            "W12 uses the same bounded pattern for its Apps Platform governance and implementation slices",
-            normalized_index,
+        m11 = (PROJECT_ROOT / "docs/plans/M11_production_readiness.md").read_text(
+            encoding="utf-8"
         )
-        self.assertIn("feat/real-application-staging-adoption", normalized_index)
-        self.assertIn("docs/multi-attachment-adoption-handoff", normalized_index)
-        self.assertIn("That cumulative merge", normalized_index)
-        self.assertIn(
-            "platform/fixture release qualification through `platform-qualify` and separate `fixture-qualify` are complete",
-            normalized_index,
+        normalized_w12 = " ".join(w12.split())
+
+        self.assertEqual(
+            re.findall(r"^### (AP-M9-W\d+) ·", journey, re.MULTILINE),
+            [f"AP-M9-W{work_package}" for work_package in range(1, 13)],
         )
-        self.assertIn("366c7bfe4a126869a867498acc282da834958ec1", normalized_index)
-        self.assertNotIn("Each work package is one bounded branch and pull request", normalized_index)
-        self.assertLess(index.index("AP-M9-W1"), index.index("AP-M9-W14"))
-        self.assertIn("AP-M9-W12", normalized_prompt)
-        self.assertIn("real-application staging adoption", normalized_prompt)
-        self.assertIn("matching adoption authority", normalized_prompt)
-        self.assertIn("evidence/multi-attachment-staging-adoption", normalized_prompt)
-        self.assertIn("Apps Platform has no intervening implementation slice", normalized_prompt)
-        self.assertIn("Do not perform platform destruction", normalized_prompt)
-        self.assertIn("production preparation or mutation", normalized_prompt)
+        self.assertIn("feat/platform-member-directory", w10)
+        self.assertIn("No slice targets `main`", " ".join(w10.split()))
+        self.assertIn("feat/real-application-staging-adoption", w12)
+        self.assertIn("docs/multi-attachment-adoption-handoff", w12)
+        self.assertIn("No partial W12 platform implementation targets `main`", normalized_w12)
+        self.assertIn(
+            "After the cumulative merge, main revision `366c7bfe4a126869a867498acc282da834958ec1` "
+            "passed platform/fixture release qualification",
+            normalized_w12,
+        )
+        self.assertIn("`platform-qualify` covered the original three-fixture platform suite", normalized_w12)
+        self.assertIn("separate `fixture-qualify` covered `fixture-multi-attachment`", normalized_w12)
+        self.assertIn("M9_interactive_platform_lifecycle.md#acceptance-criteria", m10)
+        self.assertIn("rehearse rollback and restoration", m10)
+        self.assertIn("M10_platform_destruction_and_recovery.md) pass", m11)
+        self.assertIn("read-only production", m11)
 
     def test_ap_m9_handoff_assigns_candidate_accepted_and_production_work_once(
         self,
@@ -1404,7 +1393,7 @@ class ProjectAuthorityTest(unittest.TestCase):
             encoding="utf-8"
         )
         m9 = (
-            PROJECT_ROOT / "docs/plans/001-M9_interactive_platform_lifecycle.md"
+            PROJECT_ROOT / "docs/plans/M9_interactive_platform_lifecycle.md"
         ).read_text(encoding="utf-8")
         w10 = (
             PROJECT_ROOT / "docs/plans/work-items/M9-W10_platform_member_directory.md"
@@ -1425,7 +1414,7 @@ class ProjectAuthorityTest(unittest.TestCase):
             normalized_requirements,
         )
         self.assertIn(
-            "real-application adoption, destructive recovery, and production readiness remain W12, W13, and W14 work",
+            "W12 records the Accepted Source staging release and exit readback for AP-M9",
             normalized_requirements,
         )
         self.assertIn(
@@ -1437,10 +1426,31 @@ class ProjectAuthorityTest(unittest.TestCase):
             normalized_evaluation,
         )
         self.assertIn(
-            "AP-EVAL-M9-11 · Platform destruction, recovery, reattachment, and requalification",
+            "AP-EVAL-M10-01 · Platform destruction, recovery, reattachment, and requalification",
             normalized_evaluation,
         )
-        self.assertIn("AP-M9-W1 through AP-M9-W14", normalized_m9)
+        self.assertIn(
+            "AP-EVAL-M11-01 · Production isolation and ownership boundary",
+            normalized_evaluation,
+        )
+        self.assertIn("AP-M9-W1 through AP-M9-W12", normalized_m9)
+        fixture_rollback = evaluation.split("#### AP-EVAL-M9-08", 1)[1].split(
+            "#### AP-EVAL-M9-09", 1
+        )[0]
+        self.assertIn("public-`optional` generation", fixture_rollback)
+        staging_adoption = evaluation.split("#### AP-EVAL-M9-10", 1)[1].split(
+            "### Pass, fail", 1
+        )[0]
+        normalized_adoption = " ".join(staging_adoption.split())
+        self.assertIn("preserves the reviewed predecessor", normalized_adoption)
+        self.assertIn(
+            "AP-EVAL-M10-01 owns the live-application rollback and restoration exercise",
+            normalized_adoption,
+        )
+        live_recovery = evaluation.split("#### AP-EVAL-M10-01", 1)[1].split(
+            "## AP-EVAL-M11", 1
+        )[0]
+        self.assertIn("Obtain separate confirmation to restore", live_recovery)
         self.assertNotIn("AP-M9-W1 through W10 are repository branches", m9)
         self.assertNotIn("operation-specific service-account impersonation", m9)
         self.assertIn("no operation-identity fleet", normalized_m9)
@@ -1459,6 +1469,8 @@ class ProjectAuthorityTest(unittest.TestCase):
     def test_w10_governance_aligns_design_threats_and_evidence_without_guessing_implementation(
         self,
     ) -> None:
+        """Verify W10's scope, threat coverage, and evidence boundaries agree across the docs."""
+
         design = (PROJECT_ROOT / "docs/03_system_design.md").read_text(
             encoding="utf-8"
         )
@@ -1492,8 +1504,8 @@ class ProjectAuthorityTest(unittest.TestCase):
         for evidence_boundary in (
             "AP-M9-W11 repeated deployment and qualification from Accepted Source",
             "W12 adds one separately governed real application",
-            "W13 owns destructive recovery",
-            "W14 owns read-only production readiness",
+            "AP-M10 owns destructive recovery",
+            "AP-M11 owns read-only production readiness",
         ):
             self.assertIn(evidence_boundary, normalized_evaluation)
 
@@ -1534,6 +1546,8 @@ class ProjectAuthorityTest(unittest.TestCase):
         self.assertIn("network direct-bypass control", threat_model)
 
     def test_ap_m5_through_ap_m7_authorities_have_complete_unique_identifiers(self) -> None:
+        """Verify the documented work packages and evaluation gates are complete and unique."""
+
         plan = (PROJECT_ROOT / "docs/plans/000-origin-implementation-plan.md").read_text(
             encoding="utf-8"
         )
@@ -1588,7 +1602,7 @@ class ProjectAuthorityTest(unittest.TestCase):
         )
         self.assertEqual(
             live_gates,
-            [f"AP-EVAL-M9-{index:02d}" for index in range(1, 13)],
+            [f"AP-EVAL-M9-{index:02d}" for index in range(1, 11)],
         )
         self.assertEqual(
             active_lifecycle_boundaries,
@@ -1612,7 +1626,7 @@ class ProjectAuthorityTest(unittest.TestCase):
             encoding="utf-8"
         )
         m9 = (
-            PROJECT_ROOT / "docs/plans/001-M9_interactive_platform_lifecycle.md"
+            PROJECT_ROOT / "docs/plans/M9_interactive_platform_lifecycle.md"
         ).read_text(encoding="utf-8")
         evaluation = (PROJECT_ROOT / "docs/05_evaluation_strategy.md").read_text(
             encoding="utf-8"
@@ -1625,6 +1639,9 @@ class ProjectAuthorityTest(unittest.TestCase):
         lifecycle_gates = re.findall(
             r"^#### (AP-EVAL-M9-\d{2}) ·", evaluation, re.MULTILINE
         )
+        later_milestone_gates = re.findall(
+            r"^#### (AP-EVAL-M(?:10|11)-\d{2}) ·", evaluation, re.MULTILINE
+        )
 
         self.assertEqual(
             work_packages,
@@ -1632,15 +1649,16 @@ class ProjectAuthorityTest(unittest.TestCase):
         )
         self.assertEqual(
             lifecycle_packages,
-            [f"AP-M9-W{index}" for index in range(1, 15)],
+            [f"AP-M9-W{index}" for index in range(1, 13)],
         )
         self.assertEqual(len(work_packages), len(set(work_packages)))
         self.assertEqual(
             lifecycle_gates,
-            [f"AP-EVAL-M9-{index:02d}" for index in range(1, 13)],
+            [f"AP-EVAL-M9-{index:02d}" for index in range(1, 11)],
         )
         self.assertEqual(len(lifecycle_packages), len(set(lifecycle_packages)))
         self.assertEqual(len(lifecycle_gates), len(set(lifecycle_gates)))
+        self.assertEqual(later_milestone_gates, ["AP-EVAL-M10-01", "AP-EVAL-M11-01"])
         self.assertIn(
             "AP-M8-W3 through AP-M8-W12 were superseded without execution",
             plan,
@@ -1925,7 +1943,7 @@ class ProjectAuthorityTest(unittest.TestCase):
             encoding="utf-8"
         )
         m9 = (
-            PROJECT_ROOT / "docs/plans/001-M9_interactive_platform_lifecycle.md"
+            PROJECT_ROOT / "docs/plans/M9_interactive_platform_lifecycle.md"
         ).read_text(encoding="utf-8")
         evaluation = (PROJECT_ROOT / "docs/05_evaluation_strategy.md").read_text(
             encoding="utf-8"
@@ -2274,8 +2292,12 @@ class ProjectAuthorityTest(unittest.TestCase):
         self.assertIn("No current result proves", threat_model)
 
     def test_ap_m9_w9_status_and_w10_contract_handoff_are_bounded(self) -> None:
+        """Verify the fixture lifecycle and member-directory handoff in the operator docs."""
+
         overview = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
-        docs_index = (PROJECT_ROOT / "docs/README.md").read_text(encoding="utf-8")
+        m9 = (PROJECT_ROOT / "docs/plans/M9_interactive_platform_lifecycle.md").read_text(
+            encoding="utf-8"
+        )
         runbook = (
             PROJECT_ROOT / "docs/runbooks/environment_lifecycle.md"
         ).read_text(encoding="utf-8")
@@ -2283,19 +2305,15 @@ class ProjectAuthorityTest(unittest.TestCase):
         layout = (PROJECT_ROOT / "docs/repository_layout.md").read_text(
             encoding="utf-8"
         )
-        prompt = (PROJECT_ROOT / "prompts/starting_prompt.md").read_text(
-            encoding="utf-8"
-        )
-        normalized_prompt = " ".join(prompt.split())
 
-        for document in (docs_index, layout):
+        for document in (m9, layout):
             self.assertIn("AP-M9-W9", document)
             self.assertIn("implemented", document.lower())
         self.assertIn("AP-M9-W10 completed and Candidate-qualified", overview)
         self.assertIn("AP-M9-W10 Slices 1 through 7 implement", overview)
         self.assertIn("bounded member lifecycle commands", overview)
         self.assertIn("Qualification readiness reuses those same member", overview)
-        self.assertIn("diagnostic pre-merge evidence", docs_index)
+        self.assertIn("diagnostic pre-merge evidence", m9)
         self.assertIn("platform-prepare", overview)
         self.assertIn("platform-cancel", overview)
         self.assertIn("platform-status", overview)
@@ -2337,20 +2355,6 @@ class ProjectAuthorityTest(unittest.TestCase):
         ):
             self.assertNotIn(governance_identifier, runbook)
         self.assertIn("`infrastructure/operator/`", layout)
-
-        for required in (
-            "AP-M9-W12",
-            "AP-EVAL-M9-10",
-            "matching adoption authority",
-            "environment=qualification",
-            "environment=staging",
-            "application-integration-check",
-            "application-handoff-check",
-            "Application Attachment Bundle",
-            "Do not perform platform destruction",
-        ):
-            self.assertIn(required, normalized_prompt)
-        self.assertNotIn("AP-M9-W8 qualification and safe destruction handoff", prompt)
 
 
 if __name__ == "__main__":

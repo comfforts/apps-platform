@@ -796,6 +796,8 @@ class GateIntegrityTest(unittest.TestCase):
             self.assertEqual(_tree_digest(extracted_root), before)
 
     def test_ap_eval_m6_trace_names_every_gate_and_work_package(self) -> None:
+        """Require each AP-M6 evaluation and work package to resolve to its local trace."""
+
         gate_trace = {
             "AP-EVAL-M6-01": (
                 "tests.test_governance.ProjectAuthorityTest",
@@ -852,7 +854,7 @@ class GateIntegrityTest(unittest.TestCase):
             "AP-M6-W11": (
                 "README.md",
                 "docs/README.md",
-                "prompts/starting_prompt.md",
+                "docs/plans/000-origin-implementation-plan.md",
             ),
         }
 

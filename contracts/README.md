@@ -145,7 +145,7 @@ Conflicts are resolved in this order:
 3. system design;
 4. this contract index and the Version 1 through Version 3 schemas in both local registries;
 5. implementation plan and evaluation strategy; and
-6. test vectors, prompts, and evidence.
+6. test vectors and evidence.
 
 The implementation plan governs delivery but cannot change a field meaning defined by the system
 design or these reviewed schemas. A contract change updates every consumer, vector, test, and

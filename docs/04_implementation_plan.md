@@ -2,13 +2,12 @@
 
 ## Current implementation status
 
-- **Current milestone:** [AP-M9 · Operator-driven environment lifecycle](plans/001-M9_interactive_platform_lifecycle.md).
-- **Current work:** [AP-M9-W12 · First real-application staging adoption](plans/work-items/M9-W12_real_application_staging_adoption.md)
-  is in progress. Apps Platform Slices 1–6 are implemented, and the platform and fixtures passed
-  their recorded staging qualification gates. The joint live-application release gate remains open.
-- **Next permitted work:** Record matching adoption authority in both repositories, then complete
-  application-owned Slice 7 and its Candidate Qualification. Joint release qualification follows
-  in Slice 8.
+- **Completed milestone:** [AP-M9 · Operator-driven environment lifecycle](plans/M9_interactive_platform_lifecycle.md).
+  [W12 staging closeout](plans/work-items/M9-W12_real_application_staging_adoption.md#staging-closeout-record)
+  records the Accepted Source application release and generation 35 staging exit.
+- **Next planned milestone:** [AP-M10 · Platform destruction and recovery](plans/M10_platform_destruction_and_recovery.md)
+  includes live-application rollback and restoration. External rehearsal requires its own approvals.
+- [AP-M11 · Production readiness](plans/M11_production_readiness.md) follows M10.
 
 See the [implementation dashboard in `docs/plans/README.md`](plans/README.md) for the milestone
 index, recorded qualification revisions, and detailed plans for current and upcoming work.

@@ -1,14 +1,14 @@
 # <u>App Platform product requirements</u>
 
-Version 0.13 | Status: requirements authority through the AP-M9 operator lifecycle; ADR-015 is
+Version 0.16 | Status: requirements authority through the AP-M9 operator lifecycle; ADR-015 is
 implemented; ADR-017 and Version 3 fixture compatibility are implemented for AP-M9-W12; AP-M9-W11
 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; W12 integration revision `efd0d009…` subsequently
 passed platform/fixture candidate qualification through `platform-qualify` and separate
 `fixture-qualify`, and main revision `366c7bfe…` passed platform/fixture release qualification
-through the same commands. Live-application qualification has not run; real-application adoption,
-destructive recovery, and production readiness remain W12, W13, and W14 work, with
-application-owned Candidate Qualification and joint release qualification still open inside W12
+through the same commands. W12 records the Accepted Source staging release and exit readback
+for AP-M9. AP-M10 owns the live-application rollback and restoration exercise and destructive
+recovery. AP-M11 owns read-only production readiness.
 
 This document defines what Comfforts App Platform must provide and the ownership boundaries it must
 preserve. It is authoritative for the platform project only. It does not change a consuming
@@ -117,7 +117,8 @@ fixtures through separate Application State, exchange the same versioned bundles
 real application, and exercise deployment, registration, routing, admission, identity, rollback,
 and restoration. Static Terraform, process-local loopback, or an undeployed fixture image is not
 staging qualification. After one real application adopts staging, a separate destructive-recovery
-qualification must exercise safe refusal with active attachments, detachment, fixture destruction,
+qualification must exercise the live application's whole-generation rollback and restoration,
+then safe refusal with active attachments, detachment, fixture destruction,
 platform destruction without real-application mutation, platform recovery, fixture redeployment,
 application reattachment, and requalification. Provider-backed fixtures must run in an application project separate from
 the platform project and use the same explicit Shared VPC project connection, internal ingress,
@@ -249,7 +250,7 @@ must be validated before they affect routing or rendered content.
 
 ### AP-QR-003 · Configurability and extractability
 
-Canonical platform requirements, decisions, contracts, implementation, tests, prompts, and evidence
+Canonical platform requirements, decisions, contracts, implementation, tests, and evidence
 must remain inside the project root and use project-relative paths. Reusable behavior must not
 hard-code the containing repository, Finance Assistant, a cloud project, or a deployment region.
 The project must remain operable after history-preserving extraction to a dedicated repository.

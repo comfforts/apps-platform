@@ -8,9 +8,9 @@ Slice 6 implements the generic Application Handoff Request compiler and fixture-
 decomposition. Integration-branch revision `efd0d009490821e7d15bab067d32e6431068c493` passed
 platform/fixture candidate qualification through `platform-qualify` and separate `fixture-qualify`.
 Main revision `366c7bfe4a126869a867498acc282da834958ec1` passed platform/fixture release
-qualification through the same commands. Live-application qualification has not run.
-Application-owned Slice 7 is next; no real application is selected or authorized until matching
-authority exists in both repositories
+qualification through the same commands. The
+[W12 staging closeout](../plans/work-items/M9-W12_real_application_staging_adoption.md#staging-closeout-record)
+records the Finance Assistant and Accent Coach staging release evidence.
 
 This runbook explains how a real application will join one deployed App Platform environment after
 the application repository has approved its own adoption requirements, architecture, migration,
@@ -51,8 +51,8 @@ Stop before a real deployment until the application repository accepts and imple
 the complete application repository gate passes, and both owners authorize Candidate Qualification.
 The operator accepts a complete V2 family by default or one explicitly selected complete V3 family.
 W12 fixture operations explicitly select V3 for all four profiles; the existing three are root-only.
-The completed candidate and release results qualify only the platform and fixtures; they are not
-live-application qualification or Application Adoption evidence.
+The platform and fixture results qualify their own targets. The W12 closeout links the distinct
+application evidence.
 
 ## Distinguish candidate and release qualification
 
@@ -63,14 +63,14 @@ a live application.
 | Qualification subject | Candidate qualification | Release qualification |
 | --- | --- | --- |
 | Platform and fixtures | Integration-branch revision `efd0d009490821e7d15bab067d32e6431068c493` passed `platform-qualify` for the original three-fixture platform suite and separate `fixture-qualify` for `fixture-multi-attachment`. | Main revision `366c7bfe4a126869a867498acc282da834958ec1` passed the same two commands from Accepted Source. |
-| Selected live application | Pending. Its exact application branch revision must pass the application Candidate Qualification before merge; that result is the final Slice 7 prerequisite for Slice 8. | Pending. Slice 8 owns the joint live-application release qualification after the exact application candidate is accepted and merged. |
+| Selected live application | The exact application branch revision must pass Candidate Qualification before merge. This is the final Slice 7 prerequisite for Slice 8. | Slice 8 owns the joint live-application release qualification after the exact application candidate is accepted and merged. |
 
 The completed platform/fixture candidate result cannot substitute for the pending application
 Candidate Qualification. The completed platform/fixture release result cannot substitute for the
-pending live-application release result. Target labels express provider posture only:
+live-application release result. Target labels express provider posture only:
 `environment=qualification` does not prove Candidate Qualification, and `environment=staging` does
-not prove release qualification. AP-M9-W12 remains open until Slice 8 records the joint
-live-application release result.
+not prove release qualification. Slice 8 recorded the joint live-application release result and
+closed AP-M9 with the complete Accepted Source application registered and active in staging.
 
 ## Ownership through the handoff
 
@@ -427,13 +427,15 @@ Identity unless the application adopts an explicit, reviewed account-linking flo
 The selected real application first deploys its Candidate Source targets with
 `environment=qualification`. Under separately approved joint authority, the Platform Operator
 registers the complete set, exercises every declared application-adoption check, records
-revision-bound Candidate Qualification in both repositories, and restores the reviewed
-predecessor. A failed or missing candidate result blocks merge and release.
+revision-bound Candidate Qualification in both repositories, and completes the approved candidate
+cleanup and traffic handoff. A failed or missing candidate result blocks merge and release.
 
 After that exact candidate becomes Accepted Source, the Application Owner reconciles every target
 with `environment=staging`. The Platform Operator must read the prior candidate result and repeat
-the complete registration, posture, route, identity, application-authorization, isolation,
-rollback, and restoration gate before recording staging release qualification. Fixture projects
+the complete registration, posture, route, identity, application-authorization, and isolation
+gate before recording staging release qualification. The
+[live-application rollback and restoration exercise](../plans/M10_platform_destruction_and_recovery.md)
+has its own approval and evidence in AP-M10. Fixture projects
 may also carry `staging`, and real projects may carry `qualification`; project ownership is not a
 label policy. Neither valid label proves that its corresponding evidence gate passed.
 
@@ -500,9 +502,7 @@ be detached, and its Application Owner must complete the separately governed app
 - The bundle family is canonical, current, relationship-valid, inspected, and secret-free.
 - Registration activates one complete generation only after all targets pass and without changing
   another application's ownership.
-- Every mount, longest-match selection, admission, identity, direct-origin denial, target failure,
-  detachment, rollback, and application destruction has the evidence required by the application's
-  adoption authority.
-
-Until the readiness boundary at the beginning of this runbook is closed, this checklist is a
-design and review aid rather than proof that a real application may be deployed.
+- Every mount, longest-match selection, admission, identity, direct-origin denial, and target
+  failure check has the evidence required by the application's adoption authority.
+- Detachment, rollback and restoration, and destruction have separate scope, approval, and evidence
+  under their owning lifecycle plans.

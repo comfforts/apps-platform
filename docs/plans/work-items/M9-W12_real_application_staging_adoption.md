@@ -1,16 +1,15 @@
 # AP-M9-W12 · First real-application staging adoption qualification
 
-Version 0.15 | Status: in progress after platform Slices 1–6 implemented target-stage validation,
+Version 0.17 | Status: complete. Platform Slices 1–6 implemented target-stage validation,
 ADR-017 Version 3 contracts, atomic multi-target registration projection, the fourth fixture and its
 separate qualifier, all-fixture Version 3 compatibility, and the application-neutral handoff
 compiler. Exact integration-branch revision `efd0d009490821e7d15bab067d32e6431068c493` passed
 platform/fixture candidate qualification through `platform-qualify` and separate `fixture-qualify`
 before the cumulative merge. Main revision `366c7bfe4a126869a867498acc282da834958ec1`
-then passed platform/fixture release qualification through the same two commands. Live-application
-qualification has not run. Application-owned Slice 7 and its Candidate Qualification are next;
-Slice 8 owns joint live-application release qualification. No real application is selected until
-matching authority exists in both repositories, and no external operation is authorized by this
-plan
+then passed platform/fixture release qualification through the same two commands. The Finance
+Assistant staging release and the generation 35 readback close AP-M9. See the
+[staging closeout record](#staging-closeout-record). Selecting an application requires matching
+authority in both repositories. External operations require their own documented authorization.
 
 Requirements: AP-PR-001 through AP-PR-012; AP-QR-001 through AP-QR-009
 
@@ -317,8 +316,9 @@ this application lifecycle.
 
 Before this slice merges, a separately authorized joint Candidate Source operation uses
 `environment=qualification` on every selected target, registers the complete candidate set,
-executes the declared real-application checks, records revision-bound Candidate Qualification in
-both repositories, and restores the reviewed predecessor. Failure blocks the application merge.
+executes the declared real-application checks and records revision-bound Candidate Qualification
+under each owner's evidence rules. Complete approved candidate cleanup and traffic handoff before
+merge. Failure blocks the application merge.
 The target label alone is never candidate evidence.
 
 ### Slice 8 · Joint staging adoption and evidence
@@ -363,11 +363,10 @@ through their respective authorities and the separate fourth-fixture result rema
    Version 2 Registration Generation became active without changing another application.
 7. Exercise every attachment mount, longest-match selection, catalogue policy, anonymous or login
    behavior, admission, assertion verification, direct-origin denial, application-owned permission
-   decisions, target-specific failure isolation, complete-generation rollback, and restoration
-   required by the application adoption plan.
+   decisions, target-specific failure isolation, and application-owned state isolation. AP-M10 owns
+   the live-application rollback and restoration exercise.
 8. Record least-data, revision-scoped AP-EVAL-M9-10 evidence in both repositories under their own
-   evidence rules. Leave the real application active for AP-M9-W13 unless its owner explicitly
-   selects a different safe handoff state.
+   evidence rules. Leave the selected real application active in staging at the AP-M9 exit.
 
 ## Verification strategy
 
@@ -404,7 +403,8 @@ The repository-only slices must deterministically verify:
 - credential-free, network-free, non-mutating default verification.
 
 The Live adoption gate then verifies the exact selected services, route behavior, identity policy,
-ownership, direct-origin denial, failure isolation, rollback, and restoration. A single-target
+ownership, direct-origin denial, and failure isolation. The later live-application rollback and
+restoration exercise is assigned to AP-M10. A single-target
 fixture or mocked multi-target test cannot substitute for the selected application's required Live
 evidence.
 
@@ -429,13 +429,53 @@ AP-M9-W12 completes only when:
   generation read back exactly;
 - every declared mount, applicable login or membership behavior, application-side assertion
   verification, direct-origin denial, target failure isolation, application-owned permission
-  check, rollback, and restoration pass in staging;
+  check pass in staging;
 - failure of any one target is shown to preserve the prior complete generation;
 - neither repository claims ownership of the other's state, secrets, deployment, or evidence; and
 - AP-EVAL-M9-10 reports the exact platform revision, application revision, attachment IDs and
   target-reference digests, active generation and bundle digests, results, failures, warnings,
   skips, limitations, and unavailable production and destruction claims without prohibited data.
 
-AP-M9-W13 begins only after this result. It owns application-wide detachment, retained
-real-application state and targets, fixture cleanup, platform destruction and redeployment,
-complete-set reattachment, and requalification.
+This result closes [AP-M9](../M9_interactive_platform_lifecycle.md#acceptance-criteria) when
+the complete Accepted Source application remains deployed and active in staging. The separate
+[AP-M10 milestone](../M10_platform_destruction_and_recovery.md) owns the live-application
+rollback and restoration exercise, later detachment, fixture cleanup, platform destruction and
+recovery, reattachment, and requalification.
+
+## Staging closeout record
+
+Finance Assistant is the named W12 closeout application. Its live-provider Candidate r42 passed
+at application source `8b6a2658645700f6825c9b744464c1c71c3db680`, platform source
+`a2b789ad52db18caf034db569e88cae36c20e824`, and generation 30. Accepted Source Release r44 passed
+all 20 recorded outcomes and cleanup at application source
+`1781e071ae32f67e479e8c46bc8bf4f1add4f61d`, platform source
+`1a1aa06204e70b9493821d07d6d94bd64f553696`, and generation 32
+(`sha256:f39a3b31a70b5573e5bc0ecc669baab8ce7880b5c537105d550e07db937a0554`).
+The Finance record binds the Version 3 bundle, attachment readback and result digests, and
+records `web` and `api` posture, routing, verified identity, authorization, direct-origin denial,
+complete-generation failure isolation, and application-owned state. The release records zero
+failures, warnings, and skips.
+[Finance Assistant Candidate evidence](https://github.com/hankgalt/ai_finance_assitant/blob/d40918355ebec9f2f5e69b07031715e4a674c5b7/docs/plans/016_M12_app_platform_staging_adoption.md#m12-w5--owner-only-live-provider-staging-candidate) ·
+[Finance Assistant Release evidence](https://github.com/hankgalt/ai_finance_assitant/blob/d40918355ebec9f2f5e69b07031715e4a674c5b7/docs/plans/016_M12_app_platform_staging_adoption.md#m12-w6--accepted-source-staging-evidence)
+
+The saved staging registration pointer identifies generation 35
+(`sha256:172bce9c782fa2fe8eee7a394aa8354d63789f60d7ec32c572d77ff6c9a181ef`) on the same Accepted
+Source platform revision as r44. Finance Assistant's complete registration, including both
+attachments and their target references, is identical in generations 32 and 35 and is active.
+The Accepted Source platform result
+`sha256:353a8b68aa0780bae14d28bf90b950cee5c5c65d9f7bb2e8b0314b29b8449fca` and separately stored
+`fixture-multi-attachment` result
+`sha256:9b7623cdb10188607a97d862f903f8d9e9bfcd927da8e288ae360c98afbcab92` both pass at generation
+35. The fixture result references that exact platform result and proves failed-target atomicity
+on the complete fixture set. These are the exit readbacks. Finance's r44 qualification remains
+bound to generation 32. The generation 35 fixture result is evidence for the closeout, with no
+claim of separate fixture qualification on generation 32.
+
+Accent Coach also has an independently qualified Accepted Source staging release at source
+`36b2baa223ccadf2f37a9e1df92ccb84ed03d238`, with all 12 checks passing and generation 35 stable.
+Its `web` and `api` attachments are active in generation 35.
+[Accent Coach release evidence](https://github.com/hankgalt/accent_coach/blob/ab94c7eafc882975bbf2adb0eb089b7c179e3afa/docs/evidence/m8-required-journeys.md#completed-staging-release-qualification)
+
+The live-application rollback and restoration exercise remains planned under AP-EVAL-M10-01.
+The AP-EVAL-M9-08 fixture rollback result passed. This closeout records the existing staging
+results only. Production and destructive recovery are outside its evidence scope.

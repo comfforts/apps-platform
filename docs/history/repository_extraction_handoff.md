@@ -4,7 +4,7 @@ Status: checkpoints 1 through 5 owner-approved and complete; `comfforts/apps-pla
 canonical App Platform repository
 
 This secret-free record is subordinate to the
-[repository extraction runbook](runbooks/repository_extraction.md). It records repository
+[repository extraction runbook](../runbooks/repository_extraction.md). It records repository
 continuity for AP-PR-008, AP-PR-009, AP-QR-003, AP-QR-004, AP-QR-006, ADR-004, ADR-007,
 AP-TM-010, AP-TM-011, and AP-TM-014. It supplies no AP-M7, Terraform, provider, cloud, DNS,
 identity, deployment, Live, or Application Adoption authority.

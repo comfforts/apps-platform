@@ -1,6 +1,6 @@
 # <u>App Platform evaluation strategy</u>
 
-Version 0.41 | Status: AP-M9-W10 Version 2 Candidate Source qualification complete; AP-M9-W11
+Version 0.43 | Status: AP-M9-W10 Version 2 Candidate Source qualification complete; AP-M9-W11
 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 Version 3 contract validation and atomic
 multi-target operator projection plus the fourth fixture application and separate qualifier are
@@ -9,15 +9,16 @@ and handoff-compiler checks. Integration-branch revision
 `efd0d009490821e7d15bab067d32e6431068c493` passed platform/fixture candidate qualification through
 `platform-qualify` and separate `fixture-qualify`; main revision
 `366c7bfe4a126869a867498acc282da834958ec1` passed platform/fixture release qualification through
-the same commands. Live-application qualification has not run: application-owned Candidate
-Qualification and AP-EVAL-M9-10 joint release qualification remain next. Destructive recovery and
-production readiness remain AP-EVAL-M9-11 and AP-EVAL-M9-12
+the same commands. AP-EVAL-M9-10 is complete at the recorded Finance Assistant staging release and
+generation 35 exit readback. AP-EVAL-M10-01 owns live-application rollback and restoration and
+destructive recovery. AP-EVAL-M11-01 owns read-only production readiness.
 
 This document preserves AP-EVAL-M3 through AP-EVAL-M7 and the historical unexecuted AP-EVAL-M8 and
-standalone AP-EVAL-M9 proposals. The active AP-EVAL-M9 definition at the end of this document owns
-the operator-driven lifecycle implementation and staging qualification gate. AP-EVAL-M7 continues
-to qualify only committed configuration and inert templates through deterministic static tests with
-mocked providers. AP-M9-W3 supplies lifecycle Contract evidence, W4 supplies deterministic
+standalone AP-EVAL-M9 proposals. The active AP-EVAL-M9 definition owns the operator-driven
+lifecycle implementation and staging qualification through the first live application release.
+AP-EVAL-M7 continues to qualify only committed configuration and inert templates through
+deterministic static tests with mocked providers. AP-M9-W3 supplies lifecycle Contract evidence,
+W4 supplies deterministic
 repository evidence for preparation, approval, status, redaction, atomic progress, and fake resume, and
 W5 supplies deterministic backend, authority, plan-policy, phase-output, mocked-plan, and command-
 fake evidence. W6 supplies exact-plan/action binding, typed confirmation, same-process manual
@@ -77,7 +78,7 @@ successful result is bound to revision `d8fdb8afb2048e87b591ae400d7807a38784fd5c
 transfer to a later documentation or implementation revision.
 
 Plan: [App Platform implementation plan index](plans/README.md) and
-[AP-M9 milestone plan](plans/001-M9_interactive_platform_lifecycle.md) and
+[AP-M9 milestone plan](plans/M9_interactive_platform_lifecycle.md) and
 [AP-M9-W10 delivery plan](plans/work-items/M9-W10_platform_member_directory.md)
 
 Design: [App Platform system design](03_system_design.md)
@@ -1576,15 +1577,16 @@ Assistant and every Application Adoption unchanged and unavailable.
 ### Evaluation claim
 
 A complete passing AP-EVAL-M9 result proves that the exact reviewed Python product can prepare,
-deploy, inspect, integrate, qualify, detach, safely destroy, redeploy, and requalify the staging
-Platform Environment through the approved interactive lifecycle; that synthetic Fixture
-Applications remain independently owned and consume versioned bundles; and that production
-preparation detects existing Finance ownership without mutation.
+deploy, inspect, integrate, and qualify the staging Platform Environment through the approved
+interactive lifecycle. Synthetic Fixture Applications remain independently owned and consume
+versioned bundles. The exit result includes one independently owned live application deployed,
+active, and release-qualified in staging at exact Accepted Source revisions.
 
-AP-EVAL-M9 produces Contract, Fixture, and staging Live evidence within their existing meanings. It
-does not produce Application Adoption evidence, qualify Finance Assistant, transfer a production
-resource, or prove a production availability commitment. A repository-only pass through AP-M9-W9
-means implemented and deterministically verified, not deployed or Live-qualified.
+AP-EVAL-M9 produces Contract, Fixture, and staging Live evidence within their existing meanings.
+Only AP-EVAL-M9-10 qualifies the selected real application's staging adoption, with evidence held by
+each owner. A repository-only pass through AP-M9-W9 proves implementation and deterministic
+verification. The live destruction rehearsal and the production ownership check have their own
+milestone gates.
 
 ### Evaluation environments
 
@@ -1609,11 +1611,11 @@ exact integration revision, cannot satisfy the Accepted Source AP-EVAL-M9 result
 authorize production. Any later tracked change invalidates that qualification and requires a
 complete rerun before the cumulative pull request to `main`. After that pull request merges,
 AP-M9-W11 repeated deployment and qualification from Accepted Source and completed at
-`b43333756b509d0f35cb82938a13f6abc459f7c4`. W12 adds one separately governed real application;
-W13 owns destructive recovery; W14 owns read-only production readiness. The owner starts an ordinary
-reversible staging creation or update by deliberately invoking its named command; that process
-completes specification approval, exact plan or bounded-action confirmation, and readback without
-a duplicate out-of-band approval.
+`b43333756b509d0f35cb82938a13f6abc459f7c4`. W12 adds one separately governed real application and
+closes AP-M9. AP-M10 owns destructive recovery. AP-M11 owns read-only production readiness. The
+owner starts an ordinary reversible staging creation or update by deliberately invoking its named
+command. That process completes specification approval, exact plan or bounded-action confirmation,
+and readback without a duplicate out-of-band approval.
 Destruction, purge, ownership transfer, production cutover, scope expansion, rollback, or recovery
 retains its separately named approval where required by its boundary. The local wizard uses only the
 verified short-lived human operator session and creates no operation-identity fleet or stored key.
@@ -1641,7 +1643,7 @@ gate.
 
 Verify AP-PR-001 through AP-PR-012, AP-QR-001 through AP-QR-009, ADR-001 through ADR-015 and
 ADR-017,
-AP-TM-001 through AP-TM-014, AP-M9-W1 through W14, and this evaluation definition are complete and
+AP-TM-001 through AP-TM-014, AP-M9-W1 through W12, and this evaluation definition are complete and
 uniquely traced. Confirm AP-M8-W1/W2 remain historical, AP-M8-W3 through W12 and the old standalone
 AP-M9 proposal are superseded without execution, the source is clean protected main, and every
 prior deterministic gate passes without credential or mutation.
@@ -1915,7 +1917,7 @@ that browser result, obtain separate explicit restoration
 confirmation, restore the original public-`optional` generation, and verify it owns 100 percent of
 traffic, all while preserving Application State. A failed prerequisite must block the rollback
 exercise without prompting or changing traffic. This gate does not detach applications or destroy
-the Platform Environment; AP-EVAL-M9-11 owns that later boundary.
+the Platform Environment; AP-EVAL-M10-01 owns that later boundary.
 
 #### AP-EVAL-M9-09 · Evidence privacy, truthful status, drift, and handoff
 
@@ -1946,10 +1948,10 @@ selected application uses separate frontend and backend services, the frontend m
 required root and the backend must be returned as an additional attachment such as `/api`.
 
 Evaluate two ordered real-application gates. The Candidate Source gate requires every target to
-carry `environment=qualification`, records revision-bound Candidate Qualification, and restores
-the reviewed predecessor before merge. The Accepted Source release gate requires the candidate
-result, reconciles every target with `environment=staging`, and repeats the complete posture,
-routing, identity, authorization, isolation, rollback, and restoration checks. Both labels are
+carry `environment=qualification` and records revision-bound Candidate Qualification. Follow the
+approved candidate cleanup and traffic handoff before merge. The Accepted Source release gate
+requires the candidate result, reconciles every target with `environment=staging`, and repeats the
+complete posture, routing, identity, authorization, and isolation checks. Both labels are
 valid for fixture and real application projects in their corresponding stage; missing or other
 labels fail. Neither project identity nor the label itself is evidence that either gate passed.
 
@@ -1962,34 +1964,17 @@ Read back every target's exact environment, project, region, Shared VPC, ingress
 edge-caller IAM, audience, and readiness posture. Register one complete Version 2 successor
 generation only after all targets pass. Verify every named mount, longest segment-bounded routing,
 admission, Identity Delivery, independent application authorization, direct-origin denial,
-target-specific failure isolation, complete-generation rollback and restoration, and exclusive
+target-specific failure isolation and exclusive
 state ownership. Prove one invalid or unavailable target activates no subset and preserves the
 reviewed predecessor. Record exact platform and application revisions, attachment identifiers,
 target-reference digests, handoff and generation versions, and least-data evidence in their
-separately governed Candidate and Accepted Source records. Leave the complete Accepted Source
-application active for the destructive-recovery gate.
-
-#### AP-EVAL-M9-11 · Platform destruction, recovery, reattachment, and requalification
-
-First prove platform destruction refuses while any application attachment remains active. Detach
-the real application and fixtures through the platform lifecycle. Destroy only fixture-owned
-Application State through fixture authority; retain the real application's runtime, data, secrets,
-and state. Under separately approved destructive authority, destroy the platform-owned environment
-scope and prove no real-application resource changed. Verify the documented retained backends,
-evidence, recovery material, and connected Shared VPC foundation.
-
-Redeploy from Accepted Source, restore or read back the owner-member baseline, reconnect projects
-where required, generate fresh bundles, reattach the retained real application, redeploy/register
-the fixtures, and repeat the mandatory platform and application checks. Pass only when staging is
-again deployed, qualified, and ready with exact provider, state, ownership, and route readback.
-
-#### AP-EVAL-M9-12 · Production isolation and ownership boundary
-
-Run production preparation read-only. Prove it uses distinct profile, state, identity, OAuth,
-DNS/TLS, evidence, and destructive authority; detects current `apps.comfforts.com` ownership; emits
-`OWNERSHIP_TRANSFER_REQUIRED`; and performs no provider mutation or import. Confirm every current
-production owner and application remains unchanged and actual production cutover requires a
-separate platform checkpoint plus each selected application's own adoption authority.
+separately governed Candidate and Accepted Source records. The AP-M9 exit readback must show the
+complete Accepted Source application live and active in staging. If an existing release supplies
+the closeout evidence, preserve its original revision and generation and reconcile its complete
+registration against the current qualified exit generation. See the
+[W12 closeout record](plans/work-items/M9-W12_real_application_staging_adoption.md#staging-closeout-record).
+AP-EVAL-M9-08 owns the fixture rollback exercise. AP-EVAL-M10-01 owns the live-application rollback
+and restoration exercise.
 
 ### Pass, fail, blocked, and unavailable semantics
 
@@ -1997,15 +1982,16 @@ Every gate reachable for the current AP-M9 work package is mandatory. `pass` req
 complete evidence. `fail` records any mismatch, unexpected warning, command error, prohibited data,
 scope expansion, false claim, or unsafe mutation. A dependent gate after failure is `blocked` with
 its cause. Behavior owned by an unimplemented later AP-M9 package is `unavailable`, never a pass or
-skip. At final AP-M9 acceptance all twelve gates must pass with zero failures, blocked gates,
+skip. At final AP-M9 acceptance all ten gates must pass with zero failures, blocked gates,
 unexpected warnings, prohibited findings, or mandatory skips.
 
 ### Limitations
 
-AP-EVAL-M9 does not qualify production traffic, general compatibility for applications other than
-the W12 selection, production availability, cross-cloud behavior, Python-to-Go migration, or an
-application's principals, provider rights, Feature Entitlements, or data semantics. Those remain
-production-cutover, later migration, or application-owned evidence.
+AP-EVAL-M9 does not qualify the live platform destruction and recovery rehearsal, production
+readiness or traffic, general compatibility for applications other than the W12 selection,
+production availability, cross-cloud behavior, Python-to-Go migration, or an application's
+principals, provider rights, Feature Entitlements, or data semantics. Those claims remain with
+their owning milestones, later release checkpoints, or application-owned evidence.
 
 This definition originated in AP-M9-W1. AP-M9-W2 removed the retired manifest path, W3 implemented
 the lifecycle contracts, W4 implemented credential-free preparation/status and deterministic fake
@@ -2026,6 +2012,49 @@ corrections implement cleanup-safe qualification support without a provider oper
 `d8fdb8afb2048e87b591ae400d7807a38784fd5c` completed an applicable Candidate Source staging
 journey, qualified the Version 2 member directory, and restored the reviewed member baseline. W11
 then repeated the platform and fixture journey from Accepted Source at
-`b43333756b509d0f35cb82938a13f6abc459f7c4`. That accepted result deliberately excluded the
-destructive rehearsal. W12 next owns one real-application adoption, W13 owns destruction and
-recovery after that adoption, and W14 owns the read-only production ownership check.
+`b43333756b509d0f35cb82938a13f6abc459f7c4`. W12 owns one real-application staging release and
+the AP-M9 exit. The two later gates remain planned.
+
+## AP-EVAL-M10 · Platform destruction and recovery gate
+
+The [AP-M10 plan](plans/M10_platform_destruction_and_recovery.md) requires the passing AP-M9
+exit and separately approved staging destruction authority. Apply the same exact-source,
+least-data, and pass/fail rules to this rehearsal.
+
+#### AP-EVAL-M10-01 · Platform destruction, recovery, reattachment, and requalification
+
+Before destruction, record the live application's complete attachment set, active generation,
+reviewed predecessor, exact Accepted Source revision, and expected traffic effect. Verify the
+predecessor is a valid complete generation bound to the same platform source and its targets
+remain valid. Obtain explicit approval before sending traffic to it. Read back its traffic and
+verify the selected application's routes, admission, and target posture as specified for the
+predecessor. Obtain separate confirmation to restore the original active generation, then verify
+its traffic and the complete live application's routes and admission. Preserve Application State
+and verify the unaffected registrations and restored routes. Record both outcomes and stop
+dependent work on any discrepancy.
+
+Then prove platform destruction refuses while any application attachment remains active. Detach
+the real application and fixtures through the platform lifecycle. Destroy only fixture-owned
+Application State through fixture authority; retain the real application's runtime, data, secrets,
+and state. Under separately approved destructive authority, destroy the platform-owned environment
+scope and prove no real-application resource changed. Verify the documented retained backends,
+evidence, recovery material, and connected Shared VPC foundation.
+
+Redeploy from Accepted Source, restore or read back the owner-member baseline, reconnect projects
+where required, generate fresh bundles, reattach the retained real application, redeploy and register
+the fixtures, and repeat the mandatory platform, separate multi-attachment fixture, and application
+checks. Pass only when staging is again deployed, qualified, and ready with exact provider, state,
+ownership, and route readback.
+
+## AP-EVAL-M11 · Production readiness gate
+
+The [AP-M11 plan](plans/M11_production_readiness.md) requires a passing AP-M10 result.
+Record the read-only ownership and readiness findings with least-data evidence.
+
+#### AP-EVAL-M11-01 · Production isolation and ownership boundary
+
+Run production preparation read-only. Prove it uses distinct profile, state, identity, OAuth,
+DNS/TLS, evidence, and destructive authority; detects current `apps.comfforts.com` ownership; emits
+`OWNERSHIP_TRANSFER_REQUIRED`; and performs no provider mutation or import. Confirm every current
+production owner and application remains unchanged and actual production cutover requires a
+separate platform checkpoint plus each selected application's own adoption authority.

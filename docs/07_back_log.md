@@ -5,7 +5,22 @@ sequence. A backlog item is a proposal, not implementation authority. Before wor
 must be reconciled with the product requirements, accepted architecture decisions, threat model,
 evaluation strategy, implementation plan, and an owner-approved delivery slice.
 
-## <u>Feature-rich catalogue experience</u>
+## Backlog index
+
+| ID | Backlog item |
+| --- | --- |
+| [AP-BL-001](#ap-bl-001) | Feature-rich catalogue experience |
+| [AP-BL-002](#ap-bl-002) | Catalogue deployment context indicator |
+| [AP-BL-003](#ap-bl-003) | Platform observability review and operational diagnostics |
+| [AP-BL-004](#ap-bl-004) | Fixture project disconnect and clean lifecycle |
+| [AP-BL-005](#ap-bl-005) | Environment-derived platform project identity and hostname |
+| [AP-BL-006](#ap-bl-006) | Legacy same-project fixture state-bucket disposition |
+| [AP-BL-007](#ap-bl-007) | Trusted client classification for per-client edge limits |
+| [AP-BL-008](#ap-bl-008) | Shared-origin browser isolation between applications |
+
+<a name="ap-bl-001"></a>
+
+## <u>AP-BL-001 · Feature-rich catalogue experience</u>
 
 ### Problem
 
@@ -65,7 +80,9 @@ and rollback. Live staging evidence must show that the richer catalogue does not
 routing authority and that its failure leaves application routes and protected admission
 fail-closed.
 
-## <u>Catalogue deployment context indicator</u>
+<a name="ap-bl-002"></a>
+
+## <u>AP-BL-002 · Catalogue deployment context indicator</u>
 
 ### Problem
 
@@ -112,7 +129,9 @@ prove that the label cannot affect routing or admission. Live staging evidence m
 Candidate Source testing deployment from an Accepted Source release candidate. Production
 evidence remains subject to its separately approved deployment and cutover authority.
 
-## <u>Platform observability review and operational diagnostics</u>
+<a name="ap-bl-003"></a>
+
+## <u>AP-BL-003 · Platform observability review and operational diagnostics</u>
 
 ### Problem
 
@@ -167,7 +186,9 @@ query one event for each approved failure class, confirm bucket/view access and 
 and prove the default exclusion and no-export posture. The review must leave a concise operator
 troubleshooting map and explicitly record signals that remain unavailable or intentionally absent.
 
-## <u>Fixture project disconnect and clean lifecycle</u>
+<a name="ap-bl-004"></a>
+
+## <u>AP-BL-004 · Fixture project disconnect and clean lifecycle</u>
 
 ### Problem
 
@@ -262,7 +283,9 @@ inventory scoping, and redacted readback. A later live staging rehearsal must pr
 recorded fixture project remains active, disconnected, free of the approved removable inventory,
 and able to be bootstrapped and connected again without changing its project identity.
 
-## <u>Environment-derived platform project identity and hostname</u>
+<a name="ap-bl-005"></a>
+
+## <u>AP-BL-005 · Environment-derived platform project identity and hostname</u>
 
 ### Problem
 
@@ -337,7 +360,9 @@ names and URLs, and unchanged historical-record compatibility. A later authentic
 readback must confirm that the resolved identity and hostname still point to the existing platform
 environment and do not propose resource replacement, DNS/TLS replacement, or state migration.
 
-## <u>Legacy same-project fixture state-bucket disposition</u>
+<a name="ap-bl-006"></a>
+
+## <u>AP-BL-006 · Legacy same-project fixture state-bucket disposition</u>
 
 ### Problem
 
@@ -371,7 +396,9 @@ and idempotent readback. Live evidence must identify the reviewed buckets by imm
 identity and prove either their approved retention posture or their completed purge without
 touching the platform-state bucket or dedicated fixture-project state.
 
-## <u>Trusted client classification for per-client edge limits</u>
+<a name="ap-bl-007"></a>
+
+## <u>AP-BL-007 · Trusted client classification for per-client edge limits</u>
 
 ### Problem
 
@@ -431,7 +458,9 @@ independent per-client buckets, that a spoofed forwarding header does not change
 that the login-start limit applies. Until then, documentation must state that only the instance
 cap is active in deployed environments.
 
-## <u>Shared-origin browser isolation between applications</u>
+<a name="ap-bl-008"></a>
+
+## <u>AP-BL-008 · Shared-origin browser isolation between applications</u>
 
 ### Problem
 

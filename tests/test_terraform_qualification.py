@@ -94,7 +94,7 @@ class TerraformQualificationGateTest(unittest.TestCase):
                 "docs/04_implementation_plan.md",
                 "docs/plans/README.md",
                 "docs/plans/000-origin-implementation-plan.md",
-                "docs/plans/001-M9_interactive_platform_lifecycle.md",
+                "docs/plans/M9_interactive_platform_lifecycle.md",
                 "docs/plans/work-items/M9-W10_platform_member_directory.md",
                 "docs/05_evaluation_strategy.md",
                 "docs/06_threat_model.md",
@@ -136,7 +136,7 @@ class TerraformQualificationGateTest(unittest.TestCase):
             "AP-M7-W11": (
                 "README.md",
                 "docs/README.md",
-                "prompts/starting_prompt.md",
+                "docs/plans/000-origin-implementation-plan.md",
             ),
         }
 
@@ -333,47 +333,49 @@ class TerraformQualificationGateTest(unittest.TestCase):
         self.assertNotIn("id-token: write", check_workflow)
         self.assertNotIn("terraform apply", check_workflow)
 
-    def test_status_preserves_history_and_routes_next_work_to_real_application_adoption(
+    def test_status_preserves_history_and_routes_to_staging_closeout(
         self,
     ) -> None:
+        """Verify the documentation preserves earlier results and routes to the W12 closeout."""
+
         overview = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
-        index = (PROJECT_ROOT / "docs/README.md").read_text(encoding="utf-8")
-        prompt = (PROJECT_ROOT / "prompts/starting_prompt.md").read_text(
-            encoding="utf-8"
-        )
-        combined = " ".join((overview, index, prompt))
+        dashboard = (PROJECT_ROOT / "docs/plans/README.md").read_text(encoding="utf-8")
+        milestone = (
+            PROJECT_ROOT / "docs/plans/M9_interactive_platform_lifecycle.md"
+        ).read_text(encoding="utf-8")
+        closeout = (
+            PROJECT_ROOT / "docs/plans/work-items/M9-W12_real_application_staging_adoption.md"
+        ).read_text(encoding="utf-8")
+        combined = " ".join((overview, dashboard, milestone, closeout))
         normalized_combined = " ".join(combined.split())
-        normalized_prompt = " ".join(prompt.split())
-        self.assertIn("AP-M7 | complete | static Terraform", index)
-        self.assertIn("AP-M8 | historical", index)
-        self.assertIn("AP-M9-W2 — retired manifest cleanup (implemented)", index)
+        normalized_closeout = " ".join(closeout.split())
+        self.assertIn("AP-M7 | Complete · static Terraform", dashboard)
+        self.assertIn("AP-M8 | Historical", dashboard)
+        for work_package in (
+            "AP-M9-W2 · Retired manifest-path cleanup",
+            "AP-M9-W3 · Lifecycle contracts and environment profiles",
+            "AP-M9-W4 · Interactive operator core",
+            "AP-M9-W5 · Deployable Terraform lifecycle",
+            "AP-M9-W6 · Interactive platform deployment",
+            "AP-M9-W7 · Platform-side application integration lifecycle",
+        ):
+            self.assertIn(work_package, milestone)
         self.assertIn(
-            "AP-M9-W3 — lifecycle contracts and profiles (implemented, then simplified)",
-            index,
+            "(work-items/M9-W12_real_application_staging_adoption.md#staging-closeout-record)",
+            dashboard,
         )
         self.assertIn(
-            "AP-M9-W4 — interactive lifecycle core (implemented, then simplified)",
-            index,
+            "matching authority in both repositories",
+            normalized_closeout,
         )
-        self.assertIn("AP-M9-W5 — deployable Terraform (implemented)", index)
-        self.assertIn("AP-M9-W6 — interactive platform deployment (implemented)", index)
-        self.assertIn("AP-M9-W7 — platform-side application lifecycle (implemented)", index)
+        self.assertIn("environment=qualification", normalized_closeout)
         self.assertIn(
-            "AP-M9-W12 real-application staging adoption",
-            normalized_prompt,
+            "Leave the selected real application active in staging at the AP-M9 exit",
+            normalized_closeout,
         )
+        self.assertIn("full credential-free `make check` pass", normalized_closeout)
         self.assertIn(
-            "matching adoption authority",
-            normalized_prompt,
-        )
-        self.assertIn("environment=qualification", normalized_prompt)
-        self.assertIn(
-            "Leave the selected real application active for AP-M9-W13",
-            normalized_prompt,
-        )
-        self.assertIn("passes `make check`", normalized_prompt)
-        self.assertIn(
-            "AP-M9-W11 Accepted Source staging platform and fixture qualification completed",
+            "AP-M9-W11 | Complete; Accepted Source staging platform and fixture qualification passed",
             normalized_combined,
         )
         for false_claim in (

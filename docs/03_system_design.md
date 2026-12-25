@@ -1,6 +1,6 @@
 # <u>App Platform system design</u>
 
-Version 1.32 | Status: ADR-015 implemented and Candidate-qualified by AP-M9-W10; AP-M9-W11
+Version 1.33 | Status: ADR-015 implemented and Candidate-qualified by AP-M9-W10; AP-M9-W11
 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 Version 3 schemas, relationship validation,
 every-target readback, atomic Version 2 projection, and the fourth fixture application are
@@ -9,8 +9,9 @@ qualification module, and distinct integration-readiness and handoff-compiler ch
 Integration-branch revision `efd0d009490821e7d15bab067d32e6431068c493` passed platform/fixture
 candidate qualification through `platform-qualify` and separate `fixture-qualify`; main revision
 `366c7bfe4a126869a867498acc282da834958ec1` passed platform/fixture release qualification through
-the same commands. Live-application qualification has not run; its Candidate gate in Slice 7 and
-release gate in Slice 8 remain planned
+the same commands. The
+[W12 closeout](plans/work-items/M9-W12_real_application_staging_adoption.md#staging-closeout-record)
+records the Accepted Source live staging release and AP-M9 exit.
 
 This document defines the smallest logical design that can support the App Platform requirements
 and accepted architecture decisions. It is authoritative only inside the App Platform project. It
@@ -1939,7 +1940,8 @@ not make provider resources or Live behavior implemented or qualified.
 
 The versioned schemas and deterministic validation from that delivery remain part of the current
 design where later authority did not replace them. This historical boundary does not override the
-active status and claim discipline in `docs/README.md`.
+[current delivery status](plans/README.md) or the
+[authority and claim rules](README.md#authority-and-claim-discipline).
 
 ## <u>Design acceptance boundary</u>
 

@@ -1,0 +1,189 @@
+"""Calculate a read-only retention preview from verified, package-scoped facts."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
+from enum import StrEnum
+from graphlib import CycleError, TopologicalSorter
+import re
+
+
+_DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+_VERSION_TARGET = 5
+
+
+class ProtectionReason(StrEnum):
+    """Stable reasons for keeping an image or a required manifest."""
+
+    CURRENT_IMAGE = "current-image"
+    IN_FLIGHT_DEPLOYMENT = "in-flight-deployment"
+    ACTIVE_TRAFFIC = "active-traffic"
+    TAGGED_REVISION = "tagged-revision"
+    REVIEWED_ROLLBACK = "reviewed-rollback"
+    RECOVERY = "recovery"
+    CANDIDATE = "candidate"
+    REQUIRED_MANIFEST = "required-manifest"
+
+
+@dataclass(frozen=True)
+class RegistryImage:
+    """An exact digest in a fully qualified registry package.
+
+    Upload time is expressed in epoch nanoseconds to preserve registry precision.
+    Tags are package-local names. Manifests are direct child digests in the same package.
+    Inventory-only artifacts such as attestations are classified separately from deployable images.
+    """
+
+    package: str
+    digest: str
+    uploaded_at_ns: int
+    deployable: bool
+    tags: tuple[str, ...] = ()
+    manifests: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class ImageProtection:
+    """A verified reason to keep an exact package and digest."""
+
+    package: str
+    digest: str
+    reason: ProtectionReason
+
+
+@dataclass(frozen=True)
+class ProtectedImage:
+    """One inventory row and the reasons requiring its retention."""
+
+    image: RegistryImage
+    reasons: tuple[ProtectionReason, ...]
+
+
+@dataclass(frozen=True)
+class RemovalProposal:
+    """An excess deployable version and its eligibility under tag immutability."""
+
+    image: RegistryImage
+    blocked_by_immutable_tags: bool
+
+
+@dataclass(frozen=True)
+class RetentionPreview:
+    """A package preview, or a stable blocker with no inventory classifications."""
+
+    package: str
+    protected_versions: tuple[ProtectedImage, ...] = ()
+    protected_manifests: tuple[ProtectedImage, ...] = ()
+    retained_recent: tuple[RegistryImage, ...] = ()
+    proposed_removals: tuple[RemovalProposal, ...] = ()
+    protected_overflow: int = 0
+    blocker: str | None = None
+
+
+class _InvalidInventory(ValueError):
+    """An inventory validation failure carrying a stable, least-data code."""
+
+
+def _index_inventory(package: str, inventory: Iterable[RegistryImage]) -> dict[str, RegistryImage]:
+    """Deduplicate normalized rows or raise a stable code for inconsistent inventory."""
+
+    images: dict[str, RegistryImage] = {}
+    tag_targets: dict[str, str] = {}
+    for image in inventory:
+        if image.package != package:
+            raise _InvalidInventory("RETENTION_PACKAGE_MISMATCH")
+        if (
+            _DIGEST.fullmatch(image.digest) is None
+            or type(image.uploaded_at_ns) is not int
+            or type(image.deployable) is not bool
+        ):
+            raise _InvalidInventory("RETENTION_INVENTORY_INVALID")
+        normalized = replace(
+            image,
+            tags=tuple(sorted(set(image.tags))),
+            manifests=tuple(sorted(set(image.manifests))),
+        )
+        if images.setdefault(image.digest, normalized) != normalized:
+            raise _InvalidInventory("RETENTION_INVENTORY_CONFLICT")
+        for tag in normalized.tags:
+            if tag_targets.setdefault(tag, image.digest) != image.digest:
+                raise _InvalidInventory("RETENTION_TAG_CONFLICT")
+    return images
+
+
+def calculate_retention_preview(
+    package: str,
+    current_digest: str,
+    inventory: Iterable[RegistryImage],
+    protections: Iterable[ImageProtection],
+    *,
+    immutable_tags: bool,
+) -> RetentionPreview:
+    """Classify one package using complete, normalized inventory and protection facts.
+
+    Count distinct deployable digests toward five, including protected versions first.
+    Keep required child manifests outside the count. Rank by upload time descending,
+    then digest ascending. Conflicting inventory, cross-package references, missing
+    protected images, or an unresolved manifest graph block all proposals. The caller
+    verifies provider coverage and freshness before invoking this calculation. This
+    function performs no I/O and conveys no deletion authority.
+    """
+
+    if not package or type(immutable_tags) is not bool:
+        return RetentionPreview(package, blocker="RETENTION_INVENTORY_INVALID")
+    try:
+        images = _index_inventory(package, inventory)
+    except _InvalidInventory as error:
+        return RetentionPreview(package, blocker=str(error))
+
+    reasons: dict[str, set[ProtectionReason]] = {current_digest: {ProtectionReason.CURRENT_IMAGE}}
+    for protection in protections:
+        if protection.package != package:
+            return RetentionPreview(package, blocker="RETENTION_PACKAGE_MISMATCH")
+        reasons.setdefault(protection.digest, set()).add(protection.reason)
+    if reasons.keys() - images.keys():
+        return RetentionPreview(package, blocker="RETENTION_PROTECTED_IMAGE_MISSING")
+
+    dependencies = {digest: image.manifests for digest, image in images.items()}
+    child_digests = {child for children in dependencies.values() for child in children}
+    if child_digests - images.keys():
+        return RetentionPreview(package, blocker="RETENTION_MANIFEST_MISSING")
+    try:
+        dependency_order = tuple(TopologicalSorter(dependencies).static_order())
+    except CycleError:
+        return RetentionPreview(package, blocker="RETENTION_MANIFEST_CYCLE")
+
+    ranked = sorted(images.values(), key=lambda image: (-image.uploaded_at_ns, image.digest))
+    versions = [image for image in ranked if image.deployable and image.digest not in child_digests]
+    version_digests = {image.digest for image in versions}
+    protected_count = sum(image.digest in reasons for image in versions)
+    recent_slots = max(0, _VERSION_TARGET - protected_count)
+    unprotected = [image for image in versions if image.digest not in reasons]
+    retained_recent = tuple(unprotected[:recent_slots])
+
+    recent_digests = {image.digest for image in retained_recent}
+    for digest in reversed(dependency_order):
+        if digest in reasons or digest in recent_digests:
+            for child in dependencies[digest]:
+                reasons.setdefault(child, set()).add(ProtectionReason.REQUIRED_MANIFEST)
+
+    return RetentionPreview(
+        package=package,
+        protected_versions=tuple(
+            ProtectedImage(image, tuple(sorted(reasons[image.digest])))
+            for image in versions
+            if image.digest in reasons
+        ),
+        protected_manifests=tuple(
+            ProtectedImage(image, tuple(sorted(reasons[image.digest])))
+            for image in ranked
+            if image.digest not in version_digests and image.digest in reasons
+        ),
+        retained_recent=retained_recent,
+        proposed_removals=tuple(
+            RemovalProposal(image, immutable_tags and bool(image.tags))
+            for image in unprotected[recent_slots:]
+        ),
+        protected_overflow=max(0, protected_count - _VERSION_TARGET),
+    )

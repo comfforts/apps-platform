@@ -15,6 +15,11 @@ injected Git, GitHub, GCP, Terraform, DNS, terminal, filesystem, and clock bound
 uses an immutable `StageContext` and an injected `DeploymentExecutor`, so deterministic command
 fakes and the non-fake command boundary exercise the same orchestration interface.
 
+The internal artifact retention calculator classifies one normalized registry package at a time.
+It retains protected digests first, fills the five-version target by upload time, and keeps
+required manifests outside the version count. The AP-BL-009 deployment checkpoints and provider
+readback remain planned. The calculator runs through `make operator-check` without cloud access.
+
 ## Implemented commands
 
 The W9 deployed evidence describes the Version 1 predecessor operation. Repository consumers emit

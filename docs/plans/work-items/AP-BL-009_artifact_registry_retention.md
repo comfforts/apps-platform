@@ -1,12 +1,12 @@
 # AP-BL-009 · Operator-reviewed image retention
 
-Version 0.1 | **Status: Next work item. Preview planned.**
+Version 0.2 | **Status: Next work item. Preview planned.**
 
-Work branch `feat/artifact-registry-retention` targets `main`. This branch records the delivery
-plan and authority links. Subsequent implementation slices start from updated `main` after their
-predecessor merges. The owner selected this work item before the AP-M10 rehearsal in the delivery
-queue. [AP-M10](../M10_platform_destruction_and_recovery.md) keeps its own entry and evidence
-requirements.
+The owner selected `feat/artifact-registry-retention` for all AP-BL-009 implementation and
+documentation changes targeting `main`. Review the checkpoints in order on that branch and obtain
+owner approval before committing each change. The owner selected this work item before the AP-M10
+rehearsal in the delivery queue. [AP-M10](../M10_platform_destruction_and_recovery.md) keeps its own
+entry and evidence requirements.
 
 - [Backlog scope](../../07_back_log.md#ap-bl-009) and [planned evaluation](../../05_evaluation_strategy.md#ap-eval-bl-009--operator-reviewed-image-retention-preview).
 - Requirements AP-PR-010 and AP-QR-001, AP-QR-003 through AP-QR-009.
@@ -132,12 +132,12 @@ readback, and reapproval if that list changes. [Immutable tag constraints](https
 
 ## Ordered slices
 
-| Slice | Branch and target | Reviewable outcome |
-| --- | --- | --- |
-| 1. Plan and status | `feat/artifact-registry-retention` → `main` | Record AP-BL-009 as the next work item, with preview scope, interfaces, authority, and evaluation. |
-| 2. Shared Edge preview | `feat/shared-edge-image-retention-preview` → `main` | Deliver the reusable retention calculation, approved registry and runtime readbacks, and the platform-deploy review. Cover publication, reuse, resume, and blocked readback with deterministic tests. |
-| 3. Fixture preview | `feat/fixture-image-retention-preview` → `main` | Reuse the preview with the fixture package and both single- and multi-attachment fixtures. Verify fixture source-tag retention and protect references across the suite. |
-| 4. Staging preview evidence | `evidence/artifact-retention-preview` → `main` | Record read-only results for both registries after the preview code merges and the owner approves the staging journeys. Update the operator handoff with verified behavior. |
+| Slice | Reviewable outcome on `feat/artifact-registry-retention` |
+| --- | --- |
+| 1. Plan and status | Record AP-BL-009 as the next work item, with preview scope, interfaces, authority, and evaluation. |
+| 2. Shared Edge preview | Deliver the reusable retention calculation, approved registry and runtime readbacks, and the platform-deploy review. Cover publication, reuse, resume, and blocked readback with deterministic tests. |
+| 3. Fixture preview | Reuse the preview with the fixture package and both single- and multi-attachment fixtures. Verify fixture source-tag retention and protect references across the suite. |
+| 4. Staging preview evidence | After the preview code merges and the owner approves the staging journeys, record read-only results for both registries. Synchronize the work branch with `main` before updating the operator handoff with verified behavior. |
 
 ## Exit evidence
 

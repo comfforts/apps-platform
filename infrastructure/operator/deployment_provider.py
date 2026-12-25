@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import stat
 import subprocess
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 import httpx
 
@@ -17,18 +17,32 @@ from infrastructure.operator.artifact_registry import (
     ArtifactRegistryReadbackError,
     read_artifact_registry_inventory,
 )
-from infrastructure.operator.cloud_run_retention import RetentionService, read_cloud_run_retention_service
+from infrastructure.operator.cloud_run_retention import (
+    RetentionRevision,
+    RetentionService,
+    read_cloud_run_retention_revision,
+    read_cloud_run_retention_service,
+)
 from infrastructure.operator.diagnostics import capture_private_command_failure
+from infrastructure.operator.fixture_lifecycle import FixtureRuntimeTarget, fixture_runtime_targets
 from infrastructure.operator.local_deployment import (
     InitialGeneration,
     LocalDeploymentInputError,
     OperatorSessionFacts,
     existing_initial_generation_reference,
 )
+from infrastructure.operator.project_connections import (
+    FIXTURE_ARTIFACT_REPOSITORY,
+    NETWORK_REFERENCE,
+    SUBNETWORK_REFERENCE,
+)
 from infrastructure.operator.provider_commands import (
     ProviderCommandRequest,
     ProviderCommandResult,
 )
+
+if TYPE_CHECKING:
+    from infrastructure.operator.integration import ApplicationProjectConnection
 
 
 _ALLOWED_ENVIRONMENT = {
@@ -222,6 +236,15 @@ class CertificateReadback:
 
 
 @dataclass(frozen=True, slots=True)
+class FixtureRuntimeReadback:
+    """Provider observations for one fixture attachment and its referenced revisions."""
+
+    target: FixtureRuntimeTarget
+    service: RetentionService | None
+    revisions: tuple[RetentionRevision, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class MemberDirectoryIamReadback:
     """Closed runtime IAM posture for isolated session and member databases."""
 
@@ -262,7 +285,7 @@ class GcloudDeploymentProvider:
         self._fixture_project_id = fixture_project_id
         self._fixture_image_package = (
             f"{_REGION}-docker.pkg.dev/{fixture_project_id}/"
-            "app-platform-images/fixture"
+            f"{FIXTURE_ARTIFACT_REPOSITORY}/fixture"
         )
         self._private_state_root: Path | None = None
         if not self._executable.is_file():
@@ -597,23 +620,105 @@ class GcloudDeploymentProvider:
     def read_shared_edge_registry(self) -> ArtifactRegistryInventory:
         """Read the staging Shared Edge package through the fixed Artifact Registry REST API."""
 
+        return self._read_retention_registry(
+            _IMAGE_PACKAGE,
+            _PROJECT_NUMBER,
+            {"environment": "staging", "managed_by": "terraform", "state_owner": "platform"},
+            require_cleanup_dry_run=True,
+        )
+
+    def _read_retention_registry(
+        self, package: str, project_number: str, labels: dict[str, str], *, require_cleanup_dry_run: bool
+    ) -> ArtifactRegistryInventory:
+        """Read a verified package and translate failures to the deployment provider boundary."""
+
         with self._retention_http_client() as client:
             try:
                 return read_artifact_registry_inventory(
                     client,
-                    package=_IMAGE_PACKAGE,
-                    project_number=_PROJECT_NUMBER,
-                    labels={
-                        "environment": "staging",
-                        "managed_by": "terraform",
-                        "state_owner": "platform",
-                    },
-                    require_cleanup_dry_run=True,
+                    package=package,
+                    project_number=project_number,
+                    labels=labels,
+                    require_cleanup_dry_run=require_cleanup_dry_run,
                 )
             except ArtifactRegistryReadbackError as error:
                 raise DeploymentProviderError(str(error)) from None
 
+    def _require_fixture_retention_connection(self, connection: ApplicationProjectConnection) -> None:
+        """Restrict fixture reads to the dedicated project and reviewed staging connection."""
+
+        if (
+            connection.environment != "staging"
+            or connection.project_id != self._fixture_project_id
+            or not isinstance(connection.project_number, str)
+            or re.fullmatch(r"[1-9][0-9]{5,18}", connection.project_number) is None
+            or connection.project_number == _PROJECT_NUMBER
+            or connection.host_project_id != _PROJECT_ID
+            or connection.host_project_number != _PROJECT_NUMBER
+            or connection.region != _REGION
+            or connection.network_reference != NETWORK_REFERENCE
+            or connection.subnetwork_reference != SUBNETWORK_REFERENCE
+            or connection.egress_mode != "all-traffic"
+        ):
+            raise DeploymentProviderError("RETENTION_FIXTURE_CONNECTION_MISMATCH")
+
+    def read_fixture_registry(self, connection: ApplicationProjectConnection) -> ArtifactRegistryInventory:
+        """Read the shared fixture package with its bootstrap-managed repository posture."""
+
+        self._require_fixture_retention_connection(connection)
+        return self._read_retention_registry(
+            self._fixture_image_package,
+            connection.project_number,
+            {"environment": "qualification", "state_owner": "application"},
+            require_cleanup_dry_run=False,
+        )
+
+    def read_fixture_runtime(self, connection: ApplicationProjectConnection) -> tuple[FixtureRuntimeReadback, ...]:
+        """Read every fixture attachment, its traffic, and its exact resolved image digests.
+
+        Keep a 404 in the snapshot for later corroboration with fixture records.
+        A denied, malformed, or incomplete response aborts the whole readback.
+        """
+
+        self._require_fixture_retention_connection(connection)
+        observations = []
+        with self._retention_http_client() as client:
+            for target in fixture_runtime_targets():
+                service = read_cloud_run_retention_service(
+                    client,
+                    project=connection.project_id,
+                    project_number=connection.project_number,
+                    region=connection.region,
+                    service=target.service_name,
+                    required_labels={
+                        "application_id": target.application_id,
+                        "managed_by": "terraform",
+                        "state_owner": "application",
+                    },
+                    allowed_environments=target.allowed_environments,
+                )
+                if service is None:
+                    observations.append(FixtureRuntimeReadback(target, None))
+                    continue
+                names = {route.revision for route in service.traffic} | {service.latest_ready, service.latest_created}
+                revisions = tuple(
+                    read_cloud_run_retention_revision(
+                        client,
+                        project=connection.project_id,
+                        project_number=connection.project_number,
+                        region=connection.region,
+                        service=target.service_name,
+                        name=name,
+                        package=self._fixture_image_package,
+                    )
+                    for name in sorted(names)
+                )
+                observations.append(FixtureRuntimeReadback(target, service, revisions))
+        return tuple(observations)
+
     def read_fixture_image(self, source_revision: str) -> str | None:
+        """Read the immutable digest addressed by a fixture source tag."""
+
         return self._read_image(
             self._fixture_image_package,
             source_revision,

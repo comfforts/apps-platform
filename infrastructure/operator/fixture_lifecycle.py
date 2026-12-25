@@ -77,6 +77,32 @@ _FIXTURE_BY_ID = {item.application_id: item for item in _FIXTURES}
 
 
 @dataclass(frozen=True, slots=True)
+class FixtureRuntimeTarget:
+    """One closed attachment service in the dedicated fixture project."""
+
+    application_id: str
+    attachment_id: str
+    service_name: str
+    allowed_environments: tuple[str, ...]
+
+
+def fixture_runtime_targets() -> tuple[FixtureRuntimeTarget, ...]:
+    """Return every fixture service, including both services of the multi-attachment fixture."""
+
+    targets = []
+    for fixture in _FIXTURES:
+        multiple = bool(fixture.additional_attachment_ids)
+        for attachment in (fixture.root_attachment_id, *fixture.additional_attachment_ids):
+            targets.append(FixtureRuntimeTarget(
+                application_id=fixture.application_id,
+                attachment_id=attachment,
+                service_name=f"{fixture.application_id}-{attachment}" if multiple else fixture.application_id,
+                allowed_environments=("staging", "qualification") if multiple else ("qualification",),
+            ))
+    return tuple(targets)
+
+
+@dataclass(frozen=True, slots=True)
 class FixtureDeployRequest:
     """Exact fixture deployment request including the reviewed catalogue choice."""
 

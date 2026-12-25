@@ -321,10 +321,10 @@ class CloudRunRetentionTest(unittest.TestCase):
                     """Verify the exact scoped GET with no possible pagination or redirect."""
 
                     self.assertEqual(request.method, "GET")
-                    self.assertEqual(request.url.host, "run.googleapis.com")
+                    self.assertEqual(request.url.host, "us-west1-run.googleapis.com")
                     self.assertEqual(
                         request.url.path,
-                        f"/apis/serving.knative.dev/v1/projects/{_PROJECT}/locations/us-west1/services/{_SERVICE}",
+                        f"/apis/serving.knative.dev/v1/namespaces/{_PROJECT}/services/{_SERVICE}",
                     )
                     return httpx.Response(status, headers={"Location": "https://example.com"})
 

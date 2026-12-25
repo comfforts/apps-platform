@@ -26,6 +26,11 @@ records before displaying proposals. A blocked preview leaves the deployment's o
 charge. Operator review evidence is private and has no approval effect on provider actions.
 `make operator-check` verifies this flow without cloud access.
 
+The fixture retention readback uses the dedicated fixture project's verified connection. It reads
+the immutable `fixture` package and the service, traffic, and resolved revision images for all
+five fixture attachments. The `fixture-deploy` checkpoint still needs to correlate these reads
+with retained handoff, qualification, and recovery records before displaying a preview.
+
 ## Implemented commands
 
 The W9 deployed evidence describes the Version 1 predecessor operation. Repository consumers emit

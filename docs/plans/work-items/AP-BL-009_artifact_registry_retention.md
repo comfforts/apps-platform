@@ -1,7 +1,8 @@
 # AP-BL-009 · Operator-reviewed image retention
 
-Version 0.3 | **Status: Next work item. Preview planned.** Shared Edge preview implemented in the
-repository. Fixture implementation and staging evidence remain planned.
+Version 0.4 | **Status: Next work item. Preview planned.** Shared Edge preview and the initial
+fixture provider readback are implemented in the repository. The fixture deployment checkpoint
+and staging evidence remain planned.
 
 The owner selected `feat/artifact-registry-retention` for all AP-BL-009 implementation and
 documentation changes targeting `main`. Review the checkpoints in order on that branch and obtain
@@ -97,12 +98,13 @@ is incomplete. The preview has no mutation interface and does not become a publi
   Keep provider reads within the existing session. [Docker image list](https://docs.cloud.google.com/artifact-registry/docs/reference/rest/v1/projects.locations.repositories.dockerImages/list) ·
   [Docker image metadata](https://docs.cloud.google.com/artifact-registry/docs/reference/rest/v1/projects.locations.repositories.dockerImages) ·
   [Package tag list](https://docs.cloud.google.com/artifact-registry/docs/reference/rest/v1/projects.locations.repositories.packages.tags/list)
-- **Cloud Run.** Read the exact service with `services.get` and enumerate its observed traffic and
+- **Cloud Run.** Use the v1 locational endpoint to read the exact service with `services.get` and enumerate its observed traffic and
   tagged revisions. Read each selected revision to verify Cloud Run's resolved digest. Use the
   registration, fixture, and qualification records to find reviewed generations and pending
   candidates. Recheck binding and traffic identity across the inventory read. An ambiguous tag,
   missing digest, or observed drift blocks eligibility. [Cloud Run service readback](https://docs.cloud.google.com/run/docs/reference/rest/v1/namespaces.services/get) ·
   [Cloud Run revision readback](https://docs.cloud.google.com/run/docs/reference/rest/v1/namespaces.revisions) ·
+  [Cloud Run Admin API endpoints](https://docs.cloud.google.com/run/docs/reference/rest#service-endpoint) ·
   [Cloud Run revisions and traffic](https://docs.cloud.google.com/run/docs/managing/revisions)
 
 The Shared Edge reader uses the read-only REST adapter because the Cloud SDK image list omits
@@ -117,6 +119,14 @@ unless the same source and image succeeded as Accepted Source. Current qualifica
 its corroborated source and image independently. Recheck those facts together with the full registry
 inventory, including tag bindings. Private review records live under
 `environments/staging/retention-previews/shared-edge/` in the selected operator state directory.
+
+The fixture provider readback checks the configured fixture project's staging connection and the
+bootstrap-owned repository's immutable tags. It reads every fixture attachment from the same
+project, including both multi-attachment services, and resolves traffic and candidate revisions
+against the exact `fixture` package. An exact service absence remains a readback fact until the
+fixture coordinator corroborates it against retained records. The preview still needs those
+records to protect source tags used for detachment, destruction, and recovery before the deploy
+checkpoint can be enabled.
 
 ## Operator execution flow
 
@@ -149,7 +159,7 @@ readback, and reapproval if that list changes. [Immutable tag constraints](https
 | --- | --- |
 | 1. Plan and status | Record AP-BL-009 as the next work item, with preview scope, interfaces, authority, and evaluation. |
 | 2. Shared Edge preview | Deliver the reusable retention calculation, approved registry and runtime readbacks, and the platform-deploy review. Cover publication, reuse, resume, and blocked readback with deterministic tests. |
-| 3. Fixture preview | Reuse the preview with the fixture package and both single- and multi-attachment fixtures. Verify fixture source-tag retention and protect references across the suite. |
+| 3. Fixture preview | Readback implemented for the fixture package and the complete fixture suite. Correlate retained source, qualification, and recovery records and wire the resulting preview into `fixture-deploy`. |
 | 4. Staging preview evidence | After the preview code merges and the owner approves the staging journeys, record read-only results for both registries. Synchronize the work branch with `main` before updating the operator handoff with verified behavior. |
 
 ## Exit evidence

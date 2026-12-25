@@ -1377,9 +1377,11 @@ def build_local_fixture_operator(
             gcloud,
             resolved_project,
             configuration,
+            session=verified.facts,
         ),
         fixture_project_id=fixture_project,
         private_state_root=resolved_state,
+        session=verified.facts,
     )
     generation_provider = _local_generation_provider(resolved_project, resolved_state)
     if generation_provider is None:

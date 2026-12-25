@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from dataclasses import replace
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
-from infrastructure.operator._interfaces import GitSnapshot, StageExecution
+from infrastructure.operator._interfaces import GitSnapshot, OperatorInterrupted, StageExecution
 from infrastructure.operator.fixture_lifecycle import (
     FixtureApplicationDeployRequest,
     FixtureApplicationDeployment,
@@ -34,6 +36,8 @@ from infrastructure.operator.local_fixture_lifecycle import (
     LocalFixtureOperator,
     LocalFixtureStatusOperator,
 )
+from infrastructure.operator.local import LocalFilesystem
+from infrastructure.operator.local_application_handoff import LocalApplicationHandoffStore
 
 
 SOURCE = "a" * 40
@@ -311,6 +315,69 @@ class FixtureDeploymentLifecycleTest(unittest.TestCase):
 
                 self.assertEqual(result.outcome, "deployed")
                 self.assertEqual(result.blockers, ())
+
+    def test_retention_review_is_after_image_readback_and_before_terraform(self) -> None:
+        """Skip can continue, interruption stops before planning, and image mismatch stays blocking."""
+
+        image = f"us-west1-docker.pkg.dev/{FIXTURES_PROJECT_ID}/app-platform-images/fixture@sha256:" + "4" * 64
+        for case in ("skipped", "interrupted", "mismatch"):
+            with self.subTest(case=case), TemporaryDirectory() as directory:
+                events = []
+                reviewed = []
+
+                class ImageProvider:
+                    """Exercise the actual image verification boundary with a fake provider."""
+
+                    def publish_fixture_image(self, source_revision):
+                        """Return the digest after publication or verified reuse."""
+
+                        events.append("publish")
+                        return image
+
+                    def read_fixture_image(self, source_revision):
+                        """Read back the verified digest or a mismatched version."""
+
+                        events.append("readback")
+                        return image if case != "mismatch" else image[:-1] + "5"
+
+                class Terraform:
+                    """Record when the fixture's Terraform stage begins."""
+
+                    def execute(self, context):
+                        """Return the exact fixture attachment without a Terraform call."""
+
+                        events.append("terraform")
+                        if context.specification_digest != reviewed[0]:
+                            raise AssertionError("Terraform stage differs from reviewed fixture operation")
+                        output = {"resource_reference": "urn:comfforts:app-platform:gcp:cloud-run:123456789012:us-west1:fixture-public"}
+                        return StageExecution("succeeded", (("attachment-reference", json.dumps(output)),))
+
+                def review(request, specification_digest):
+                    """Record the exact authority, digest, and ordering of the review."""
+
+                    events.append("preview")
+                    self.assertEqual(request.source_authority, "candidate")
+                    self.assertEqual(request.image.reference, image)
+                    reviewed.append(specification_digest)
+                    if case == "interrupted":
+                        raise OperatorInterrupted
+
+                store = LocalApplicationHandoffStore(LocalFilesystem(Path.cwd(), Path(directory)))
+                commands = LocalFixtureLifecycleCommands(
+                    object(), ImageProvider(), Terraform(), handoff_store=store, retention_review=review,
+                )
+                result = FixtureSuiteLifecycle(commands).deploy(_request(_bundle()))
+                if case == "skipped":
+                    self.assertEqual(result.outcome, "deployed")
+                    self.assertEqual(events, ["publish", "readback", "preview", "terraform"])
+                    self.assertIsNotNone(store.latest_deployment_request("staging", "fixture-public"))
+                elif case == "interrupted":
+                    self.assertEqual(result.outcome, "interrupted")
+                    self.assertEqual(events, ["publish", "readback", "preview"])
+                    self.assertIsNone(store.latest_deployment_request("staging", "fixture-public"))
+                else:
+                    self.assertEqual(result.blockers, ("FIXTURE_IMAGE_READBACK_MISMATCH",))
+                    self.assertEqual(events, ["publish", "readback"])
 
     def test_closed_fixture_catalogue_visibility_fails_before_deployment(self) -> None:
         commands = Commands()

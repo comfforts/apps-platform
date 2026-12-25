@@ -13,6 +13,7 @@ from contracts.lifecycle import (
     canonical_lifecycle_bytes,
     canonical_versioned_lifecycle_bytes,
     lifecycle_digest,
+    load_lifecycle_document,
     versioned_lifecycle_digest,
 )
 from infrastructure.operator.application_handoff import ApplicationHandoffCompiler
@@ -132,6 +133,46 @@ class LocalApplicationHandoffStore:
             request_digest=request_digest,
             request_path=str(self._filesystem.state_path(relative)),
         )
+
+    def latest_deployment_request(self, environment: str, application_id: str) -> dict[str, Any] | None:
+        """Reread the newest fixture deployment request from its private digest address.
+
+        Deployment requests are create-only. Order by private publication time and
+        digest, and reject malformed or incomplete paths rather than treating them
+        as an empty history. Runtime readback covers any later reuse of an old request.
+        """
+
+        root = self._filesystem.state_path(self._application_base(environment, application_id)) / "deployments"
+        if root.is_symlink():
+            raise ValueError("application deployment directory is invalid")
+        try:
+            entries = tuple(root.iterdir())
+        except FileNotFoundError:
+            return None
+        requests = []
+        for entry in entries:
+            path = entry / "application-handoff-request.v1.json"
+            if (
+                entry.is_symlink() or not entry.is_dir()
+                or _DIGEST.fullmatch(f"sha256:{entry.name}") is None
+                or path.is_symlink() or not path.is_file()
+            ):
+                raise ValueError("application deployment request path is invalid")
+            details = path.stat()
+            if stat.S_IMODE(details.st_mode) & 0o077:
+                raise ValueError("application deployment request is not private")
+            requests.append((details.st_mtime_ns, entry.name, path))
+        if not requests:
+            return None
+        _, digest, path = max(requests)
+        loaded = load_lifecycle_document(path, "application-handoff-request")
+        value = loaded.value
+        if (
+            value is None or loaded.violations or loaded.digest != f"sha256:{digest}"
+            or value["environment"] != environment or value["application_id"] != application_id
+        ):
+            raise ValueError("application deployment request binding is invalid")
+        return value
 
     def _publish_immutable(self, relative: str, payload: bytes) -> None:
         """Create one immutable private file or accept only identical prior bytes."""

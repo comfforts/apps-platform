@@ -24,6 +24,7 @@ class ProtectionReason(StrEnum):
     REVIEWED_ROLLBACK = "reviewed-rollback"
     RECOVERY = "recovery"
     CANDIDATE = "candidate"
+    RETAINED_FIXTURE_SOURCE = "retained-fixture-source"
     REQUIRED_MANIFEST = "required-manifest"
 
 
@@ -62,6 +63,31 @@ class RetentionRequest:
     source_revision: str
     specification_digest: str
     image_reference: str
+    application_id: str | None = None
+
+
+def retention_image_digest(package: str, reference: str) -> str:
+    """Return the digest only when the immutable reference names the exact package."""
+
+    prefix = f"{package}@"
+    if not reference.startswith(prefix) or not _DIGEST.fullmatch(reference[len(prefix):]):
+        raise ValueError("RETENTION_IMAGE_REFERENCE_INVALID")
+    return reference[len(prefix):]
+
+
+def matches_image_manifest(parent: str, child: str, images: dict[str, RegistryImage]) -> bool:
+    """Recognize an exact digest or a transitive child of a registry image index."""
+
+    pending = [parent]
+    visited: set[str] = set()
+    while pending:
+        digest = pending.pop()
+        if digest == child:
+            return True
+        if digest not in visited and digest in images:
+            visited.add(digest)
+            pending.extend(images[digest].manifests)
+    return False
 
 
 @dataclass(frozen=True, order=True, slots=True)

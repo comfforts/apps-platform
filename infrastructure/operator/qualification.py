@@ -18,6 +18,44 @@ from contracts.lifecycle import (
 from infrastructure.operator._interfaces import FilesystemAdapter
 
 
+def read_current_retention_qualification(
+    filesystem: FilesystemAdapter, environment: str, authority: str
+) -> tuple[str, dict[str, Any] | None]:
+    """Read and bind the scoped canonical evidence. Only passing results supply pins."""
+
+    if environment != "staging" or authority not in {"accepted", "candidate"}:
+        raise ValueError("RETENTION_QUALIFICATION_READBACK_INVALID")
+    root = f"environments/{environment}/qualification"
+    if authority == "candidate":
+        root += "/candidates"
+    payload = filesystem.read_state(f"{root}/current-evidence.v1.json")
+    if payload is None:
+        return "", None
+    try:
+        pointer = json.loads(payload)
+        digest = pointer.get("evidence_digest") if isinstance(pointer, dict) else None
+        if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+            raise ValueError
+        evidence = load_lifecycle_document(
+            filesystem.state_path(f"{root}/evidence/{digest[7:]}.v1.json"),
+            "qualification-evidence",
+        )
+    except (OSError, ValueError, RecursionError):
+        raise ValueError("RETENTION_QUALIFICATION_READBACK_INVALID") from None
+    value = evidence.value
+    if (
+        value is None or evidence.violations or evidence.digest != digest
+        or value["environment"] != environment or value["source_authority"] != authority
+    ):
+        raise ValueError("RETENTION_QUALIFICATION_READBACK_INVALID")
+    if value["verdict"] == "failed" and pointer.get("outcome") == "failed":
+        return digest, None
+    expected = "candidate-qualified" if authority == "candidate" else "qualified"
+    if value["verdict"] != "qualified" or pointer.get("outcome") != expected:
+        raise ValueError("RETENTION_QUALIFICATION_READBACK_INVALID")
+    return digest, value
+
+
 def accepted_qualification_status(
     filesystem: FilesystemAdapter,
     environment: str,

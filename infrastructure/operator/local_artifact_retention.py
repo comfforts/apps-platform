@@ -10,21 +10,22 @@ import json
 import re
 from typing import Protocol
 
-from contracts.lifecycle import load_lifecycle_document
 from infrastructure.operator._interfaces import FilesystemAdapter, OperatorInterrupted, OperatorTerminal
 from infrastructure.operator.artifact_registry import ArtifactRegistryInventory
 from infrastructure.operator.artifact_retention import (
     ImageProtection,
     ProtectionReason,
-    RegistryImage,
     RetentionDeploymentHistory,
     RetentionPreview,
     RetentionRequest,
     RetainedDeploymentImage,
     calculate_retention_preview,
+    matches_image_manifest,
+    retention_image_digest,
 )
 from infrastructure.operator.cloud_run_retention import RetentionRevision, RetentionService
 from infrastructure.operator.local_generation import ProviderGenerationBinding, RetentionGenerationBindings
+from infrastructure.operator.qualification import read_current_retention_qualification
 
 
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
@@ -73,49 +74,18 @@ class LocalArtifactRetention:
         self._runtime = runtime
         self._generation_bindings = generation_bindings
         self._filesystem = filesystem
-        self._terminal = terminal
-
-    def _digest(self, image: str) -> str:
-        """Extract a canonical digest only from the exact preview package."""
-
-        prefix = f"{self._package}@"
-        if not image.startswith(prefix) or not _DIGEST.fullmatch(image[len(prefix):]):
-            raise ValueError("RETENTION_IMAGE_REFERENCE_INVALID")
-        return image[len(prefix):]
+        self._reviewer = LocalRetentionReview(filesystem, terminal)
 
     def _qualification_pin(
         self, environment: str, authority: str
     ) -> tuple[str, RetainedDeploymentImage | None]:
-        """Read the current source-scoped evidence and corroborate its private digest."""
+        """Return the exact source and image of the current passing platform result."""
 
-        root = f"environments/{environment}/qualification"
-        if authority == "candidate":
-            root += "/candidates"
-        payload = self._filesystem.read_state(f"{root}/current-evidence.v1.json")
-        if payload is None:
-            return "", None
-        try:
-            pointer = json.loads(payload)
-            digest = pointer.get("evidence_digest") if isinstance(pointer, dict) else None
-            if not isinstance(digest, str) or not _DIGEST.fullmatch(digest):
-                raise ValueError
-            evidence = load_lifecycle_document(
-                self._filesystem.state_path(f"{root}/evidence/{digest[7:]}.v1.json"),
-                "qualification-evidence",
-            )
-        except (OSError, ValueError, RecursionError):
-            raise ValueError("RETENTION_QUALIFICATION_READBACK_INVALID") from None
-        value = evidence.value
-        if (
-            value is None or evidence.violations or evidence.digest != digest
-            or value["environment"] != environment or value["source_authority"] != authority
-        ):
-            raise ValueError("RETENTION_QUALIFICATION_READBACK_INVALID")
-        if value["verdict"] == "failed" and pointer.get("outcome") == "failed":
+        digest, value = read_current_retention_qualification(self._filesystem, environment, authority)
+        if value is None:
             return digest, None
-        expected = "candidate-qualified" if authority == "candidate" else "qualified"
         components = [item["digest"] for item in value["component_revisions"] if item["name"] == "shared-edge-image"]
-        if value["verdict"] != "qualified" or pointer.get("outcome") != expected or len(components) != 1:
+        if len(components) != 1:
             raise ValueError("RETENTION_QUALIFICATION_READBACK_INVALID")
         return digest, RetainedDeploymentImage(authority, value["source_revision"], f"{self._package}@{components[0]}")
 
@@ -158,25 +128,10 @@ class LocalArtifactRetention:
     ) -> ImageProtection:
         """Require a retained source reference to agree with its authoritative registry tag."""
 
-        digest = self._digest(binding.image_reference)
+        digest = retention_image_digest(self._package, binding.image_reference)
         if not _SOURCE.fullmatch(binding.source_revision) or tags.get(f"source-{binding.source_revision}") != digest:
             raise ValueError("RETENTION_SOURCE_TAG_MISMATCH")
         return ImageProtection(self._package, digest, reason)
-
-    @staticmethod
-    def _matches_manifest(parent: str, child: str, images: dict[str, RegistryImage]) -> bool:
-        """Recognize an exact digest or a transitive child of a registry image index."""
-
-        pending = [parent]
-        visited: set[str] = set()
-        while pending:
-            digest = pending.pop()
-            if digest == child:
-                return True
-            if digest not in visited and digest in images:
-                visited.add(digest)
-                pending.extend(images[digest].manifests)
-        return False
 
     def _protections(
         self, snapshot: _ProtectionSnapshot, inventory: ArtifactRegistryInventory
@@ -210,14 +165,14 @@ class LocalArtifactRetention:
         )
         for binding, reason in bindings_with_reasons:
             revision = revisions[binding.revision_name]
-            digest = self._digest(binding.image_reference)
+            digest = retention_image_digest(self._package, binding.image_reference)
             if digest not in {revision.configured_digest, revision.resolved_digest}:
                 raise ValueError("RETENTION_REVIEWED_DIGEST_MISMATCH")
             reasons.setdefault(binding.revision_name, set()).add(reason)
         for revision in snapshot.revisions:
             digests = {revision.resolved_digest}
             if revision.configured_digest is not None:
-                if not self._matches_manifest(revision.configured_digest, revision.resolved_digest, images):
+                if not matches_image_manifest(revision.configured_digest, revision.resolved_digest, images):
                     raise ValueError("RETENTION_RUNTIME_DIGEST_MISMATCH")
                 digests.add(revision.configured_digest)
             for digest in sorted(digests):
@@ -235,7 +190,7 @@ class LocalArtifactRetention:
                 or not _SOURCE.fullmatch(request.source_revision) or not _DIGEST.fullmatch(request.specification_digest)
             ):
                 raise ValueError("RETENTION_REQUEST_INVALID")
-            current = self._digest(request.image_reference)
+            current = retention_image_digest(self._package, request.image_reference)
             inventory = self._registry()
             coverage = self._snapshot(request.environment, read_history)
             if inventory.package != self._package:
@@ -252,17 +207,48 @@ class LocalArtifactRetention:
                 immutable_tags=inventory.immutable_tags,
             )
         except (OSError, ValueError, RuntimeError) as error:
-            code = str(error)
-            blocker = code if _BLOCKER.fullmatch(code) else "RETENTION_PROTECTION_READBACK_FAILED"
-            return RetentionPreview(self._package, blocker=blocker)
+            return blocked_retention_preview(self._package, error)
 
     def review(self, request: RetentionRequest, read_history: Callable[[], RetentionDeploymentHistory]) -> None:
-        """Show a read-only preview and store the review decision outside deployment progress."""
+        """Show and record a Shared Edge preview without changing deployment progress."""
+
+        self._reviewer.review(
+            request, lambda: self.preview(request, read_history),
+            subject="Shared Edge", namespace="shared-edge",
+        )
+
+
+def blocked_retention_preview(package: str, error: Exception) -> RetentionPreview:
+    """Expose a stable blocker without provider payloads or private record details."""
+
+    code = str(error)
+    blocker = code if _BLOCKER.fullmatch(code) else "RETENTION_PROTECTION_READBACK_FAILED"
+    return RetentionPreview(package, blocker=blocker)
+
+
+class LocalRetentionReview:
+    """Present the common preview and store least-data acknowledgement separately."""
+
+    def __init__(self, filesystem: FilesystemAdapter, terminal: OperatorTerminal) -> None:
+        """Bind private evidence storage and the existing operator terminal."""
+
+        self._filesystem = filesystem
+        self._terminal = terminal
+
+    def review(
+        self,
+        request: RetentionRequest,
+        preview: Callable[[], RetentionPreview],
+        *,
+        subject: str,
+        namespace: str,
+    ) -> None:
+        """Show one scoped preview and collect an optional acknowledgement."""
 
         try:
-            result = self.preview(request, read_history)
+            result = preview()
             decision = "blocked" if result.blocker else "skipped"
-            lines = [f"Shared Edge image retention preview · {self._package}"]
+            lines = [f"{subject} image retention preview · {result.package}"]
             if result.blocker:
                 lines.append(f"Retention preview blocked ({result.blocker}).")
             else:
@@ -290,17 +276,19 @@ class LocalArtifactRetention:
                         decision = "acknowledged"
                 except EOFError:
                     pass
-            self._record(request, result, decision)
+            self._record(request, result, decision, namespace)
         except KeyboardInterrupt:
             raise OperatorInterrupted from None
 
-    def _record(self, request: RetentionRequest, preview: RetentionPreview, decision: str) -> None:
+    def _record(
+        self, request: RetentionRequest, preview: RetentionPreview, decision: str, namespace: str
+    ) -> None:
         """Record least-data, content-addressed preview evidence without moving any pointer."""
 
         if preview.blocker == "RETENTION_REQUEST_INVALID":
             return
         try:
-            current_digest = self._digest(request.image_reference)
+            current_digest = retention_image_digest(preview.package, request.image_reference)
         except ValueError:
             current_digest = None
         evidence = {
@@ -323,11 +311,13 @@ class LocalArtifactRetention:
             ],
             "protected_overflow": preview.protected_overflow,
         }
+        if request.application_id is not None:
+            evidence["application_id"] = request.application_id
         payload = json.dumps(evidence, sort_keys=True, separators=(",", ":")).encode() + b"\n"
         digest = hashlib.sha256(payload).hexdigest()
         try:
             self._filesystem.write_state(
-                f"environments/{request.environment}/retention-previews/shared-edge/{digest}.v1.json",
+                f"environments/{request.environment}/retention-previews/{namespace}/{digest}.v1.json",
                 payload, replace=False,
             )
         except (OSError, ValueError):

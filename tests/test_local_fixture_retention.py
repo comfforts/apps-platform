@@ -1,0 +1,341 @@
+"""Exercise fixture retention against private source, rollback, and qualification records."""
+
+from dataclasses import asdict, replace
+import hashlib
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from contracts.lifecycle import canonical_lifecycle_bytes, lifecycle_digest
+from infrastructure.operator.artifact_registry import ArtifactRegistryInventory
+from infrastructure.operator.artifact_retention import ProtectionReason, RegistryImage
+from infrastructure.operator.cloud_run_retention import RetentionRevision, RetentionService, RetentionTraffic
+from infrastructure.operator.deployment_provider import FixtureRuntimeReadback
+from infrastructure.operator.fixture_lifecycle import (
+    FixtureApplicationDeployRequest,
+    FixtureImageReadback,
+    fixture_runtime_targets,
+)
+from infrastructure.operator.fixture_qualification import FixtureQualificationTarget
+from infrastructure.operator.local import LocalFilesystem
+from infrastructure.operator.local_application_handoff import LocalApplicationHandoffStore
+from infrastructure.operator.local_fixture_qualification import LocalFixtureQualificationEvidence
+from infrastructure.operator.local_fixture_retention import LocalFixtureArtifactRetention
+from infrastructure.operator.local_generation import LocalRegistrationGenerationControl
+from infrastructure.operator.local_handoffs import ApplicationHandoffRecord, LocalApplicationHandoffs
+from tests.test_fixture_retention_readback import _CONNECTION, _PACKAGE, _PROJECT
+from tests.test_local_generation_control import FakeProvider, proposal
+
+
+_TARGETS = fixture_runtime_targets()
+_APPLICATIONS = tuple(dict.fromkeys(target.application_id for target in _TARGETS))
+_NEW = 12
+_MULTI = "fixture-multi-attachment"
+
+
+def _digest(number: int) -> str:
+    """Return an exact synthetic digest for one test fact."""
+
+    return f"sha256:{number:064x}"
+
+
+def _source(number: int) -> str:
+    """Return an exact synthetic fixture source revision."""
+
+    return f"{number:040x}"
+
+
+def _reference(service: str) -> str:
+    """Build a fixture-owned Cloud Run target reference for private fixtures."""
+
+    return f"urn:comfforts:app-platform:gcp:cloud-run:{_CONNECTION.project_number}:{_CONNECTION.region}:{service}"
+
+
+class _Connections:
+    """Return one closed fixture project connection."""
+
+    def read_connection(self, environment: str, project_id: str):
+        """Read the exact selected private connection through a fake."""
+
+        if (environment, project_id) != (_CONNECTION.environment, _PROJECT):
+            raise ValueError("unexpected fixture project connection")
+        return _CONNECTION
+
+
+class _Provider:
+    """Serve complete inventory and runtime facts or an intentionally changed read."""
+
+    fixture_image_package = _PACKAGE
+
+    def __init__(self) -> None:
+        self.images = tuple(
+            RegistryImage(_PACKAGE, _digest(n), n, True, (f"source-{_source(n)}",))
+            for n in range(1, _NEW + 1)
+        )
+        self.runtime = tuple(FixtureRuntimeReadback(target, None) for target in _TARGETS)
+        self.inventory_reads = 0
+        self.change_inventory = False
+
+    def read_fixture_registry(self, connection):
+        """Return the exact package, optionally changing its second inventory observation."""
+
+        assert connection == _CONNECTION
+        self.inventory_reads += 1
+        images = self.images[:-1] if self.change_inventory and self.inventory_reads > 1 else self.images
+        return ArtifactRegistryInventory(_PACKAGE, images, True)
+
+    def read_fixture_runtime(self, connection):
+        """Return every fixture attachment, including explicit absences."""
+
+        assert connection == _CONNECTION
+        return self.runtime
+
+
+class _Terminal:
+    """Capture the acknowledgement without allowing any provider action."""
+
+    def __init__(self) -> None:
+        self.messages = []
+        self.prompts = []
+
+    def write(self, message: str) -> None:
+        """Capture preview output without writing to stdout."""
+
+        self.messages.append(message)
+
+    def confirm(self, prompt: str) -> bool:
+        """Skip the optional preview by default."""
+
+        self.prompts.append(prompt)
+        return False
+
+
+class _State:
+    """Compose the production retention coordinator with real private readers and fake cloud."""
+
+    def __init__(self, directory: str) -> None:
+        self.filesystem = LocalFilesystem(Path.cwd(), Path(directory))
+        self.provider = _Provider()
+        self.terminal = _Terminal()
+        self.generations_provider = FakeProvider()
+        self.generations = LocalRegistrationGenerationControl(self.filesystem, self.generations_provider)
+        self.handoffs = LocalApplicationHandoffs(self.filesystem)
+        self.store = LocalApplicationHandoffStore(self.filesystem)
+        self.review = LocalFixtureArtifactRetention(
+            _PROJECT, self.provider, _Connections(), self.generations, self.generations_provider,
+            self.handoffs, self.store, self.filesystem, self.terminal,
+        )
+
+    def publish_generation(self, number: int, active: tuple[str, ...]) -> None:
+        """Publish and close a generation with exactly the fixture references listed."""
+
+        previous = proposal(number - 1).generation_digest if number > 1 else None
+        value = proposal(number, previous=previous)
+        registrations = [
+            {"application_id": app, "lifecycle": "active", "attachments": [
+                {"attachment_id": target.attachment_id, "resource_reference": _reference(target.service_name)}
+                for target in _TARGETS if target.application_id == app
+            ]}
+            for app in active
+        ]
+        value = replace(value, registration_set={**value.registration_set, "registrations": registrations})
+        publication = self.generations.publish(value)
+        self.generations.activate("staging", publication.publication_reference, value.generation_digest)
+        self.generations_provider.active_binding = self.generations_provider.bindings[f"app-platform-edge-g{number}"]
+
+    def handoff(self, application: str, number: int, generation: int, attachment_revision: int = 1):
+        """Record the exact scalar source and bundle digests qualification consumes."""
+
+        value = ApplicationHandoffRecord(
+            "staging", application, _source(number), _digest(100 + number), _digest(200 + number),
+            attachment_revision, generation, proposal(generation).generation_digest,
+        )
+        self.handoffs.record(value)
+        return value
+
+    def deployment(self, application: str, number: int) -> None:
+        """Write a canonical request for the complete closed fixture attachment set."""
+
+        targets = [target for target in _TARGETS if target.application_id == application]
+        document = {
+            "contract_version": 1,
+            "document_kind": "application-handoff-request",
+            "environment": "staging",
+            "application_id": application,
+            "application_source_revision": _source(number),
+            "attachment_revision": 1,
+            "catalogue_visibility": "listed",
+            "catalogue_title": "Synthetic fixture",
+            "catalogue_summary": "Synthetic fixture for retention verification",
+            "root_attachment": {
+                "attachment_id": targets[0].attachment_id,
+                "resource_reference": _reference(targets[0].service_name),
+                "mount_path": "/",
+                "forwarding_mode": "strip_application_prefix",
+            },
+        }
+        if len(targets) > 1:
+            document["additional_attachments"] = [{
+                "attachment_id": "api", "resource_reference": _reference(targets[1].service_name),
+                "mount_path": "/api", "forwarding_mode": "strip_attachment_mount",
+            }]
+        self.store.publish_request(document)
+
+    def run_all(self) -> None:
+        """Give each of the five attachments a serving image and one tagged revision."""
+
+        runtime = []
+        for number, target in enumerate(_TARGETS, 1):
+            tagged = f"{target.service_name}-tagged"
+            serving = f"{target.service_name}-serving"
+            service = RetentionService(
+                target.service_name, "1", (RetentionTraffic(serving, 100), RetentionTraffic(tagged, 0, "review")),
+                serving, serving,
+            )
+            revisions = (RetentionRevision(serving, serving, _digest(number), _digest(number)),
+                         RetentionRevision(tagged, tagged, _digest(10), _digest(10)))
+            runtime.append(FixtureRuntimeReadback(target, service, revisions))
+        self.provider.runtime = tuple(runtime)
+
+    def platform_qualification(self, authority: str, handoffs: tuple[ApplicationHandoffRecord, ...]) -> str:
+        """Publish canonical accepted or candidate platform fixture evidence."""
+
+        vector = Path("contracts/lifecycle/test-vectors/valid/qualification-evidence.staging.synthetic.v1.json")
+        value = json.loads(vector.read_bytes())
+        value["source_authority"] = authority
+        value["registration_generation_digest"] = proposal(2).generation_digest
+        value["fixture_revisions"] = [asdict(handoff.fixture_revision) for handoff in handoffs]
+        digest = lifecycle_digest(value, "qualification-evidence")
+        root = "environments/staging/qualification" + ("/candidates" if authority == "candidate" else "")
+        self.filesystem.write_state(
+            f"{root}/evidence/{digest[7:]}.v1.json", canonical_lifecycle_bytes(value, "qualification-evidence"),
+            replace=False,
+        )
+        outcome = "candidate-qualified" if authority == "candidate" else "qualified"
+        self.filesystem.write_state(f"{root}/current-evidence.v1.json", json.dumps({
+            "evidence_digest": digest, "outcome": outcome,
+        }).encode(), replace=False)
+        return digest
+
+    def multi_qualification(self, handoff: ApplicationHandoffRecord, accepted_platform: str) -> None:
+        """Publish a passing Candidate result for both closed attachments."""
+
+        targets = sorted(
+            FixtureQualificationTarget(target.attachment_id, "/api" if target.attachment_id == "api" else "/",
+                                       _reference(target.service_name), "")
+            for target in _TARGETS if target.application_id == _MULTI
+        )
+        value = {
+            "application_id": _MULTI,
+            "attachment_bundle_digest": handoff.attachment_bundle_digest,
+            "document_kind": "fixture-qualification-result",
+            "environment": "staging",
+            "fixture_source_revision": handoff.application_source_revision,
+            "format_version": 1,
+            "integration_bundle_digest": handoff.integration_bundle_digest,
+            "platform_qualification_digest": accepted_platform,
+            "registration_generation": handoff.registration_generation,
+            "registration_generation_digest": handoff.registration_generation_digest,
+            "source_authority": "candidate",
+            "targets": [{
+                "attachment_id": target.attachment_id, "mount_path": target.mount_path,
+                "target_reference_digest": target.resource_reference_digest,
+            } for target in targets],
+            "verdict": "qualified",
+        }
+        payload = json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+        digest = "sha256:" + hashlib.sha256(payload).hexdigest()
+        LocalFixtureQualificationEvidence(self.filesystem).publish(value, digest)
+
+
+def _request(generation: int = 2) -> FixtureApplicationDeployRequest:
+    """Bind the selected fixture and candidate image to its verified staging connection."""
+
+    return FixtureApplicationDeployRequest(
+        "staging", "fixture-public", "public", "listed", _source(_NEW),
+        FixtureImageReadback(f"{_PACKAGE}@{_digest(_NEW)}", _source(_NEW)),
+        {
+            "application_project": {"project_id": _CONNECTION.project_id, "project_number": _CONNECTION.project_number},
+            "network": {key: getattr(_CONNECTION, key) for key in (
+                "host_project_id", "host_project_number", "region", "network_reference", "subnetwork_reference", "egress_mode",
+            )},
+            "generation": generation,
+            "platform_source_revision": "a" * 40,
+        },
+        source_authority="candidate",
+    )
+
+
+class LocalFixtureArtifactRetentionTests(unittest.TestCase):
+    """Verify suite safety, historical digests, and the standalone private review output."""
+
+    def test_runtime_recovery_and_source_qualified_pins_are_kept_across_the_suite(self) -> None:
+        """Protect retained handoffs independently of the chosen fixture and its live images."""
+
+        with TemporaryDirectory() as directory:
+            state = _State(directory)
+            state.publish_generation(1, _APPLICATIONS)
+            state.publish_generation(2, _APPLICATIONS)
+            for application in _APPLICATIONS:
+                state.handoff(application, 6, 1)
+            accepted = tuple(state.handoff(application, 7, 2) for application in _APPLICATIONS[:3])
+            multi_candidate = state.handoff(_MULTI, 8, 2)
+            state.handoff(_MULTI, 7, 2, attachment_revision=2)
+            accepted_digest = state.platform_qualification("accepted", accepted)
+            state.multi_qualification(multi_candidate, accepted_digest)
+            state.deployment(_MULTI, 9)
+            state.run_all()
+
+            preview = state.review.preview(_request())
+            self.assertIsNone(preview.blocker)
+            protected = {row.image.digest: row.reasons for row in preview.protected_versions}
+            self.assertIn(ProtectionReason.REVIEWED_ROLLBACK, protected[_digest(6)])
+            self.assertIn(ProtectionReason.RECOVERY, protected[_digest(7)])
+            self.assertIn(ProtectionReason.CANDIDATE, protected[_digest(8)])
+            self.assertIn(ProtectionReason.RETAINED_FIXTURE_SOURCE, protected[_digest(9)])
+            self.assertIn(ProtectionReason.ACTIVE_TRAFFIC, protected[_digest(5)])
+            self.assertIn(ProtectionReason.TAGGED_REVISION, protected[_digest(10)])
+            self.assertEqual([row.image.digest for row in preview.proposed_removals], [_digest(11)])
+
+            state.provider.images = tuple(image for image in state.provider.images if image.digest != _digest(6))
+            blocked = state.review.preview(_request())
+            self.assertEqual(blocked.blocker, "RETENTION_FIXTURE_SOURCE_TAG_MISSING")
+            self.assertEqual(blocked.proposed_removals, ())
+
+    def test_first_deployment_reviews_the_inventory_and_saves_a_private_skip(self) -> None:
+        """Allow corroborated first-deployment absence and keep the evidence outside handoffs."""
+
+        with TemporaryDirectory() as directory:
+            state = _State(directory)
+            state.publish_generation(1, ())
+            state.review.review(_request(1), _digest(99))
+            files = tuple(Path(directory).glob("environments/staging/retention-previews/fixture/fixture-public/*.json"))
+            self.assertEqual(len(files), 1)
+            recorded = json.loads(files[0].read_bytes())
+            self.assertEqual(recorded["source_authority"], "candidate")
+            self.assertEqual(recorded["application_id"], "fixture-public")
+            self.assertEqual(recorded["decision"], "skipped")
+            self.assertEqual(recorded["specification_digest"], _digest(99))
+            self.assertEqual(state.terminal.prompts, [""])
+
+    def test_incomplete_multi_attachment_and_changed_inventory_block_preview(self) -> None:
+        """Suppress proposals when the API target is absent or the registry changes."""
+
+        with TemporaryDirectory() as directory:
+            state = _State(directory)
+            state.publish_generation(1, ())
+            state.run_all()
+            for application in _APPLICATIONS:
+                state.deployment(application, 1)
+            state.provider.runtime = (*state.provider.runtime[:-1], FixtureRuntimeReadback(_TARGETS[-1], None))
+            blocked = state.review.preview(_request(1))
+            self.assertEqual(blocked.blocker, "RETENTION_FIXTURE_RUNTIME_COVERAGE_INCOMPLETE")
+            self.assertEqual(blocked.proposed_removals, ())
+
+            state.run_all()
+            state.provider.change_inventory = True
+            state.provider.inventory_reads = 0
+            blocked = state.review.preview(_request(1))
+            self.assertEqual(blocked.blocker, "RETENTION_READBACK_CHANGED")
+            self.assertEqual(blocked.proposed_removals, ())

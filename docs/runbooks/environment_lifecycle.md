@@ -394,9 +394,13 @@ permanent retirement; it cannot be reversed.
 
 ## Deploy the staging fixtures
 
-**Planned fixture retention preview.** The [AP-BL-009 fixture slice](../plans/work-items/AP-BL-009_artifact_registry_retention.md#ordered-slices)
-will add a read-only checkpoint to `fixture-deploy` after image publication or reuse and digest
-verification.
+Staging `fixture-deploy` shows a read-only preview for the dedicated `fixture` package after
+image verification and before Terraform planning. It checks all five attachment services,
+including `web` and `api`, and keeps the source tags required by retained handoffs, qualification,
+and reviewed recovery. Press Enter to skip or answer `y` to acknowledge. A blocked preview shows
+no removal proposals and leaves the existing deployment checks in charge. Review records are
+private under `environments/staging/retention-previews/fixture/<application-id>/`. See the
+[AP-BL-009 fixture slice](../plans/work-items/AP-BL-009_artifact_registry_retention.md#ordered-slices).
 
 The synthetic fixtures exercise the same bundle and registration path as real applications:
 

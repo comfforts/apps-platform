@@ -1317,6 +1317,7 @@ def build_local_fixture_operator(
         LocalFixtureLifecycleCommands,
         LocalFixtureOperator,
     )
+    from infrastructure.operator.local_fixture_retention import LocalFixtureArtifactRetention
     from infrastructure.operator.local_application_handoff import (
         LocalApplicationHandoffStore,
     )
@@ -1397,11 +1398,14 @@ def build_local_fixture_operator(
         generations,
         initial_generation_binder=generations,
     )
+    connections = LocalProjectConnectionStore(filesystem)
+    handoffs = LocalApplicationHandoffs(filesystem)
+    handoff_store = LocalApplicationHandoffStore(filesystem)
     integration = ApplicationIntegrationLifecycle(
         platform,
         attachment_reader=generation_provider,
         generation_control=generations,
-        project_connections=LocalProjectConnectionStore(filesystem),
+        project_connections=connections,
         terminal=terminal,
     )
     fixture_terraform_commands = LocalFixtureDeploymentCommands(
@@ -1414,14 +1418,19 @@ def build_local_fixture_operator(
         terminal,
         fixture_terraform_commands,  # type: ignore[arg-type]
     )
+    retention = LocalFixtureArtifactRetention(
+        fixture_project, image_provider, connections, generations, generation_provider,
+        handoffs, handoff_store, filesystem, terminal,
+    )
     lifecycle = FixtureSuiteLifecycle(
         LocalFixtureLifecycleCommands(
             integration,
             image_provider,
             executor,
-            LocalApplicationHandoffs(filesystem),
+            handoffs,
             terminal,
-            LocalApplicationHandoffStore(filesystem),
+            handoff_store,
+            retention_review=retention.review,
         ),
         terminal=terminal,
     )
@@ -1429,7 +1438,7 @@ def build_local_fixture_operator(
         LocalGit(resolved_project),
         platform,
         lifecycle,
-        LocalApplicationHandoffs(filesystem),
+        handoffs,
         source_authority=source_authority,
     )
 

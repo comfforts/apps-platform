@@ -1,8 +1,7 @@
 # AP-BL-009 · Operator-reviewed image retention
 
-Version 0.4 | **Status: Next work item. Preview planned.** Shared Edge preview and the initial
-fixture provider readback are implemented in the repository. The fixture deployment checkpoint
-and staging evidence remain planned.
+Version 0.5 | **Status: Next work item. Preview planned.** Shared Edge and fixture deployment
+previews are implemented in the repository. Staging evidence remains planned.
 
 The owner selected `feat/artifact-registry-retention` for all AP-BL-009 implementation and
 documentation changes targeting `main`. Review the checkpoints in order on that branch and obtain
@@ -62,7 +61,7 @@ records agree that it has no deployment to protect.
 | Task | Planned behavior |
 | --- | --- |
 | `make platform-deploy ENVIRONMENT=staging SOURCE_AUTHORITY=<accepted-or-candidate>` | Implemented preview for `shared-edge` after image publication or verified reuse, before the next provider mutation. |
-| `make fixture-deploy ENVIRONMENT=staging SOURCE_AUTHORITY=<accepted-or-candidate> APPLICATION_ID=<fixture> INTEGRATION_BUNDLE=<path>` | Preview `fixture` after image readback, before planning the fixture's Application State. Use the command's normal fixture-project inputs. |
+| `make fixture-deploy ENVIRONMENT=staging SOURCE_AUTHORITY=<accepted-or-candidate> APPLICATION_ID=<fixture> INTEGRATION_BUNDLE=<path>` | Implemented preview for `fixture` after image readback, before planning the fixture's Application State. Use the command's normal fixture-project inputs. |
 | `make platform-deploy-check ENVIRONMENT=staging` | Keep the existing readiness rehearsal. The preview hook belongs to the deploy path once a digest has been verified. |
 | `make operator-check` and `make check` | Run deterministic retention and operator-flow checks with injected readback fakes. |
 
@@ -77,6 +76,7 @@ repository argument. The rollout adds no standalone cleanup or scheduled task.
 | `infrastructure/operator/artifact_registry.py` | Read and normalize paginated Artifact Registry inventory and tag bindings. Verify repository ownership and policy around the read. |
 | `infrastructure/operator/cloud_run_retention.py` | Verify exact staging service readback and normalize traffic, revision identity, and resolved digests. |
 | `infrastructure/operator/local_artifact_retention.py` | Coordinate the read-only provider and lifecycle reads, validate exact package and source bindings, check consistency, and display the result through the existing operator terminal. Keep provider response parsing and local record details behind this interface. |
+| `infrastructure/operator/local_fixture_retention.py` | Corroborate fixture-suite runtime, deployment requests, accepted handoffs, reviewed generations, and separate qualification records. Reuse the shared calculator and review output. |
 | `infrastructure/operator/deployment_provider.py` and `provider_commands.py` | Reuse the verified operator session and closed readback adapters for exact registry and Cloud Run reads. Keep the registry and runtime targets derived from the existing deployment configuration. |
 | `infrastructure/operator/_core.py` and `fixture_lifecycle.py` | Invoke the same preview after their respective image readbacks. Each workflow supplies its own typed deployment context and preserves its existing progress and handoff behavior. |
 
@@ -123,10 +123,12 @@ inventory, including tag bindings. Private review records live under
 The fixture provider readback checks the configured fixture project's staging connection and the
 bootstrap-owned repository's immutable tags. It reads every fixture attachment from the same
 project, including both multi-attachment services, and resolves traffic and candidate revisions
-against the exact `fixture` package. An exact service absence remains a readback fact until the
-fixture coordinator corroborates it against retained records. The preview still needs those
-records to protect source tags used for detachment, destruction, and recovery before the deploy
-checkpoint can be enabled.
+against the exact `fixture` package. The preview protects the latest private deployment request
+and current compiled handoff per fixture. It also protects source tags used by the active,
+reviewed predecessor, and pending registration generations and by current Accepted and Candidate
+qualification results. A required handoff, source tag, or attachment must resolve before removal
+proposals can be shown. Private fixture reviews live under
+`environments/staging/retention-previews/fixture/<application-id>/`.
 
 ## Operator execution flow
 
@@ -159,7 +161,7 @@ readback, and reapproval if that list changes. [Immutable tag constraints](https
 | --- | --- |
 | 1. Plan and status | Record AP-BL-009 as the next work item, with preview scope, interfaces, authority, and evaluation. |
 | 2. Shared Edge preview | Deliver the reusable retention calculation, approved registry and runtime readbacks, and the platform-deploy review. Cover publication, reuse, resume, and blocked readback with deterministic tests. |
-| 3. Fixture preview | Readback implemented for the fixture package and the complete fixture suite. Correlate retained source, qualification, and recovery records and wire the resulting preview into `fixture-deploy`. |
+| 3. Fixture preview | Read the complete fixture suite, protect retained source and recovery bindings, and display the read-only preview in `fixture-deploy`. |
 | 4. Staging preview evidence | After the preview code merges and the owner approves the staging journeys, record read-only results for both registries. Synchronize the work branch with `main` before updating the operator handoff with verified behavior. |
 
 ## Exit evidence

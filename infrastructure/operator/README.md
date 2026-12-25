@@ -28,8 +28,10 @@ charge. Operator review evidence is private and has no approval effect on provid
 
 The fixture retention readback uses the dedicated fixture project's verified connection. It reads
 the immutable `fixture` package and the service, traffic, and resolved revision images for all
-five fixture attachments. The `fixture-deploy` checkpoint still needs to correlate these reads
-with retained handoff, qualification, and recovery records before displaying a preview.
+five fixture attachments. `fixture-deploy` correlates these reads with retained handoff,
+qualification, and recovery records before showing the optional preview. Incomplete or changed
+coverage suppresses removal proposals. Review occurs before Terraform planning and writes only
+private review evidence.
 
 ## Implemented commands
 

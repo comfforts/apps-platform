@@ -147,6 +147,7 @@ class LocalFixtureLifecycleCommands:
         handoffs: LocalApplicationHandoffs | None = None,
         terminal: OperatorTerminal | None = None,
         handoff_store: LocalApplicationHandoffStore | None = None,
+        retention_review: Callable[[FixtureApplicationDeployRequest, str], None] | None = None,
     ) -> None:
         """Bind fixture image, Terraform, revision, terminal, and request-store seams."""
 
@@ -156,6 +157,7 @@ class LocalFixtureLifecycleCommands:
         self._handoffs = handoffs
         self._terminal = terminal
         self._handoff_store = handoff_store
+        self._retention_review = retention_review
 
     def build_image(self, request: FixtureImageRequest) -> FixtureImageReadback:
         """Publish one immutable fixture image and require exact provider readback."""
@@ -238,9 +240,12 @@ class LocalFixtureLifecycleCommands:
         self,
         request: FixtureApplicationDeployRequest,
     ) -> FixtureApplicationDeployment:
-        """Deploy one fixture root and construct its generic handoff request."""
+        """Review the verified image before planning, then deploy and construct its handoff request."""
 
-        execution = self._terraform_executor.execute(self._stage(request))
+        stage = self._stage(request)
+        if self._retention_review is not None:
+            self._retention_review(request, stage.specification_digest)
+        execution = self._terraform_executor.execute(stage)
         if execution.outcome != "succeeded":
             raise FixtureCommandError(
                 execution.blockers[0] if execution.blockers else "FIXTURE_DEPLOY_FAILED"

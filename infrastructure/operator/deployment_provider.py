@@ -673,6 +673,12 @@ class GcloudDeploymentProvider:
             require_cleanup_dry_run=False,
         )
 
+    @property
+    def fixture_image_package(self) -> str:
+        """Return the closed package shared by fixture publication, readback, and destruction."""
+
+        return self._fixture_image_package
+
     def read_fixture_runtime(self, connection: ApplicationProjectConnection) -> tuple[FixtureRuntimeReadback, ...]:
         """Read every fixture attachment, its traffic, and its exact resolved image digests.
 

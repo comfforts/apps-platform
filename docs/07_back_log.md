@@ -554,9 +554,10 @@ package bindings. Incomplete or inconsistent readback blocks deletion eligibilit
 
 After publication or reuse and digest readback, both `platform-deploy` and `fixture-deploy` should
 show the Human Operator (HO) the retention result for their package during the same deployment
-cycle. List each proposed deletion with its project, repository, package, exact digest, tags, and
-upload time. Display the protected items and their retention reasons. The standalone
-`platform-image-retention` target exposes the same read-only review for either staging package.
+cycle. Show the full registry package in the preview heading and list each image with its
+`package@digest`, upload time, and tags. Group rows by retention reason or removal eligibility.
+The standalone `platform-image-retention` target exposes the same read-only review for either
+staging package.
 
 Any later deletion-enabled rollout requires a separate scope decision and repository settings
 review. Artifact Registry blocks deletion of tagged versions while tag immutability is enabled.

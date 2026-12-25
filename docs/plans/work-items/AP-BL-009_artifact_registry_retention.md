@@ -1,6 +1,6 @@
 # AP-BL-009 · Operator-reviewed image retention
 
-Version 0.7 | **Status: Next work item. Preview planned.** Shared Edge and fixture deployment
+Version 0.8 | **Status: Next work item. Preview planned.** Shared Edge and fixture deployment
 previews and the standalone preview are implemented in the repository. Staging evidence remains
 planned.
 
@@ -89,11 +89,11 @@ Source Authority and revision. The selected reader binds the package. Deployment
 specification reference and the published or reused digest. Standalone review instead verifies
 the current protection bindings independently of the initiating source. The result contains
 protected versions and reasons, retained recent versions, proposed removal rows, and overflow
-count. Each proposed row shows the project, location,
-repository, package, digest, tags, upload time, and whether tag immutability would prevent its
-removal. Mark those rows as blocked by the current policy even when the digest exceeds the retention
-target. Return a distinct blocked result with reason codes and no proposed removals when coverage
-is incomplete. The preview has no mutation interface and does not become a public handoff contract.
+count. Show the fully qualified registry package once in the heading. Each image row shows
+`package@digest`, upload time, and tags. Group rows under headings that show the retention reason
+or whether immutable tags block a proposed removal. Incomplete coverage produces a blocked result
+with reason codes and no proposed removals. The preview has no mutation interface and does not
+become a public handoff contract.
 
 ### Provider APIs
 

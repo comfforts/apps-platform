@@ -254,15 +254,20 @@ class LocalArtifactRetentionTest(unittest.TestCase):
             self.assertEqual(preview.proposed_removals, ())
 
     def test_review_writes_only_a_private_acknowledged_skipped_or_blocked_record(self) -> None:
-        """List digest, tags, timestamp and policy, with no approval on a blocked preview."""
+        """Show compact rows with grouped decisions and prompt only for a complete preview."""
 
+        inventory = self._inventory()
+        inventory = replace(
+            inventory,
+            images=tuple(replace(image, tags=()) if image.digest == _digest(7) else image for image in inventory.images),
+        )
         for expected in ("acknowledged", "skipped", "blocked"):
             with self.subTest(decision=expected), TemporaryDirectory() as state:
                 terminal = _Terminal(expected == "acknowledged")
                 runtime = _Runtime()
                 if expected == "blocked":
                     runtime.service = None
-                self._checkpoint(state, runtime, terminal).review(_request(), self._history)
+                self._checkpoint(state, runtime, terminal, registry=lambda: inventory).review(_request(), self._history)
                 files = list(Path(state).rglob("*.json"))
                 self.assertEqual(len(files), 1)
                 self.assertEqual(files[0].parent.name, "shared-edge")
@@ -273,9 +278,21 @@ class LocalArtifactRetentionTest(unittest.TestCase):
                 if expected != "blocked":
                     self.assertEqual(terminal.prompts, [""])
                     self.assertIn("[y/N]", terminal.messages[-1])
-                    self.assertIn(f"{_PACKAGE}@{_digest(10)}", terminal.messages[0])
-                    self.assertIn("1970-01-01T00:00:00.000000010Z", terminal.messages[0])
-                    self.assertIn("blocked by immutable tags", terminal.messages[0])
+                    output = terminal.messages[0]
+                    self.assertEqual(output.count(_PACKAGE), 1)
+                    self.assertIn(
+                        f"Keep (recovery)\nshared-edge@{_digest(6)} · 1970-01-01T00:00:00.000000006Z · source-{_source(6)}\n",
+                        output,
+                    )
+                    self.assertIn(
+                        "Proposed removal (blocked by immutable tags)\n"
+                        f"shared-edge@{_digest(10)} · 1970-01-01T00:00:00.000000010Z · source-{_source(10)}\n",
+                        output,
+                    )
+                    self.assertTrue(output.endswith(
+                        "Proposed removal (preview only)\n"
+                        f"shared-edge@{_digest(7)} · 1970-01-01T00:00:00.000000007Z · (no tags)"
+                    ))
                 else:
                     self.assertEqual(saved["proposed"], [])
 
@@ -293,7 +310,7 @@ class LocalArtifactRetentionTest(unittest.TestCase):
             preview = checkpoint.review(request, lambda: history)
             protected = {row.image.digest: row.reasons for row in preview.protected_versions}
             self.assertEqual(protected[_digest(7)], (ProtectionReason.IN_FLIGHT_DEPLOYMENT,))
-            self.assertIn(f"{_PACKAGE}@{_digest(10)}", terminal.messages[0])
+            self.assertIn(f"shared-edge@{_digest(10)} · ", terminal.messages[0])
             record = json.loads(next(Path(state).rglob("*.json")).read_bytes())
             self.assertIsNone(record["specification_digest"])
             self.assertIsNone(record["image_digest"])

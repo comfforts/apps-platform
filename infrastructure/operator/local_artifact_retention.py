@@ -15,6 +15,7 @@ from infrastructure.operator.artifact_registry import ArtifactRegistryInventory
 from infrastructure.operator.artifact_retention import (
     ImageProtection,
     ProtectionReason,
+    RegistryImage,
     RetentionDeploymentHistory,
     RetentionPreview,
     RetentionRequest,
@@ -244,6 +245,16 @@ class LocalRetentionReview:
         self._filesystem = filesystem
         self._terminal = terminal
 
+    @staticmethod
+    def _image_row(image: RegistryImage) -> str:
+        """Format a scoped package label, exact UTC upload time, and tag list."""
+
+        label = image.package.rsplit("/", 1)[-1]
+        seconds, nanoseconds = divmod(image.uploaded_at_ns, 1_000_000_000)
+        timestamp = datetime.fromtimestamp(seconds, UTC).strftime("%Y-%m-%dT%H:%M:%S")
+        tags = ", ".join(image.tags) or "(no tags)"
+        return f"{label}@{image.digest} · {timestamp}.{nanoseconds:09d}Z · {tags}"
+
     def review(
         self,
         request: RetentionRequest,
@@ -252,7 +263,7 @@ class LocalRetentionReview:
         subject: str,
         namespace: str,
     ) -> RetentionPreview:
-        """Show and return one scoped preview and collect an optional acknowledgement."""
+        """Group image rows by decision, return the preview, and record an optional acknowledgement."""
 
         try:
             result = preview()
@@ -262,21 +273,19 @@ class LocalRetentionReview:
                 lines.append(f"Retention preview blocked ({result.blocker}).")
             else:
                 lines.append(f"Five-version target. Protected overflow: {result.protected_overflow}.")
+                groups: dict[str, list[RegistryImage]] = {}
                 for item in (*result.protected_versions, *result.protected_manifests):
-                    lines.append(f"Keep {item.image.digest} ({', '.join(item.reasons)})")
-                for image in result.retained_recent:
-                    lines.append(f"Keep {image.digest} (recent version)")
-                if not result.proposed_removals:
-                    lines.append("No versions proposed for removal.")
+                    groups.setdefault(f"Keep ({', '.join(item.reasons)})", []).append(item.image)
+                if result.retained_recent:
+                    groups["Keep (recent versions)"] = list(result.retained_recent)
                 for proposal in result.proposed_removals:
-                    image = proposal.image
-                    seconds, nanoseconds = divmod(image.uploaded_at_ns, 1_000_000_000)
-                    timestamp = datetime.fromtimestamp(seconds, UTC).strftime("%Y-%m-%dT%H:%M:%S")
                     restriction = "blocked by immutable tags" if proposal.blocked_by_immutable_tags else "preview only"
-                    lines.append(
-                        f"Proposed {image.package}@{image.digest} · uploaded {timestamp}.{nanoseconds:09d}Z"
-                        f" · tags {', '.join(image.tags) or '(none)'} · {restriction}"
-                    )
+                    groups.setdefault(f"Proposed removal ({restriction})", []).append(proposal.image)
+                for heading, images in groups.items():
+                    lines.extend(("", heading))
+                    lines.extend(self._image_row(image) for image in images)
+                if not result.proposed_removals:
+                    lines.extend(("", "No versions proposed for removal."))
             self._terminal.write("\n".join(lines))
             if not result.blocker:
                 self._terminal.write("Acknowledge the read-only retention preview? [y/N]")

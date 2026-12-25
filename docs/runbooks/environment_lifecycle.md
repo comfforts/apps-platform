@@ -89,8 +89,9 @@ Staging `platform-deploy` shows a read-only review of `app-platform-images/share
 image publication or verified reuse. It keeps the exact digests needed by serving traffic, tagged
 revisions, pending runtime changes, the reviewed predecessor, current passing qualification, and
 Accepted recovery. Candidate images referenced only by terminal deployment records enter the normal
-five-version ranking. The preview reports any protected
-overflow and shows which proposals immutable tags prevent the provider from removing.
+five-version ranking. The preview reports any protected overflow and shows the full registry path
+once. Image rows show `package@digest`, UTC upload time, and tags. The headings identify why images
+are kept and which proposed removals immutable tags block.
 
 Press Enter to skip or answer `y` to acknowledge the preview. An incomplete or changed readback
 shows a blocker and no removal proposals. The deployment continues through its existing approval

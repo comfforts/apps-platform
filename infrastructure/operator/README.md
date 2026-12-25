@@ -23,7 +23,8 @@ repository policy, complete tag bindings, and manifest coverage. Staging `platfo
 the Shared Edge package after its image stage closes. The operator rechecks Cloud Run traffic,
 resolved revision images, retained predecessor bindings, and current deployment, qualification, and
 Accepted recovery bindings before displaying proposals. Terminal Candidate history corroborates
-prior runtime presence. A blocked preview leaves the deployment's own checks in
+prior runtime presence. The shared formatter lists the full registry once and groups image labels,
+upload times, and tags by retention decision. A blocked preview leaves the deployment's own checks in
 charge. Operator review evidence is private and has no approval effect on provider actions.
 `make operator-check` verifies this flow without cloud access.
 

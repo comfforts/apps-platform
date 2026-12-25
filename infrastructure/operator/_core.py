@@ -1315,12 +1315,13 @@ class LifecycleOperator:
     def read_retention_deployment_history(
         self, environment: str, progress_digest: str | None = None
     ) -> RetentionDeploymentHistory:
-        """Read candidate image pins and the most recent successful accepted recovery image.
+        """Read the latest Accepted recovery image and corroborate prior runtime presence.
 
         Bind a deployment review to its closed progress snapshot. For a standalone
         review, include the in-flight image binding and progress digest so changes
-        are detected between reads. A Candidate that also succeeded as Accepted
-        Source no longer needs a separate historical pin for the identical image.
+        are detected between reads. Terminal Candidate records only corroborate
+        runtime presence. The preview reads current qualification and generation
+        protections separately.
         """
 
         current = self._load_progress(environment)
@@ -1340,8 +1341,7 @@ class LifecycleOperator:
             in_flight = RetainedDeploymentImage(source["authority"], source["revision"], current_image)
         runtime_expected = "shared-edge" in closed
         directory = f"{self._state_directory(environment)}/progress"
-        candidates: set[RetainedDeploymentImage] = set()
-        accepted: list[RetainedDeploymentImage] = []
+        recovery_image = None
         for path in self._adapters.filesystem.list_state(directory, suffix=".final.v1.json"):
             value = self._read_json_state(path)
             if value is None:
@@ -1366,22 +1366,14 @@ class LifecycleOperator:
             closed, outputs = self._closed_outputs(progress)
             runtime_expected = runtime_expected or "shared-edge" in closed
             image = outputs.get(_RETENTION_IMAGE_OUTPUT)
-            if image is None:
-                continue
-            authority = specification["source"]["authority"]
-            binding = RetainedDeploymentImage(authority, progress["source_revision"], image)
-            if authority == "candidate":
-                candidates.add(binding)
-            elif progress["status"] == "succeeded":
-                accepted.append(binding)
-        accepted_images = {(binding.source_revision, binding.image_reference) for binding in accepted}
-        pins = {
-            binding for binding in candidates
-            if (binding.source_revision, binding.image_reference) not in accepted_images
-        }
-        if accepted:
-            pins.add(accepted[0])
-        return RetentionDeploymentHistory(tuple(sorted(pins)), runtime_expected, current_digest, in_flight)
+            if (
+                recovery_image is None
+                and image is not None
+                and specification["source"]["authority"] == "accepted"
+                and progress["status"] == "succeeded"
+            ):
+                recovery_image = RetainedDeploymentImage("accepted", progress["source_revision"], image)
+        return RetentionDeploymentHistory(recovery_image, runtime_expected, current_digest, in_flight)
 
     def _review_artifact_retention(
         self, environment: str, progress: dict[str, Any], image: str | None

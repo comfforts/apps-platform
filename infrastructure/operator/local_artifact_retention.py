@@ -140,11 +140,13 @@ class LocalArtifactRetention:
 
         images = {image.digest: image for image in inventory.images}
         tags = {tag: image.digest for image in inventory.images for tag in image.tags}
-        qualified = tuple(pin for _, pin in snapshot.qualification if pin is not None)
         pins = []
-        for binding in (*snapshot.history.images, *qualified):
-            reason = ProtectionReason.CANDIDATE if binding.source_authority == "candidate" else ProtectionReason.RECOVERY
-            pins.append(self._source_pin(binding, tags, reason))
+        for _, binding in snapshot.qualification:
+            if binding is not None:
+                reason = ProtectionReason.CANDIDATE if binding.source_authority == "candidate" else ProtectionReason.RECOVERY
+                pins.append(self._source_pin(binding, tags, reason))
+        if snapshot.history.recovery_image is not None:
+            pins.append(self._source_pin(snapshot.history.recovery_image, tags, ProtectionReason.RECOVERY))
         if snapshot.history.in_flight_image is not None:
             pins.append(self._source_pin(snapshot.history.in_flight_image, tags, ProtectionReason.IN_FLIGHT_DEPLOYMENT))
         if snapshot.service is None:

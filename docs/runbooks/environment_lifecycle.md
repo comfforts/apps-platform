@@ -87,8 +87,9 @@ between commands.
 
 Staging `platform-deploy` shows a read-only review of `app-platform-images/shared-edge` after
 image publication or verified reuse. It keeps the exact digests needed by serving traffic, tagged
-revisions, pending runtime changes, the reviewed predecessor, and retained Candidate and recovery
-records. The five-version target includes protected versions. The preview reports any protected
+revisions, pending runtime changes, the reviewed predecessor, current passing qualification, and
+Accepted recovery. Candidate images referenced only by terminal deployment records enter the normal
+five-version ranking. The preview reports any protected
 overflow and shows which proposals immutable tags prevent the provider from removing.
 
 Press Enter to skip or answer `y` to acknowledge the preview. An incomplete or changed readback

@@ -146,9 +146,11 @@ class LocalArtifactRetentionTest(unittest.TestCase):
         return ArtifactRegistryInventory(_PACKAGE, tuple(images), True)
 
     def _history(self) -> RetentionDeploymentHistory:
-        """Return a still-eligible Candidate image outside current Cloud Run traffic."""
+        """Return an Accepted recovery image outside current Cloud Run traffic."""
 
-        return RetentionDeploymentHistory((RetainedDeploymentImage("candidate", _source(6), f"{_PACKAGE}@{_digest(6)}"),), True)
+        return RetentionDeploymentHistory(
+            RetainedDeploymentImage("accepted", _source(6), f"{_PACKAGE}@{_digest(6)}"), True
+        )
 
     def _checkpoint(
         self, state: str, runtime: _Runtime, terminal: _Terminal, registry=None,
@@ -179,7 +181,7 @@ class LocalArtifactRetentionTest(unittest.TestCase):
         self.assertEqual(protected[_digest(3)], {ProtectionReason.TAGGED_REVISION})
         self.assertEqual(protected[_digest(4)], {ProtectionReason.REVIEWED_ROLLBACK})
         self.assertEqual(protected[_digest(5)], {ProtectionReason.IN_FLIGHT_DEPLOYMENT})
-        self.assertEqual(protected[_digest(6)], {ProtectionReason.CANDIDATE})
+        self.assertEqual(protected[_digest(6)], {ProtectionReason.RECOVERY})
         self.assertEqual(protected[_digest(7)], {ProtectionReason.IN_FLIGHT_DEPLOYMENT})
         self.assertEqual(protected[_digest(8)], {ProtectionReason.CURRENT_IMAGE})
         self.assertEqual([row.image.digest for row in preview.protected_manifests], [_digest(9)])
@@ -214,7 +216,7 @@ class LocalArtifactRetentionTest(unittest.TestCase):
                 LocalFilesystem(Path.cwd(), Path(state)),
                 _Terminal(False),
             )
-            result = checkpoint.preview(_request(), lambda: RetentionDeploymentHistory((), False))
+            result = checkpoint.preview(_request(), lambda: RetentionDeploymentHistory(None, False))
             self.assertIsNone(result.blocker)
             self.assertEqual(result.protected_versions[0].image.digest, _digest(8))
             self.assertEqual(checkpoint.preview(_request(), self._history).blocker, "RETENTION_RUNTIME_ABSENCE_UNCORROBORATED")

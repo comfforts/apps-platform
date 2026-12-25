@@ -10,6 +10,7 @@ import tempfile
 import unittest
 
 from infrastructure.operator import (
+    GitSnapshot,
     LifecycleOperator,
     OperatorAdapters,
     OperatorInterrupted,
@@ -34,6 +35,7 @@ from tests.test_operator_lifecycle import (
     FakeTerraform,
     FixedClock,
 )
+from tests.test_source_authority import candidate as candidate_source_snapshot
 
 
 SOURCE_REVISION = "4" * 40
@@ -454,6 +456,7 @@ class PlatformDeploymentTest(unittest.TestCase):
         *,
         git: FakeGit | None = None,
         artifact_retention: ArtifactRetentionCheckpoint | None = None,
+        source_authority: str = "accepted",
     ) -> LifecycleOperator:
         """Build the complete deployment state machine using injected deterministic adapters."""
 
@@ -485,7 +488,8 @@ class PlatformDeploymentTest(unittest.TestCase):
                 clock=FixedClock(),
                 executor=executor,
                 artifact_retention=artifact_retention,
-            )
+            ),
+            source_authority=source_authority,
         )
 
     def test_exact_private_plan_is_policy_checked_confirmed_applied_and_read_back(
@@ -1393,6 +1397,48 @@ class PlatformDeploymentTest(unittest.TestCase):
         self.assertTrue(observed[2][2].runtime_expected)
         self.assertEqual(observed[0][3], observed[1][3])
         self.assertEqual([context.stage["stage_id"] for context in commands.action_readbacks].count("image-publish"), 1)
+
+    def test_terminal_candidate_history_does_not_pin_images_for_recovery(self) -> None:
+        """A completed Candidate counts as prior runtime, while recovery follows Accepted Source."""
+
+        class CandidateGit(FakeGit):
+            """Provide the admitted staging Candidate fixture."""
+
+            def inspect(self) -> GitSnapshot:
+                """Return a clean Candidate revision distinct from main."""
+
+                return candidate_source_snapshot()
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            state = root / "state"
+            candidate_terminal = FakeTerminal(approvals=[True] * 9)
+            candidate_executor, _, _ = self._executor(root / "candidate", terminal=candidate_terminal)
+            candidate = self._lifecycle_operator(
+                state, candidate_terminal, candidate_executor, git=CandidateGit(), source_authority="candidate",
+            )
+            prepared = candidate.prepare("staging")
+            self.assertIsNotNone(prepared.specification_digest)
+            self.assertEqual(candidate.execute("staging", prepared.specification_digest).outcome, "succeeded")
+            candidate_history = candidate.read_retention_deployment_history("staging")
+            self.assertTrue(candidate_history.runtime_expected)
+            self.assertIsNone(candidate_history.recovery_image)
+            self.assertIsNone(candidate_history.in_flight_image)
+
+            accepted_terminal = FakeTerminal(approvals=[True] * 9)
+            accepted_executor, _, _ = self._executor(root / "accepted", terminal=accepted_terminal)
+            main = candidate_source_snapshot().main_revision
+            accepted = self._lifecycle_operator(
+                state, accepted_terminal, accepted_executor, git=FakeGit(revision=main),
+            )
+            prepared = accepted.prepare("staging")
+            self.assertIsNotNone(prepared.specification_digest)
+            self.assertEqual(accepted.execute("staging", prepared.specification_digest).outcome, "succeeded")
+            history = accepted.read_retention_deployment_history("staging")
+            self.assertTrue(history.runtime_expected)
+            self.assertIsNotNone(history.recovery_image)
+            self.assertEqual(history.recovery_image.source_authority, "accepted")
+            self.assertEqual(history.recovery_image.source_revision, main)
 
     def test_interruption_resumes_without_repeating_any_closed_mutation(self) -> None:
         @dataclass

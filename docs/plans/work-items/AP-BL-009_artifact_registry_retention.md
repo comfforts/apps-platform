@@ -1,6 +1,6 @@
 # AP-BL-009 · Operator-reviewed image retention
 
-Version 0.6 | **Status: Next work item. Preview planned.** Shared Edge and fixture deployment
+Version 0.7 | **Status: Next work item. Preview planned.** Shared Edge and fixture deployment
 previews and the standalone preview are implemented in the repository. Staging evidence remains
 planned.
 
@@ -46,7 +46,7 @@ level so a child manifest shared by multiple images cannot become an independent
 | The published or reused image and in-flight releases | Exact digest read back from publication or verified reuse and any readable pending deployment bindings for that package. |
 | Active traffic and tagged Cloud Run revisions | Observed service traffic and revision image digests for the in-scope Shared Edge service or complete fixture service inventory. Protect tagged revisions even when they serve zero percent of traffic. |
 | Reviewed rollback and recovery images | Existing reviewed Registration Generation, retained deployment or fixture records, and matching provider revision and image readback. Include retained fixture source tags still required by fixture detachment, destruction, or recovery. |
-| Still-eligible candidates | Exact Candidate Source and deployment or qualification bindings with corroborated image digests. An unclear candidate disposition protects the image or blocks eligibility. |
+| Still-eligible candidates | Exact Candidate Source and a current deployment, pending runtime, or current passing qualification binding with a corroborated digest. Incomplete readback of a required binding blocks eligibility. |
 | Dependent manifests | Registry manifest relationships for retained roots. An unresolved relationship blocks eligibility. |
 
 Use the full `project/location/repository/package@digest` as the key. Treat source tags as
@@ -118,12 +118,13 @@ manifest relationships. It reads tags through the separate package endpoint and 
 Cloud SDK account for authentication. Deterministic tests cover the REST reads and the session
 boundary. Repository update, untag, and image deletion operations are outside this interface.
 
-For Shared Edge, use the current and reviewed predecessor generation bindings, published successors
-still eligible for activation, the latest successful Accepted deployment for recovery, and retained
-Candidate deployment images. Keep Candidate history
-unless the same source and image succeeded as Accepted Source. Current qualification evidence pins
-its corroborated source and image independently. Recheck those facts together with the full registry
-inventory, including tag bindings. Private review records live under
+For Shared Edge, protect images used by the current and reviewed predecessor generations, published
+successors still eligible for activation, the in-flight deployment, and the latest successful
+Accepted deployment for recovery. Current passing qualification evidence pins its corroborated source
+and image independently. Completed Candidate deployment records corroborate prior runtime presence.
+A Candidate version with only a terminal deployment record enters the normal five-version ranking.
+Recheck the protection bindings together with the full registry inventory, including tag bindings.
+Private review records live under
 `environments/staging/retention-previews/shared-edge/` in the selected operator state directory.
 
 The fixture provider readback checks the configured fixture project's staging connection and the
@@ -186,6 +187,8 @@ standalone command would perform the approved deletion within that invocation.
 - Focused operator tests and `make check` pass. Cover package isolation, digest and upload-time
   ranking, shared manifests, protected overflow, Candidate and Accepted Source bindings, reuse,
   interruption, missing records, stale inventory, and HO acknowledgement or skip.
+- Shared Edge tests verify that terminal Candidate history contributes runtime presence while
+  current qualification, in-flight deployment, and Accepted recovery still protect their images.
 - Standalone CLI checks cover both package selections, review blocking, and the absence of a
   deployment executor. Fixture and Shared Edge tests cover protection without a publication for
   the initiating source.

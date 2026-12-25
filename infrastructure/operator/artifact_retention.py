@@ -101,9 +101,9 @@ class RetainedDeploymentImage:
 
 @dataclass(frozen=True, slots=True)
 class RetentionDeploymentHistory:
-    """Conservative candidate and accepted recovery pins and prior runtime presence."""
+    """Accepted recovery and in-flight image bindings, with prior runtime presence."""
 
-    images: tuple[RetainedDeploymentImage, ...]
+    recovery_image: RetainedDeploymentImage | None
     runtime_expected: bool
     progress_digest: str | None = None
     in_flight_image: RetainedDeploymentImage | None = None

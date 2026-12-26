@@ -43,6 +43,7 @@ from infrastructure.tools.terraform_setup import (
 if TYPE_CHECKING:
     from infrastructure.operator.artifact_retention import ArtifactRetentionCheckpoint, RetentionPreview
     from infrastructure.operator.deployment_provider import GcloudDeploymentProvider
+    from infrastructure.operator.image_source_bindings import ImageSourceBindingPlan
     from infrastructure.operator.local_deployment import OperatorSessionFacts
 
 
@@ -748,6 +749,19 @@ def _verified_image_provider(
     )
 
 
+def _verified_staging_image_session(state_root: Path, terminal: ConsoleTerminal) -> _VerifiedGcpSession:
+    """Open the verified staging Cloud SDK session for standalone image readback."""
+
+    executable_name = shutil.which("gcloud")
+    configured = os.environ.get("CLOUDSDK_CONFIG")
+    configuration = Path(configured).expanduser() if configured else Path.home() / ".config" / "gcloud"
+    return _verified_gcp_session(
+        ProfileGcp(Path(executable_name).resolve() if executable_name else None, configuration.resolve()),
+        state_root,
+        terminal,
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class SystemClock:
     def now(self) -> str:
@@ -1074,16 +1088,9 @@ def review_local_image_retention(
         return {name: RetentionPreview(name, blocker="RETENTION_ENVIRONMENT_UNSUPPORTED") for name in packages}
     project_root = project_root.resolve()
 
-    executable_name = shutil.which("gcloud")
-    configured = os.environ.get("CLOUDSDK_CONFIG")
-    configuration = Path(configured).expanduser() if configured else Path.home() / ".config" / "gcloud"
     terminal = ConsoleTerminal()
     try:
-        verified = _verified_gcp_session(
-            ProfileGcp(Path(executable_name).resolve() if executable_name else None, configuration.resolve()),
-            state_root,
-            terminal,
-        )
+        verified = _verified_staging_image_session(state_root, terminal)
     except RuntimeError as error:
         return {name: RetentionPreview(name, blocker=str(error)) for name in packages}
 
@@ -1114,6 +1121,44 @@ def review_local_image_retention(
 
     LocalRetentionReview(filesystem, terminal).review_batch(request, tuple(items.values()))
     return {name: item.preview for name, item in items.items()}
+
+
+def plan_local_image_source_bindings(
+    project_root: Path, state_root: Path, environment: str, package: str | None = None
+) -> dict[str, ImageSourceBindingPlan]:
+    """Plan the existing source bindings for one or both staging image packages."""
+
+    from infrastructure.operator.artifact_retention import RETENTION_PACKAGES
+    from infrastructure.operator.image_source_bindings import ImageSourceBindingPlan, plan_image_source_bindings
+    from infrastructure.operator.local_project_connections import LocalProjectConnectionStore
+
+    if package is not None and package not in RETENTION_PACKAGES:
+        return {package: ImageSourceBindingPlan(package, blocker="RETENTION_PACKAGE_UNSUPPORTED")}
+    packages = RETENTION_PACKAGES if package is None else (package,)
+    if environment != "staging":
+        return {name: ImageSourceBindingPlan(name, blocker="RETENTION_ENVIRONMENT_UNSUPPORTED") for name in packages}
+
+    try:
+        verified = _verified_staging_image_session(state_root, ConsoleTerminal())
+    except RuntimeError as error:
+        return {name: ImageSourceBindingPlan(name, blocker=str(error)) for name in packages}
+    project_root = project_root.resolve()
+    fixture_project = fixtures_project_id()
+    provider = _verified_image_provider(project_root, verified, fixture_project)
+    filesystem = LocalFilesystem(project_root, verified.state_root)
+    plans = {}
+    if "shared-edge" in packages:
+        plans["shared-edge"] = plan_image_source_bindings(
+            filesystem, provider.shared_edge_image_package, provider.read_shared_edge_registry,
+        )
+    if "fixture" in packages:
+        connections = LocalProjectConnectionStore(filesystem)
+        plans["fixture"] = plan_image_source_bindings(
+            filesystem,
+            provider.fixture_image_package,
+            lambda: provider.read_fixture_registry(connections.read_connection(environment, fixture_project)),
+        )
+    return plans
 
 
 def build_local_member_lifecycle(

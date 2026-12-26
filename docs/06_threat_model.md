@@ -1050,6 +1050,14 @@ records least-data evidence and grants no deletion authority (AP-TM-010 and AP-T
 [evaluation gate](05_evaluation_strategy.md#ap-eval-bl-009--operator-reviewed-image-retention-preview)
 separates deterministic coverage from staging readback.
 
+Before a staging cleanup run can temporarily disable immutability, capture source-to-digest
+mappings from verified immutable registries with independent readback and seed the durable
+binding store. A private baseline does not authorize tag changes. Publication must enforce the
+durable mapping even when a version or its tag has been deleted. Serialize the approved batch
+with concurrent publication and protection changes, record the restoration obligation before
+the toggle, and block further work until readback verifies the starting setting is restored.
+Production retains immutable tags.
+
 ## <u>Remaining implementation and security decisions</u>
 
 The following decisions must be approved by their owning later slice before the named evidence can

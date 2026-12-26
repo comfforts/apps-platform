@@ -524,6 +524,7 @@ remain documented.
 
 **Status: Planned.** The [work-item plan](plans/work-items/AP-BL-009_artifact_registry_retention.md)
 defines the preview-only rollout, delivery slices, and verification gates.
+The follow-on staging cleanup starts with a read-only source-binding baseline for both repositories.
 
 ### Problem
 
@@ -566,10 +567,12 @@ packages, with an optional single-package filter.
 Any later deletion-enabled rollout requires a separate scope decision and repository settings
 review. Artifact Registry blocks deletion of tagged versions while tag immutability is enabled.
 Keep the existing immutable-tag posture and the platform cleanup policy in dry run for the preview
-rollout. If deletion is authorized later, require the HO to confirm the exact digest and tag list
-in the post-publication checkpoint or standalone review. Revalidate the inventory and protections
-before deletion, and require fresh approval when they change. The same invocation performs the
-approved deletion. Declining cleanup lets deployment continue.
+rollout. Each future cleanup run targets one staging repository. The HO confirms up to ten exact
+digests and their tags. If the repository starts with immutable tags, temporarily disable
+immutability during that approved run and restore the starting setting even if deletion fails.
+An already-mutable repository needs no toggle. Revalidate the approved batch before deleting by
+digest and preserve the write-once source-to-digest records after deletion. Declining cleanup lets
+deployment continue. Production uses immutable tags.
 Approval follows the [operator mutation decision](adr/011-bind-interactive-mutation-to-one-verified-session.md).
 
 ### Preview completion evidence

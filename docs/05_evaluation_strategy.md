@@ -2042,6 +2042,19 @@ the command verifies one staging session without source admission, and no deploy
 is armed. Verify one acknowledgement prompt after all package results are displayed and a private
 decision per package.
 
+For the first staging cleanup slice, verify that the binding planner reads both immutable
+packages, emits a deterministic private baseline, and blocks changed mappings or an unexpected
+mutable repository. Production must block before authentication. These checks qualify only
+repository behavior. Durable seeding, temporary repository setting changes, restoration, and
+deletion require separate staging evidence.
+
+For the planned cleanup run, verify that HO approval binds at most ten exact digests and tags in
+one staging repository. Verify the starting tag setting, exercise both settings, and test
+restoration on partial deletion, interruption, an uncertain update response, and a failed first
+restoration attempt. Keep publishing and further cleanup blocked while restoration is pending.
+Verify that durable source-to-digest bindings survive image deletion and that production rejects
+the cleanup operation.
+
 After the implementation merges and the owner approves the staging journeys, verify each
 registry after publication or reuse and exact digest readback. Record the deployment and source
 references, exact package, retention counts and protection coverage, HO review outcome, and

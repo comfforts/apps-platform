@@ -26,6 +26,7 @@ from infrastructure.operator.destruction import DestructionLifecycle
 from infrastructure.operator.fixture_qualification import (
     FixtureQualificationLifecycle,
 )
+from infrastructure.operator.image_source_bindings import ImageSourceBindingPlan
 from infrastructure.operator.integration import (
     ApplicationIntegrationLifecycle,
     IntegrationBundleRequest,
@@ -47,6 +48,7 @@ from infrastructure.operator.local import (
     build_local_operator,
     build_local_project_lifecycle,
     build_local_qualification,
+    plan_local_image_source_bindings,
     review_local_image_retention,
 )
 from infrastructure.operator.local_handoffs import LocalApplicationHandoffs
@@ -58,6 +60,7 @@ from infrastructure.operator.qualification import QualificationLifecycle
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_STATE_DIRECTORY = PROJECT_ROOT / ".platform-operator"
+_IMAGE_READBACK_OPERATIONS = {"image-retention", "image-binding-plan"}
 _APPLICATION_INTEGRATION_CHECK_GUIDANCE = {
     "APPLICATION_PROJECT_CONNECTION_MISMATCH": (
         "the application project is not attached to the exact platform Shared VPC "
@@ -98,6 +101,7 @@ def _parser() -> argparse.ArgumentParser:
             "cancel",
             "deploy",
             "deploy-check",
+            "image-binding-plan",
             "image-retention",
             "detach",
             "outputs",
@@ -145,7 +149,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--retention-package",
         choices=RETENTION_PACKAGES,
-        help="limit image-retention to one staging package (omit to preview both)",
+        help="limit image retention or binding planning to one staging package (omit for both)",
     )
     parser.add_argument(
         "--preflight-mode",
@@ -455,7 +459,7 @@ def _trace_invocation(
     print(f"  operation: {arguments.operation}", file=sys.stderr)
     print(f"  environment: {arguments.environment}", file=sys.stderr)
     print(f"  state directory: {arguments.state_directory}", file=sys.stderr)
-    if arguments.operation == "image-retention":
+    if arguments.operation in _IMAGE_READBACK_OPERATIONS:
         packages = arguments.retention_package or ", ".join(RETENTION_PACKAGES)
         print(f"  retention packages: {packages}", file=sys.stderr)
     else:
@@ -495,6 +499,9 @@ def _main(
     retention_review: Callable[
         [Path, Path, str, str | None], dict[str, RetentionPreview]
     ] = review_local_image_retention,
+    image_binding_planner: Callable[
+        [Path, Path, str, str | None], dict[str, ImageSourceBindingPlan]
+    ] = plan_local_image_source_bindings,
     application_integration_check_factory: Callable[
         [Path, str], ApplicationIntegrationCheck
     ] = _default_application_integration_check_factory,
@@ -529,8 +536,8 @@ def _main(
     arguments = parser.parse_args(argv)
     if arguments.operation != "preflight" and arguments.preflight_mode != "operational":
         parser.error("--preflight-mode=development is valid only for preflight")
-    if arguments.operation != "image-retention" and arguments.retention_package is not None:
-        parser.error("--retention-package is valid only for image-retention")
+    if arguments.operation not in _IMAGE_READBACK_OPERATIONS and arguments.retention_package is not None:
+        parser.error("--retention-package is valid only for image-retention and image-binding-plan")
     selected_fixture = (
         str(_required(arguments, "application_id"))
         if arguments.operation
@@ -559,6 +566,31 @@ def _main(
         else:
             result = _retention_preview_report(previews[package])
         _print({"environment": arguments.environment, **result})
+        return 2 if blockers else 0
+
+    if arguments.operation == "image-binding-plan":
+        plans = image_binding_planner(
+            PROJECT_ROOT, arguments.state_directory, arguments.environment, arguments.retention_package,
+        )
+        blockers = sorted({plan.blocker for plan in plans.values() if plan.blocker})
+        _print(
+            {
+                "blockers": blockers,
+                "environment": arguments.environment,
+                "outcome": "blocked" if blockers else "planned",
+                "packages": {
+                    name: {
+                        "blockers": [plan.blocker] if plan.blocker else [],
+                        "outcome": "blocked" if plan.blocker else "planned",
+                        "package": plan.package,
+                        "binding_count": plan.binding_count,
+                        "plan_digest": plan.digest,
+                        "plan_path": plan.path,
+                    }
+                    for name, plan in plans.items()
+                },
+            }
+        )
         return 2 if blockers else 0
 
     if arguments.operation in {
@@ -1629,6 +1661,9 @@ def main(
     retention_review: Callable[
         [Path, Path, str, str | None], dict[str, RetentionPreview]
     ] = review_local_image_retention,
+    image_binding_planner: Callable[
+        [Path, Path, str, str | None], dict[str, ImageSourceBindingPlan]
+    ] = plan_local_image_source_bindings,
     application_integration_check_factory: Callable[
         [Path, str], ApplicationIntegrationCheck
     ] = _default_application_integration_check_factory,
@@ -1666,6 +1701,7 @@ def main(
             preflight_factory=preflight_factory,
             deployment_check_factory=deployment_check_factory,
             retention_review=retention_review,
+            image_binding_planner=image_binding_planner,
             application_integration_check_factory=application_integration_check_factory,
             application_handoff_factory=application_handoff_factory,
             integration_factory=integration_factory,
@@ -1694,7 +1730,7 @@ def main(
             "operation": operation,
             "outcome": "failed",
         }
-        if operation != "image-retention":
+        if operation not in _IMAGE_READBACK_OPERATIONS:
             report["source_authority"] = _option_value(arguments, "--source-authority", "accepted")
         _print(report)
         return 2

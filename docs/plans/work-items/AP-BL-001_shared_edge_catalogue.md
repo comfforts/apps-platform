@@ -1,7 +1,7 @@
 # AP-BL-001 · Responsive Shared Edge catalogue
 
-Version 0.3 | **Status: Planned · next work item.** The owner selected the Shared Edge prototype
-and its desktop and mobile layouts. This plan includes
+Version 0.4 | **Status: In progress · slice 1 implemented locally.** The owner selected the Shared
+Edge prototype and its desktop and mobile layouts. This plan includes
 [AP-BL-002](#slice-3--deployment-context-indicator-ap-bl-002) as a separate deployment-context
 slice. AP-M10 remains the next planned milestone.
 
@@ -23,11 +23,11 @@ slice. AP-M10 remains the next planned milestone.
 Review each slice before starting its successor. The
 [shared staging verification](#shared-staging-verification) follows all three slices.
 
-| Order | Slice | Completion check |
-| ---: | --- | --- |
-| 1 | [Server-rendered catalogue](#slice-1--server-rendered-catalogue) | The root shows six cards per desktop row and three per mobile row. Listed applications, access labels, and canonical links work with JavaScript disabled. |
-| 2 | [Expandable cards](#slice-2--expandable-cards) | One card expands at a time. Desktop uses three columns with content-driven height, and mobile uses two columns and two rows. Keyboard operation and focus restoration work in both layouts. |
-| 3 | [Deployment context indicator (AP-BL-002)](#slice-3--deployment-context-indicator-ap-bl-002) | The completed catalogue header displays the context verified for the running revision. Deterministic checks cover the three allowed labels and reject invalid contexts. |
+| Order | Slice | Status | Completion check |
+| ---: | --- | --- | --- |
+| 1 | [Server-rendered catalogue](#slice-1--server-rendered-catalogue) | Implemented locally | The root shows six cards per desktop row and three per mobile row. Listed applications, access labels, and canonical links work with JavaScript disabled. |
+| 2 | [Expandable cards](#slice-2--expandable-cards) | Planned | One card expands at a time. Desktop uses three columns with content-driven height, and mobile uses two columns and two rows. Keyboard operation and focus restoration work in both layouts. |
+| 3 | [Deployment context indicator (AP-BL-002)](#slice-3--deployment-context-indicator-ap-bl-002) | Planned | The completed catalogue header displays the context verified for the running revision. Deterministic checks cover the three allowed labels and reject invalid contexts. |
 
 ## Outcome and layout
 
@@ -80,10 +80,13 @@ or provider records by using only the existing projection.
 
 ### Slice 1 · Server-rendered catalogue
 
-Replace the plain list at `/` with semantic card markup, access labels, and an empty state using
-the existing public projection. Use responsive CSS for the compact layouts and serve the
-stylesheet at an exact path within the reserved namespace. Verify the root response policy and
-that each card has one canonical **Open app** link.
+The root `/` renders semantic cards, Admission Mode labels, and an empty state from the existing
+public projection. Each card has one canonical **Open app** link. The compact stylesheet uses
+the `64rem` breakpoint and is packaged in the current Shared Edge image. The runtime serves it at
+the exact `/_platform/catalogue/<content-digest>.css` path. The HTML retains its `no-store`
+response policy and works when the stylesheet is unavailable. The
+[Shared Edge runtime tests](../../../tests/test_edge_runtime.py) cover these behaviors without
+contacting a provider.
 
 ### Slice 2 · Expandable cards
 

@@ -8,6 +8,7 @@
 !contracts/schemas/**
 !edge/
 !edge/*.py
+!edge/catalogue.css
 !fixtures/
 !fixtures/*.py
 !infrastructure/

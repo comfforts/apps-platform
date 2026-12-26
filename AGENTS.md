@@ -106,7 +106,7 @@ documentation. [docs/README.md](docs/README.md) is the canonical router to that 
   interfaces are already reserved.
 - Follow the completed and next work in the [implementation dashboard](docs/plans/README.md).
   Use the owning plan for its delivery sequence.
-- Always ask for approval before creating a new branch or switching to a different branch.
+- Obtain the repository owner's explicit approval before creating a branch or switching branches.
 
 ## Verification and handoff
 

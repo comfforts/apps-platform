@@ -110,6 +110,8 @@ class LiveRuntimeTest(unittest.TestCase):
         self.assertFalse(logger.propagate)
 
     def test_shared_edge_image_starts_only_the_live_factory_as_nonroot(self) -> None:
+        """Keep the image's startup, source allowlist, and packaged runtime bounded."""
+
         dockerfile = (
             PROJECT_ROOT / "infrastructure/images/shared-edge/Dockerfile"
         ).read_text(encoding="utf-8")
@@ -153,12 +155,13 @@ class LiveRuntimeTest(unittest.TestCase):
             "!contracts/validation.py",
             "!contracts/schemas/**",
             "!edge/*.py",
+            "!edge/catalogue.css",
             "!infrastructure/__init__.py",
             "!infrastructure/member_directory.py",
             "!infrastructure/images/shared-edge/Dockerfile",
             "!infrastructure/images/shared-edge/cloudbuild.yaml",
         ):
-            self.assertIn(allowed, upload_allowlist)
+            self.assertIn(allowed, upload_allowlist.splitlines())
         for prohibited in (".platform-operator", ".git/", ".env", "credentials"):
             self.assertNotIn(f"!{prohibited}", upload_allowlist)
 

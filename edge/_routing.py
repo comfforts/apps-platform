@@ -1,4 +1,4 @@
-"""Catalogue projection and registered routing for one compiled generation."""
+"""Render catalogue cards and select registered routes from one compiled generation."""
 
 from __future__ import annotations
 
@@ -9,6 +9,11 @@ from typing import Any, Protocol
 from ._attachments import ResolvedAttachment
 
 MAX_PATH_BYTES = 4_096
+CATALOGUE_ADMISSION_LABELS = {
+    "public": "Public",
+    "authenticated": "Sign-in required",
+    "restricted": "Members only",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -244,8 +249,17 @@ def route_admission_policy(
     return policies[0] if len(policies) == 1 else None
 
 
-def render_catalogue(configuration: dict[str, Any]) -> bytes:
-    """Render the active catalogue as bounded, escaped HTML."""
+def render_catalogue(
+    configuration: dict[str, Any],
+    *,
+    stylesheet_path: str | None,
+) -> bytes:
+    """Render the bound generation's public catalogue as escaped UTF-8 HTML.
+
+    Keep canonical links and admission labels in the document, including when
+    there is no stylesheet. Omit entries that disagree with the generation's
+    active routes or admission policies. No request or session data is used.
+    """
 
     active_routes = _active_application_routes(configuration)
     entries: list[str] = []
@@ -259,17 +273,41 @@ def render_catalogue(configuration: dict[str, Any]) -> bytes:
             != item["admission_mode"]
         ):
             continue
-        route = html.escape(item["route_prefix"], quote=True)
-        title = html.escape(item["title"], quote=True)
-        summary = html.escape(item["summary"], quote=True)
-        admission = html.escape(item["admission_mode"], quote=True)
-        entries.append(
-            f'<li><a href="{route}">{title}</a><p>{summary}</p>'
-            f'<span data-admission="{admission}">{admission}</span></li>'
+        route = html.escape(item["route_prefix"])
+        title = html.escape(item["title"])
+        summary = html.escape(item["summary"])
+        admission = html.escape(item["admission_mode"])
+        label = CATALOGUE_ADMISSION_LABELS[item["admission_mode"]]
+        initials = html.escape(
+            "".join(word[0] for word in item["title"].split()[:2]).upper()
         )
+        entries.append(
+            f'<li class="catalogue-card" data-admission="{admission}">'
+            f'<span class="catalogue-card-mark" aria-hidden="true">{initials}</span>'
+            f'<h2>{title}</h2><p class="catalogue-summary">{summary}</p>'
+            '<div class="catalogue-card-footer">'
+            f'<span class="catalogue-badge">{label}</span>'
+            f'<a href="{route}" aria-label="Open app — {title}">Open app</a>'
+            "</div></li>"
+        )
+    stylesheet = ""
+    if stylesheet_path is not None:
+        stylesheet = f'<link rel="stylesheet" href="{html.escape(stylesheet_path)}">'
+    count = len(entries)
+    count_text = ""
+    if count:
+        count_label = "1 listed application" if count == 1 else f"{count} listed applications"
+        count_text = f'<p class="catalogue-count">{count_label}</p>'
+        catalogue = f'<ul class="catalogue-grid" role="list">{"".join(entries)}</ul>'
+    else:
+        catalogue = '<p class="catalogue-empty">No applications are listed.</p>'
     return (
-        '<!doctype html><html><head><meta charset="utf-8">'
-        "<title>Comfforts Apps</title></head><body><main>"
-        f"<h1>Applications</h1><ul>{''.join(entries)}</ul>"
-        "</main></body></html>\n"
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f"<title>Comfforts Apps</title>{stylesheet}</head><body>"
+        '<header class="site-header"><div class="catalogue-container site-brand">'
+        '<span class="site-mark" aria-hidden="true"></span>Comfforts Apps'
+        '</div></header><main class="catalogue-container catalogue-main">'
+        '<div class="catalogue-heading"><h1>Applications</h1>'
+        f"{count_text}</div>{catalogue}</main></body></html>\n"
     ).encode("utf-8")

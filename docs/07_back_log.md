@@ -23,18 +23,16 @@ model, evaluation strategy, implementation plan, and an owner-approved delivery 
 
 ## <u>AP-BL-001 · Feature-rich catalogue experience</u>
 
-**Status: Planned · next work item.** The first release uses the
+**Status: In progress · next work item.** The first release uses the
 [responsive Shared Edge catalogue plan](plans/work-items/AP-BL-001_shared_edge_catalogue.md).
 It captures the agreed desktop and mobile layouts and includes the deployment-context indicator
 from [AP-BL-002](#ap-bl-002) as a separate slice.
 
 ### Problem
 
-The current root catalogue is intentionally a small, server-rendered public projection of the
-active Registration Generation. It provides a safe application list and links, but it is not
-designed as a polished product surface. As the number and variety of applications grow, operators
-and visitors may need a more discoverable, accessible, branded, and informative catalogue without
-adding catalogue concerns to the Shared Edge routing runtime.
+The original root catalogue presents a small, server-rendered public projection of the active
+Registration Generation. As the number and variety of applications grow, operators and visitors
+need a more discoverable and accessible catalogue within the Shared Edge's routing boundary.
 
 ### Longer-term product and architecture options
 

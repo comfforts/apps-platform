@@ -2,8 +2,8 @@
 
 ## Current implementation status
 
-- **Next work item:** [AP-BL-001 · Responsive Shared Edge catalogue](plans/work-items/AP-BL-001_shared_edge_catalogue.md),
-  including the AP-BL-002 deployment-context indicator as a separate slice.
+- **Next work item:** [AP-BL-001 · Responsive Shared Edge catalogue](plans/work-items/AP-BL-001_shared_edge_catalogue.md).
+  The server-rendered catalogue slice is implemented locally.
 - **Completed work item:** [AP-BL-009 · Operator-reviewed image retention](plans/work-items/AP-BL-009_artifact_registry_retention.md).
   Both staging registry previews passed on Accepted Source revision `934b2d8`.
 - **Completed milestone:** [AP-M9 · Operator-driven environment lifecycle](plans/M9_interactive_platform_lifecycle.md).

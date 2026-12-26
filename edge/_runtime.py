@@ -1,8 +1,9 @@
 """ASGI construction and request enforcement for the Shared Edge.
 
-The process binds one immutable compiled generation at startup, serves platform
-catalogue/identity/status endpoints, selects one registered application route,
-and forwards admitted HTTP or WebSocket requests through injected adapters.
+The process binds one immutable compiled generation and the packaged catalogue
+stylesheet at startup. It serves platform catalogue, identity, and status
+endpoints, selects one registered application route, and forwards admitted HTTP
+or WebSocket requests through injected adapters.
 Version 1 keeps its predecessor embedded-member behavior.  Version 2 applies
 explicit Identity Delivery and performs one exact current-visitor lookup for
 restricted admission.  Provider failures collapse to bounded responses and
@@ -16,7 +17,9 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
+from hashlib import sha256
 import json
+from pathlib import Path
 import re
 from typing import Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit
@@ -110,6 +113,11 @@ LOGOUT_PATH = "/_platform/logout"
 STATUS_PATH = "/_platform/status"
 MEMBER_VERIFY_PATH = "/_platform/member/verify"
 MEMBER_QUALIFICATION_PATH = "/_platform/member/qualification"
+CATALOGUE_STYLESHEET_FILE = Path(__file__).with_name("catalogue.css")
+CATALOGUE_CONTENT_SECURITY_POLICY = (
+    "default-src 'none'; style-src 'self'; base-uri 'none'; "
+    "frame-ancestors 'none'; form-action 'none'"
+)
 SESSION_LIFETIME_SECONDS = 8 * 60 * 60
 FLOW_LIFETIME_SECONDS = 10 * 60
 MAX_QUERY_BYTES = 2_048
@@ -634,8 +642,15 @@ def create_app(
     runtime_configuration: RuntimeConfiguration,
     adapters: RuntimeAdapters,
 ) -> ASGIApp:
-    """Create the ASGI application without opening a socket or performing I/O."""
+    """Compose the bounded ASGI pipeline without opening a socket or performing I/O.
+
+    Startup binds the configured generation and reads the catalogue stylesheet
+    once. Provider access uses the injected adapters. A missing stylesheet
+    leaves a usable HTML catalogue.
+    """
     active_generation: LoadedGeneration | None = None
+    catalogue_stylesheet: bytes | None = None
+    catalogue_stylesheet_path: str | None = None
     health = AdapterHealthRegistry(
         {
             "application_proxy": adapters.application_proxy is not None,
@@ -653,9 +668,9 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: Starlette):
-        """Load and retain the exact immutable generation once at process startup."""
+        """Bind the immutable generation and its process-local presentation at startup."""
 
-        nonlocal active_generation
+        nonlocal active_generation, catalogue_stylesheet, catalogue_stylesheet_path
         binding = runtime_configuration._generation_binding()
         if binding is not None and active_generation is None:
             if adapters.generation_source is None:
@@ -669,6 +684,14 @@ def create_app(
                 health.observe("generation_source", available=False)
                 raise RuntimeError(f"generation startup failed: {error.code}") from None
             health.observe("generation_source", available=True)
+        if catalogue_stylesheet is None:
+            try:
+                catalogue_stylesheet = CATALOGUE_STYLESHEET_FILE.read_bytes()
+            except OSError:
+                catalogue_stylesheet = b""
+            if catalogue_stylesheet:
+                revision = sha256(catalogue_stylesheet).hexdigest()
+                catalogue_stylesheet_path = f"/_platform/catalogue/{revision}.css"
         yield
 
     async def unavailable(request: Request) -> Response:
@@ -723,7 +746,7 @@ def create_app(
         if path in {LOGIN_PATH, CALLBACK_PATH, LOGOUT_PATH, MEMBER_VERIFY_PATH}:
             if request.method != "GET":
                 return _closed_response(405, "method not allowed")
-        if path in {"/", "/.well-known/jwks.json"}:
+        if path in {"/", "/.well-known/jwks.json", catalogue_stylesheet_path}:
             if request.method not in {"GET", "HEAD"}:
                 return _closed_response(405, "method not allowed")
 
@@ -1040,8 +1063,25 @@ def create_app(
 
         if path == "/":
             return HTMLResponse(
-                render_catalogue(active_generation.configuration),
-                headers={"Cache-Control": "no-store"},
+                render_catalogue(
+                    active_generation.configuration,
+                    stylesheet_path=catalogue_stylesheet_path,
+                ),
+                headers={
+                    "Cache-Control": "no-store",
+                    "Content-Security-Policy": CATALOGUE_CONTENT_SECURITY_POLICY,
+                    "X-Content-Type-Options": "nosniff",
+                },
+            )
+        if catalogue_stylesheet is not None and path == catalogue_stylesheet_path:
+            return Response(
+                b"" if request.method == "HEAD" else catalogue_stylesheet,
+                media_type="text/css",
+                headers={
+                    "Cache-Control": "public, max-age=31536000, immutable",
+                    "Content-Length": str(len(catalogue_stylesheet)),
+                    "X-Content-Type-Options": "nosniff",
+                },
             )
         if is_reserved_path(active_generation.configuration, path):
             return _closed_response(404, "not found")

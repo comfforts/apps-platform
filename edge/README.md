@@ -66,7 +66,8 @@ Public and authenticated Version 2 routes do not consult the member directory.
 
 | Path | Behavior |
 | --- | --- |
-| `/` | Render the active application catalogue from the bound generation. |
+| `/` | Render the active application catalogue as server-rendered cards from the bound generation. |
+| `/_platform/catalogue/<content-digest>.css` | Serve the one stylesheet packaged in the Shared Edge image at the exact path linked by the catalogue. |
 | `/_platform/login` | Start a bounded Google OIDC authorization-code flow with PKCE. |
 | `/_platform/auth/callback` | Validate the callback and create an opaque server-side Platform Session. |
 | `/_platform/logout` | Delete the current Platform Session and clear its cookie. |
@@ -77,6 +78,15 @@ Public and authenticated Version 2 routes do not consult the member directory.
 
 Unknown reserved paths return `404`. Suspended and retired application routes retain their route
 reservation but return their lifecycle-specific closed response instead of reaching an attachment.
+
+The catalogue lists active applications from the generation's public projection. Cards display
+their name, summary, Admission Mode label, and one canonical **Open app** link. The stylesheet
+uses six columns at widths of `64rem` and above and three below. Its URL is versioned by the
+content's SHA-256 digest. The edge reads the packaged stylesheet once at startup and serves it
+only for GET and HEAD. If the stylesheet is unavailable, the HTML remains usable by itself. The
+HTML is served with `Cache-Control: no-store` and a Content Security Policy limited to same-origin
+styles, with base URLs and framing blocked. The stylesheet is included by the Cloud Build source
+allowlist and the image's existing `COPY edge`.
 
 ## Admission and identity delivery
 

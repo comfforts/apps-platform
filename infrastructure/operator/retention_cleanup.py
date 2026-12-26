@@ -255,8 +255,9 @@ class StagingImageRetentionCleanup:
         """Run an approved batch or report a bounded reason before or after a write.
 
         The caller supplies the expected package from the verified staging session.
-        Presentation and approvals precede backend access. An initially mutable
-        repository requires deletion approval only and keeps its original setting.
+        Presentation and approvals precede backend access. Announce restoration
+        when re-enabling immutability. An initially mutable repository requires
+        deletion approval only and keeps its original setting.
         """
 
         if request.environment != "staging":
@@ -276,12 +277,12 @@ class StagingImageRetentionCleanup:
             for target in batch.targets
         ]
         try:
-            terminal.write("\n".join(["Approve deletion of this exact batch?", *targets, f"Type {batch.approval}"]))
+            terminal.write("\n".join(["Approve deletion of this exact batch?", *targets, "", f'Type "{batch.approval}"']))
             if not terminal.confirm_exact("", batch.approval):
                 return ImageCleanupResult("declined")
             if batch.initially_immutable:
                 approval = f"disable immutability {repository}"
-                terminal.write(f"Temporarily disable tag immutability for {repository}? Type {approval}")
+                terminal.write(f'Temporarily disable tag immutability for {repository}?\n\nType "{approval}"')
                 if not terminal.confirm_exact("", approval):
                     return ImageCleanupResult("declined")
         except (EOFError, KeyboardInterrupt, OperatorInterrupted):
@@ -291,7 +292,7 @@ class StagingImageRetentionCleanup:
         ran_batch = False
         try:
             with self._backend.acquire(batch) as session:
-                result = self._execute_approved(session, batch)
+                result = self._execute_approved(session, batch, terminal)
                 ran_batch = True
         except _CLEANUP_FAILURES as error:
             code = str(error)
@@ -321,8 +322,10 @@ class StagingImageRetentionCleanup:
             raise CleanupBackendError
         session.verify_source_bindings(batch)
 
-    def _execute_approved(self, session: CleanupSession, batch: CleanupBatch) -> ImageCleanupResult:
-        """Verify the guarded batch and always attempt to restore a possibly changed setting."""
+    def _execute_approved(
+        self, session: CleanupSession, batch: CleanupBatch, terminal: OperatorTerminal,
+    ) -> ImageCleanupResult:
+        """Verify the guarded batch, then announce and attempt any required restoration."""
 
         try:
             if session.read_immutability() is not batch.initially_immutable:
@@ -378,6 +381,13 @@ class StagingImageRetentionCleanup:
             blocker = "RETENTION_CLEANUP_INTERRUPTED"
             uncertain = True
         finally:
+            if batch.initially_immutable:
+                repository = batch.package.rsplit("/", 1)[0]
+                try:
+                    terminal.write(f"Enabling immutability {repository}")
+                except (OSError, *_INTERRUPTIONS):
+                    # Restore even if the terminal disconnects or is interrupted.
+                    pass
             final_setting, restored, restore_uncertain = self._restore(
                 session, batch.initially_immutable, preserve_obligation=uncertain,
             )

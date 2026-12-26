@@ -206,6 +206,8 @@ class RegistryCoordinationTest(unittest.TestCase):
         self.assertEqual(write.call_count, 2)
         self.assertEqual(store.read().lock, RegistryLock())
     def test_abandoned_cleanup_recovers_only_the_original_settings_in_either_registry(self):
+        """Require generation-bound approval and verify restored immutable tags in either repository."""
+
         for package in _PACKAGES:
             with self.subTest(package=package):
                 store = _MemoryStore()
@@ -227,7 +229,9 @@ class RegistryCoordinationTest(unittest.TestCase):
                 terminal.confirm_exact.return_value = True
                 settings.lose_response = True
                 self.assertEqual(later.recover(terminal, settings), RegistryRecoveryResult("recovered", package, immutable_tags=True))
-                terminal.confirm_exact.assert_called_with("", f"recover staging registry lock {before.generation}")
+                approval = f"recover staging registry lock {before.generation}"
+                terminal.confirm_exact.assert_called_with("", approval)
+                self.assertTrue(terminal.write.call_args.args[0].endswith(f'\n\nType "{approval}"'))
                 self.assertEqual(settings.events, [("read", package), ("enable", package), ("read", package)])
                 self.assertEqual(store.read().lock, RegistryLock())
                 self.assertTrue(all(settings.immutable.values()))

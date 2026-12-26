@@ -159,16 +159,34 @@ class RetentionCleanupTest(unittest.TestCase):
         self.assertIs(result.final_immutable_tags, True)
         self.assertIn(f"{_EDGE}@{self.first}", self.events[0][1])
         self.assertIn("source-" + f"{1:040x}", self.events[0][1])
-        self.assertRegex(self.events[1][1], r"^delete [0-9a-f]{64}$")
-        self.assertEqual(self.events[3], ("prompt", f"disable immutability {_EDGE.rsplit('/', 1)[0]}"))
+        deletion_phrase = self.events[1][1]
+        self.assertRegex(deletion_phrase, r"^delete [0-9a-f]{64}$")
+        self.assertTrue(self.events[0][1].endswith(f'\n\nType "{deletion_phrase}"'))
+        repository = _EDGE.rsplit("/", 1)[0]
+        disable_phrase = f"disable immutability {repository}"
+        self.assertEqual(self.events[2:4], [
+            ("display", f'Temporarily disable tag immutability for {repository}?\n\nType "{disable_phrase}"'),
+            ("prompt", disable_phrase),
+        ])
         bindings = ("verify-bindings", tuple(item.image.tags for item in self.preview.proposed_removals))
         self.assertEqual(self.events[4:], [
             ("acquire", _EDGE), ("read", True), ("preview", True), bindings, ("arm-recovery",),
             ("set", False), ("read", False), ("preview", False), bindings,
             ("delete", self.first), ("verify-delete", self.first),
             ("delete", self.second), ("verify-delete", self.second),
+            ("display", f"Enabling immutability {repository}"),
             ("set", True), ("read", True), ("finish-recovery",), ("close", False),
         ])
+
+    def test_terminal_output_failure_does_not_prevent_restoration(self):
+        """Restore and verify the original tag setting even if the status message cannot print."""
+
+        terminal = _Terminal(self.events, (True, True))
+        with patch.object(terminal, "write", side_effect=[None, None, BrokenPipeError()]):
+            result = self.gate.execute(_REQUEST, self.preview, _EDGE, terminal)
+        self.assertEqual(result.outcome, "deleted")
+        self.assertIs(result.final_immutable_tags, True)
+        self.assertFalse(self.repo.restoration_pending)
 
     def test_declined_or_interrupted_approval_leaves_backend_closed(self):
         """Require both confirmations and treat EOF as a declined approval."""

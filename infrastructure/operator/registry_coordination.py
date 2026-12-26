@@ -382,8 +382,8 @@ class StagingRegistryCoordinator:
             action = "Restore immutable tags and release" if previous.restore_immutability else "Release"
             terminal.write(
                 f"{action} the abandoned {previous.operation} lock for {package}.\n"
-                "Verify the original operator and any submitted provider operations have stopped.\n"
-                f"Type {approval}"
+                "Verify the original operator and any submitted provider operations have stopped.\n\n"
+                f'Type "{approval}"'
             )
             try:
                 if not terminal.confirm_exact("", approval):

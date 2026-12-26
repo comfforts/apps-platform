@@ -126,13 +126,15 @@ to establish image protection. The fixture review uses the existing dedicated pr
 The command uses the same protection checks and approvals as both deployment commands. It
 displays every selected package before asking for approval. For each eligible batch, it prints a
 typed deletion phrase bound to the exact digests and tags. If the repository has immutable tags
-enabled, it then asks for a second typed approval to disable them temporarily. Press Enter at
-either prompt to leave that batch untouched. When there are no eligible batches, one optional
+enabled, it then asks for a second typed approval to disable them temporarily. Each phrase
+appears in quotes on its own line. Enter the text inside the quotes, or press Enter to
+leave that batch untouched. When there are no eligible batches, one optional
 acknowledgement covers the completed previews.
 
 After approval, the operator rechecks the batch under the shared lock, deletes up to ten exact
 versions, waits for provider completion, and verifies the versions and their approved tags are
-absent. It verifies the original tag setting before continuing. If recovery is required, it
+absent. The operator names the repository when re-enabling immutability and verifies the
+original tag setting before continuing. If recovery is required, it
 stops before the next repository or deployment stage. The standalone result exits with status
 2 for a blocker. Verified deletion outcomes live in the private
 `environments/staging/retention-cleanup/` directory.
@@ -168,7 +170,7 @@ operator process has stopped and that any provider work it submitted has reached
 state. Use the verified staging Cloud SDK session and the same private
 operator state directory, which supplies the fixture project connection if needed.
 
-The command shows the recorded package and asks for typed approval tied to the current lock
+The command shows the recorded package and a quoted approval phrase tied to the current lock
 generation. It restores and verifies immutable tags when the record contains a restoration
 obligation. An abandoned publication or protected workflow without a restoration obligation
 needs only a lock release once its submitted provider work has stopped. Images already removed

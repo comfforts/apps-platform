@@ -6,14 +6,17 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from contracts.lifecycle import canonical_lifecycle_bytes, lifecycle_digest
 from infrastructure.operator.artifact_registry import ArtifactRegistryInventory
 from infrastructure.operator.artifact_retention import ProtectionReason, RegistryImage, RetentionRequest
 from infrastructure.operator.cloud_run_retention import RetentionRevision, RetentionService, RetentionTraffic
 from infrastructure.operator.deployment_provider import FixtureRuntimeReadback
+from infrastructure.operator.deployment_image_bindings import read_fixture_image_bindings
 from infrastructure.operator.fixture_lifecycle import (
     FixtureApplicationDeployRequest,
+    FixtureCommandError,
     FixtureImageReadback,
     fixture_runtime_targets,
 )
@@ -115,7 +118,9 @@ class _Terminal:
 class _State:
     """Compose the production retention coordinator with real private readers and fake cloud."""
 
-    def __init__(self, directory: str) -> None:
+    def __init__(self, directory: str, *, use_deployment_bindings: bool = False) -> None:
+        """Build fixture test state with an optional production history reader."""
+
         self.filesystem = LocalFilesystem(Path.cwd(), Path(directory))
         self.provider = _Provider()
         self.terminal = _Terminal()
@@ -126,7 +131,13 @@ class _State:
         self.review = LocalFixtureArtifactRetention(
             _PROJECT, self.provider, _Connections(), self.generations, self.generations_provider,
             self.handoffs, self.store, self.filesystem, self.terminal,
+            read_image_bindings=self.read_bindings if use_deployment_bindings else None,
         )
+
+    def read_bindings(self):
+        """Read fixture publications from the same evidence used by guarded publication."""
+
+        return read_fixture_image_bindings(self.filesystem, _PACKAGE)
 
     def publish_generation(self, number: int, active: tuple[str, ...]) -> None:
         """Publish and close a generation with exactly the fixture references listed."""
@@ -339,6 +350,39 @@ class LocalFixtureArtifactRetentionTests(unittest.TestCase):
             self.assertEqual(recorded["decision"], "skipped")
             self.assertEqual(recorded["specification_digest"], _digest(99))
             self.assertEqual(state.terminal.prompts, [""])
+
+    def test_fixture_preview_reads_preserved_publication_and_keeps_unbound_images(self) -> None:
+        """Use verified fixture publication evidence even without a completed deployment."""
+
+        with TemporaryDirectory() as directory:
+            state = _State(directory, use_deployment_bindings=True)
+            state.publish_generation(1, ())
+            request = replace(
+                _request(1), source_revision=_source(1), image=FixtureImageReadback(f"{_PACKAGE}@{_digest(1)}", _source(1)),
+            )
+            state.review.review(request, _digest(99))
+            bindings = state.read_bindings()
+            bindings.verify_publication(_source(1), f"{_PACKAGE}@{_digest(1)}")
+            with self.assertRaisesRegex(ValueError, "^IMAGE_SOURCE_BINDING_TAG_MISSING$"):
+                bindings.verify_publication(_source(1), None)
+            preview = state.review.preview_package("staging")
+            self.assertEqual([item.image.digest for item in preview.proposed_removals], [_digest(1)])
+            self.assertIn((_digest(2), "missing source binding"), [
+                (item.image.digest, item.reason) for item in preview.retained_by_source_binding
+            ])
+            path = next(Path(directory).glob("environments/staging/retention-previews/fixture/fixture-public/*.json"))
+            path.write_bytes(path.read_bytes() + b" ")
+            self.assertEqual(state.review.preview_package("staging").blocker, "RETENTION_SOURCE_BINDING_HISTORY_INVALID")
+
+    def test_required_fixture_image_evidence_fails_closed_before_apply(self) -> None:
+        """Return a fixture blocker if the existing deployment evidence cannot be saved."""
+
+        with TemporaryDirectory() as directory:
+            state = _State(directory)
+            state.publish_generation(1, ())
+            with patch.object(state.filesystem, "write_state", side_effect=OSError):
+                with self.assertRaisesRegex(FixtureCommandError, "^RETENTION_FIXTURE_IMAGE_EVIDENCE_WRITE_FAILED$"):
+                    state.review.review(_request(1), _digest(99))
 
     def test_incomplete_multi_attachment_and_changed_inventory_block_preview(self) -> None:
         """Suppress proposals when the API target is absent or the registry changes."""

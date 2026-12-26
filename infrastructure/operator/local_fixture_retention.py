@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 import re
 from typing import Any
@@ -19,7 +20,8 @@ from infrastructure.operator.artifact_retention import (
     retention_image_digest,
 )
 from infrastructure.operator.deployment_provider import FixtureRuntimeReadback, GcloudDeploymentProvider
-from infrastructure.operator.fixture_lifecycle import FixtureApplicationDeployRequest, fixture_runtime_targets
+from infrastructure.operator.deployment_image_bindings import DeploymentImageBindings
+from infrastructure.operator.fixture_lifecycle import FixtureApplicationDeployRequest, FixtureCommandError, fixture_runtime_targets
 from infrastructure.operator.fixture_qualification import FixtureQualificationTarget
 from infrastructure.operator.integration import ApplicationProjectConnection, ApplicationProjectConnectionReader
 from infrastructure.operator.local_application_handoff import LocalApplicationHandoffStore
@@ -74,6 +76,8 @@ class LocalFixtureArtifactRetention:
         handoff_store: LocalApplicationHandoffStore,
         filesystem: FilesystemAdapter,
         terminal: OperatorTerminal,
+        *,
+        read_image_bindings: Callable[[], DeploymentImageBindings] | None = None,
     ) -> None:
         """Bind the fixture project, retained records, and optional review output."""
 
@@ -87,6 +91,7 @@ class LocalFixtureArtifactRetention:
         self._filesystem = filesystem
         self._fixture_evidence = LocalFixtureQualificationEvidence(filesystem)
         self._reviewer = LocalRetentionReview(filesystem, terminal)
+        self._read_image_bindings = read_image_bindings
 
     def _connection(self, environment: str, bundle: dict[str, Any] | None) -> ApplicationProjectConnection:
         """Read the dedicated project connection and verify the bundle when deploying."""
@@ -379,6 +384,7 @@ class LocalFixtureArtifactRetention:
                 digest = retention_image_digest(package, review.image_reference)
             connection = self._connection(review.environment, bundle)
             inventory = self._provider.read_fixture_registry(connection)
+            bindings = self._read_image_bindings() if self._read_image_bindings else None
             covered = self._snapshot(connection, bundle)
             if inventory.package != package:
                 raise ValueError("RETENTION_REGISTRY_SCOPE_MISMATCH")
@@ -386,6 +392,7 @@ class LocalFixtureArtifactRetention:
                 self._connection(review.environment, bundle) != connection
                 or self._provider.read_fixture_registry(connection) != inventory
                 or self._snapshot(connection, bundle) != covered
+                or (self._read_image_bindings is not None and self._read_image_bindings() != bindings)
             ):
                 raise ValueError("RETENTION_READBACK_CHANGED")
             if digest is not None and not any(
@@ -395,20 +402,25 @@ class LocalFixtureArtifactRetention:
             return calculate_retention_preview(
                 package, digest, inventory.images, self._protections(covered, inventory),
                 immutable_tags=inventory.immutable_tags,
+                removal_binding_blocker=bindings.removal_blocker if bindings is not None else None,
             )
         except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
             return blocked_retention_preview(package, error)
 
     def review(self, request: FixtureApplicationDeployRequest, specification_digest: str) -> None:
-        """Show the fixture preview and record the review outside deployment and qualification state."""
+        """Show the fixture preview and preserve exact image evidence before Terraform."""
 
         review = RetentionRequest(
             request.environment, request.source_authority, request.source_revision,
             specification_digest, request.image.reference, request.application_id,
         )
-        self._reviewer.review(
-            review, lambda: self.preview(request), subject="Fixture suite", namespace=f"fixture/{request.application_id}",
-        )
+        try:
+            self._reviewer.review(
+                review, lambda: self.preview(request), subject="Fixture suite",
+                namespace=f"fixture/{request.application_id}", require_image_evidence=True,
+            )
+        except ValueError as error:
+            raise FixtureCommandError(str(error)) from error
 
     def preview_package(self, environment: str) -> RetentionPreview:
         """Read the whole fixture package without an application deployment request."""

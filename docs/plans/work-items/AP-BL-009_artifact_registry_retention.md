@@ -1,9 +1,10 @@
 # AP-BL-009 · Operator-reviewed image retention
 
-Version 0.12 | **Status: Next work item. Preview planned.** Shared Edge and fixture deployment
-previews and the standalone preview are implemented in the repository. Staging cleanup
-implementation has started with the read-only source-binding baseline. Staging evidence remains
-planned.
+Version 0.16 | **Status: Next work item. Staging cleanup in repository development.** Shared Edge
+and fixture previews use deployment-history bindings. Both staging publishers guard source
+tags using existing deployment evidence and verified immutable registry inventory. The
+standalone cleanup sequence is exercised with a guarded provider fake. Live cleanup and
+staging evidence remain planned.
 
 The owner selected `feat/artifact-registry-retention` for all AP-BL-009 implementation and
 documentation changes targeting `main`. Review the checkpoints in order on that branch and obtain
@@ -19,8 +20,11 @@ entry and evidence requirements.
 
 ## Outcome and scope
 
-Show the Human Operator (HO) a read-only retention preview after publication or reuse and exact
-digest readback. The platform deployment reviews `app-platform-images/shared-edge` in the selected
+The deployment command publishes a new image or reuses an existing one, then verifies its
+digest in Artifact Registry. It shows the Human Operator (HO) a read-only preview of the image
+versions to keep and any proposed removals.
+
+The platform deployment reviews `app-platform-images/shared-edge` in the selected
 platform project. A fixture deployment reviews `app-platform-images/fixture` in the verified
 fixture project. The fixture preview checks the shared package against references from every
 fixture deployment, including both attachments of `fixture-multi-attachment`. Real application
@@ -73,7 +77,6 @@ records agree that it has no deployment to protect.
 | `make platform-deploy ENVIRONMENT=staging SOURCE_AUTHORITY=<accepted-or-candidate>` | Implemented preview for `shared-edge` after image publication or verified reuse, before the next provider mutation. |
 | `make fixture-deploy ENVIRONMENT=staging SOURCE_AUTHORITY=<accepted-or-candidate> APPLICATION_ID=<fixture> INTEGRATION_BUNDLE=<path>` | Implemented preview for `fixture` after image readback, before planning the fixture's Application State. Use the command's normal fixture-project inputs. |
 | `make platform-image-retention ENVIRONMENT=staging` | Review both staging packages in one verified operator session. Set `RETENTION_PACKAGE=shared-edge` or `RETENTION_PACKAGE=fixture` to review one. |
-| `make platform-image-binding-plan ENVIRONMENT=staging` | Capture the exact source-to-digest baseline for both immutable staging packages. Use the same package selector to plan one. This writes only private local plans. |
 | `make platform-deploy-check ENVIRONMENT=staging` | Keep the existing readiness rehearsal. The preview hook belongs to the deploy path once a digest has been verified. |
 | `make operator-check` and `make check` | Run deterministic retention and operator-flow checks with injected readback fakes. |
 
@@ -87,7 +90,8 @@ exits with status 2 if either package is blocked. The rollout grants preview aut
 | --- | --- |
 | `infrastructure/operator/artifact_retention.py` | Calculate one package preview from normalized registry inventory and protection facts. Own ranking, manifest closure, overflow, and classification. Keep this calculation deterministic. |
 | `infrastructure/operator/artifact_registry.py` | Read and normalize paginated Artifact Registry inventory and tag bindings. Verify repository ownership and policy around the read. |
-| `infrastructure/operator/image_source_bindings.py` | Recheck immutable source-tag mappings and record canonical private migration plans keyed by digest. |
+| `infrastructure/operator/deployment_image_bindings.py` | Validate existing fixture image evidence and index exact source-to-digest mappings from both Source Authorities. Apply the same binding checks to publication and removal proposals. |
+| `infrastructure/operator/retention_cleanup.py` | Bind two typed approvals to the selected staging package and execute one exact batch under a guarded repository session. Verify deletion and restoration, and signal when restoration is pending. |
 | `infrastructure/operator/cloud_run_retention.py` | Verify exact staging service readback and normalize traffic, revision identity, and resolved digests. |
 | `infrastructure/operator/local_artifact_retention.py` | Coordinate the read-only provider and lifecycle reads, validate exact package and source bindings, check consistency, and display the result through the existing operator terminal. Keep provider response parsing and local record details behind this interface. |
 | `infrastructure/operator/local_fixture_retention.py` | Corroborate fixture-suite runtime, deployment requests, accepted handoffs, reviewed generations, and separate qualification records. Reuse the shared calculator and review output. |
@@ -190,27 +194,60 @@ standalone command would execute the batch in the same invocation. If both repos
 selected, complete and verify the restoration for the first before opening the next approved run.
 Production uses immutable tags. Keep native registry cleanup in dry run.
 
+### Source bindings from existing deployment records
+
+Reuse the existing private deployment evidence for both staging packages. For Shared Edge, read
+the current progress and retained terminal snapshots with a verified `image-publish` result.
+For fixtures, use the exact post-publication image readback in existing fixture deployment
+review evidence. The fixture handoff request supplies the source revision and target. The
+fixture operator saves and rereads the existing review record before Terraform starts so the
+binding survives a later failure or interruption. Older images whose records lack a verified
+digest stay out of the batch.
+
+Cleanup compares fresh Artifact Registry inventory directly with the same protected deployment
+history that publishing consults, including after an image is deleted. Each proposed digest needs
+a verified deployment-history binding, including an image with no current tags. Match every
+`source-<SHA>` tag on a proposed image by fully qualified
+package, source revision, and exact digest. Reconcile Candidate and Accepted records for the same
+package and source tag. A record with a verified publication can supply the binding even if a
+later deployment stage failed. Apply the runtime protection rules independently.
+
+Retain any image with a missing, conflicting, or mismatched source binding and display its reason.
+Select up to ten of the oldest eligible images after that filter. Other eligible images in the
+package may proceed when the required inventory and protection readbacks are complete. An
+unreadable or incomplete required package-level readback blocks the batch. Before a publisher
+can build, it must verify immutable repository posture and read the source tag from complete
+registry inventory. It can reuse an existing tag that agrees with history or build the first tag
+for an unused source. If history records a digest and the tag is absent, the operator stops
+before Cloud Build. Preserve the existing deployment records for as long as the binding must be
+enforced.
+
+### Approved batch and recovery
+
 1. Read the selected repository's starting tag setting, exact image digests and tags, and current
-   protection records. Require matching durable source-to-digest bindings for every source tag
-   in the proposed batch. Show the exact batch for typed HO approval.
-2. Serialize the approved batch with publication and other operations that can change tag
-   mappings or protected digests. Recheck the starting setting and the approved batch before
-   making changes. If either differs, require fresh approval.
+   protection records. Filter out images with missing or conflicting bindings. Show the exact
+   remaining batch for typed HO deletion approval. If the reviewed repository has immutable
+   tags enabled, ask the HO for separate typed approval to temporarily disable immutability
+   for that repository.
+2. Once all required approvals are granted, serialize the batch with publication and other
+   operations that can change tag mappings or protected digests. Recheck the starting setting
+   and exact batch. Revalidate the source-to-digest bindings from deployment history before
+   making changes. If the reviewed scope changes, require fresh approval.
 3. If immutability was enabled at the start, record the restoration obligation and arm the
    recovery action before disabling it. Verify the changed setting. A repository that started
    mutable needs no toggle. Recheck protections and exact tag bindings before deleting by digest.
+   Verify each deletion by reading the exact version and confirming its absence.
    If the proposed batch changes, close the run and restore any changed setting before requesting
    fresh approval. [Repository update API](https://docs.cloud.google.com/artifact-registry/docs/reference/rest/v1/projects.locations.repositories/patch) ·
    [Version deletion API](https://docs.cloud.google.com/artifact-registry/docs/reference/rest/v1/projects.locations.repositories.packages.versions/delete)
 4. Restore the starting setting even if deletion fails, times out, or is interrupted. If the
    disable request has an uncertain outcome, attempt restoration and verify readback. A separately
-   authorized recovery action must be able to restore the setting after a process crash. If
-   restoration cannot yet be verified, keep publishing and cleanup blocked for that repository
-   and report restoration pending.
-5. Record the deletion outcome by digest and the verified final repository setting. Keep the
-   durable source-to-digest records after deletion. If a source tag is recreated, it must resolve
-   to the originally recorded digest. Recalculate future batches from fresh readback and obtain
-   fresh approval for any remaining items.
+   authorized recovery action restores and verifies only the repository's starting tag
+   immutability setting after a process crash. Images and tags already deleted stay deleted.
+   If restoration cannot yet be verified, keep publishing and cleanup blocked for that
+   repository and report restoration pending.
+5. Record the verified deletion outcome by digest and the final repository setting. After a
+   crash, any further deletion starts with fresh inventory and fresh HO approval.
 
 ## Staging cleanup implementation slices
 
@@ -220,14 +257,15 @@ deletion have their own external-operation gates.
 
 | Slice | Scope and verification |
 | --- | --- |
-| 1. Source-binding baseline | Implemented. Plan both staging packages from two matching readbacks under the existing immutable-tag policy. Write the fully qualified package and ordered source-to-digest mappings to a content-addressed private plan. Conflicts or changed observations block the affected package. |
-| 2. Durable bindings and guarded publication | Planned. Seed a protected write-once store from a freshly revalidated baseline while tags are immutable. Bind builds to package, source revision, and exact digest. Retain the binding after image deletion. Prevent direct publisher paths that could move source tags, and exercise competing builds and attempted tag recreation. Review any change to the publication permission boundary under ADR-011. |
-| 3. Temporary tag setting and recovery | Planned. Verify the starting setting and allow the approved staging operation to toggle and restore only the selected repository's immutability field. Verify restoration after a failed or interrupted run, including uncertain mutation responses. Leave native cleanup in dry run and preserve production immutability. |
-| 4. HO-approved cleanup | Planned. Reuse the preview to select at most ten oldest eligible versions. Keep active, in-flight, rollback, recovery, qualified release, Candidate qualification, and required fixture digests protected. Bind typed approval to the exact batch, delete exact versions, preserve source bindings, and verify each result and the restored setting. |
+| 1. Deployment-history bindings and guarded publication | Implemented in the repository. Both staging publishers and previews use verified deployment records. Publication requires immutable registry inventory and fails closed for conflicting bindings or a missing previously bound tag. Verify the common history and guard across all authorized publishers before enabling live cleanup under ADR-011. |
+| 2. Temporary tag setting and recovery | Repository sequence implemented against a guarded provider fake. The execution sequence arms recovery before toggling, verifies the disable and restore writes, and attempts restoration after failure or interruption. The shared guard, independent settings-only crash recovery, and live settings adapter are pending. |
+| 3. HO-approved cleanup | The standalone execution sequence binds typed approval to the exact batch and requires a second approval to disable immutability. Deterministic checks cover both package selections, revalidation and source-binding checks, exact deletion readback, and deferring the next repository while restoration is pending. The live mutation adapter and post-publication execution hook are pending. |
 
-The baseline uses the existing staging Cloud SDK session and project scope. It creates a private
-plan under `environments/staging/image-binding-plans/`. That plan is an input to a future seeding
-review. It carries no Cloud Storage publication or deletion approval.
+The live standalone and deployment commands continue to offer preview acknowledgement. Live
+cleanup requires the same protected history across all authorized publishing and cleanup
+sessions, a guard shared with operations that change protected references, and independently
+authorized recovery of the repository setting.
+Keep native registry cleanup in dry run and production tags immutable.
 
 ## Ordered slices
 

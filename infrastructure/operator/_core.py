@@ -1317,6 +1317,60 @@ class LifecycleOperator:
                 outputs[(stage_id, str(output["name"]))] = str(output["value"])
         return closed, outputs
 
+    def _retained_terminal_deployments(
+        self, environment: str
+    ) -> tuple[tuple[dict[str, Any], dict[str, Any]], ...]:
+        """Load each terminal progress snapshot with its verified deployment specification."""
+
+        directory = f"{self._state_directory(environment)}/progress"
+        retained = []
+        for path in self._adapters.filesystem.list_state(directory, suffix=".final.v1.json"):
+            value = self._read_json_state(path)
+            if value is None:
+                raise ValueError("retained deployment record is missing")
+            digest = value.get("specification_digest")
+            if (
+                not isinstance(digest, str)
+                or re.fullmatch(r"sha256:[0-9a-f]{64}", digest) is None
+                or path != self._terminal_progress_path(environment, digest)
+            ):
+                raise ValueError("retained deployment record binding mismatch")
+            specification = self._load_specification(environment, digest)
+            progress = self._normalize_progress(value, environment)
+            if (
+                progress is None
+                or not self._valid_progress(progress, environment, specification["workflow"])
+                or validate_lifecycle_material(progress)
+                or progress["status"] not in _REPLACEABLE_PROGRESS
+                or progress["source_revision"] != specification["source"]["revision"]
+            ):
+                raise ValueError("retained deployment record is invalid")
+            retained.append((progress, specification))
+        return tuple(retained)
+
+    def read_image_publication_history(self, environment: str) -> tuple[RetainedDeploymentImage, ...]:
+        """Read closed image stages from current and retained Shared Edge deployments.
+
+        A closed publication remains evidence when a later stage fails or when
+        it was run from Candidate Source. First publication may have empty history.
+        """
+
+        current = self._load_progress(environment)
+        deployments = self._retained_terminal_deployments(environment)
+        if current is not None:
+            specification = self._load_specification(environment, current["specification_digest"])
+            if current["source_revision"] != specification["source"]["revision"]:
+                raise ValueError("current deployment record binding mismatch")
+            deployments = ((current, specification), *deployments)
+        records = set()
+        for progress, specification in deployments:
+            _, outputs = self._closed_outputs(progress)
+            image = outputs.get(_RETENTION_IMAGE_OUTPUT)
+            if image is not None:
+                source = specification["source"]
+                records.add(RetainedDeploymentImage(source["authority"], source["revision"], image))
+        return tuple(sorted(records))
+
     def read_retention_deployment_history(
         self, environment: str, progress_digest: str | None = None
     ) -> RetentionDeploymentHistory:
@@ -1345,31 +1399,10 @@ class LifecycleOperator:
                 raise ValueError("RETENTION_DEPLOYMENT_SOURCE_MISMATCH")
             in_flight = RetainedDeploymentImage(source["authority"], source["revision"], current_image)
         runtime_expected = "shared-edge" in closed
-        directory = f"{self._state_directory(environment)}/progress"
         recovery_image = None
         qualified = read_qualified_release_images(self._adapters.filesystem, environment)
         qualified_images: dict[str, RetainedDeploymentImage] = {}
-        for path in self._adapters.filesystem.list_state(directory, suffix=".final.v1.json"):
-            value = self._read_json_state(path)
-            if value is None:
-                raise ValueError("retained deployment record is missing")
-            digest = value.get("specification_digest")
-            if (
-                not isinstance(digest, str)
-                or re.fullmatch(r"sha256:[0-9a-f]{64}", digest) is None
-                or path != self._terminal_progress_path(environment, digest)
-            ):
-                raise ValueError("retained deployment record binding mismatch")
-            specification = self._load_specification(environment, digest)
-            progress = self._normalize_progress(value, environment)
-            if (
-                progress is None
-                or not self._valid_progress(progress, environment, specification["workflow"])
-                or validate_lifecycle_material(progress)
-                or progress["status"] not in _REPLACEABLE_PROGRESS
-                or progress["source_revision"] != specification["source"]["revision"]
-            ):
-                raise ValueError("retained deployment record is invalid")
+        for progress, specification in self._retained_terminal_deployments(environment):
             closed, outputs = self._closed_outputs(progress)
             runtime_expected = runtime_expected or "shared-edge" in closed
             image = outputs.get(_RETENTION_IMAGE_OUTPUT)
@@ -1381,7 +1414,8 @@ class LifecycleOperator:
             if len(qualified_images) < _RETAINED_QUALIFIED_RELEASES:
                 image_digest = image.rsplit("@", 1)[-1]
                 release = QualifiedReleaseImage(
-                    binding.source_revision, specification["profile_digest"], digest, _digest(progress), image_digest,
+                    binding.source_revision, specification["profile_digest"], progress["specification_digest"],
+                    _digest(progress), image_digest,
                 )
                 if release in qualified:
                     qualified_images.setdefault(image_digest, binding)

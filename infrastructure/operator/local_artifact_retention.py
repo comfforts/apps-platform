@@ -25,6 +25,7 @@ from infrastructure.operator.artifact_retention import (
     retention_image_digest,
 )
 from infrastructure.operator.cloud_run_retention import RetentionRevision, RetentionService
+from infrastructure.operator.deployment_image_bindings import DeploymentImageBindings
 from infrastructure.operator.local_generation import ProviderGenerationBinding, RetentionGenerationBindings
 from infrastructure.operator.qualification import read_current_retention_qualification
 
@@ -66,6 +67,8 @@ class LocalArtifactRetention:
         generation_bindings: Callable[[str], RetentionGenerationBindings],
         filesystem: FilesystemAdapter,
         terminal: OperatorTerminal,
+        *,
+        read_image_bindings: Callable[[], DeploymentImageBindings] | None = None,
     ) -> None:
         """Bind the preview to its exact package and injected readback boundaries."""
 
@@ -76,6 +79,7 @@ class LocalArtifactRetention:
         self._generation_bindings = generation_bindings
         self._filesystem = filesystem
         self._reviewer = LocalRetentionReview(filesystem, terminal)
+        self._read_image_bindings = read_image_bindings
 
     def _qualification_pin(
         self, environment: str, authority: str
@@ -210,10 +214,15 @@ class LocalArtifactRetention:
                 current = retention_image_digest(self._package, request.image_reference)
                 deployed_image = RetainedDeploymentImage(authority, revision, request.image_reference)
             inventory = self._registry()
+            bindings = self._read_image_bindings() if self._read_image_bindings else None
             coverage = self._snapshot(request.environment, read_history)
             if inventory.package != self._package:
                 raise ValueError("RETENTION_REGISTRY_SCOPE_MISMATCH")
-            if self._registry() != inventory or self._snapshot(request.environment, read_history) != coverage:
+            if (
+                self._registry() != inventory
+                or self._snapshot(request.environment, read_history) != coverage
+                or (self._read_image_bindings is not None and self._read_image_bindings() != bindings)
+            ):
                 raise ValueError("RETENTION_READBACK_CHANGED")
             if deployed_image is not None:
                 tags = {tag: image.digest for image in inventory.images for tag in image.tags}
@@ -221,6 +230,7 @@ class LocalArtifactRetention:
             return calculate_retention_preview(
                 self._package, current, inventory.images, self._protections(coverage, inventory),
                 immutable_tags=inventory.immutable_tags,
+                removal_binding_blocker=bindings.removal_blocker if bindings is not None else None,
             )
         except (OSError, ValueError, RuntimeError) as error:
             return blocked_retention_preview(self._package, error)
@@ -299,6 +309,7 @@ class LocalRetentionReview:
         *,
         subject: str,
         namespace: str,
+        require_image_evidence: bool = False,
     ) -> RetentionPreview:
         """Review one deployment checkpoint and return its package preview."""
 
@@ -306,17 +317,26 @@ class LocalRetentionReview:
             result = preview()
         except KeyboardInterrupt:
             raise OperatorInterrupted from None
-        self.review_batch(request, (RetentionReviewItem(result, subject, namespace),))
+        self.review_batch(
+            request, (RetentionReviewItem(result, subject, namespace),), require_image_evidence=require_image_evidence,
+        )
         return result
 
-    def review_batch(self, request: RetentionRequest, items: Sequence[RetentionReviewItem]) -> None:
-        """Display all package results, then record one acknowledgement across the completed previews."""
+    def review_batch(
+        self, request: RetentionRequest, items: Sequence[RetentionReviewItem], *, acknowledge: bool = True,
+        require_image_evidence: bool = False,
+    ) -> None:
+        """Display all results and record the preview, with optional shared acknowledgement.
+
+        An execution caller requests its own exact approvals after this read-only
+        review. Preview evidence never grants deletion authority.
+        """
 
         try:
             for item in items:
                 self._display(item.preview, item.subject)
             decision = "skipped"
-            if any(not item.preview.blocker for item in items):
+            if acknowledge and any(not item.preview.blocker for item in items):
                 self._terminal.write("Acknowledge the read-only retention preview? [y/N]")
                 try:
                     if self._terminal.confirm(""):
@@ -325,7 +345,10 @@ class LocalRetentionReview:
                     pass
             for item in items:
                 package_decision = "blocked" if item.preview.blocker else decision
-                self._record(request, item.preview, package_decision, item.namespace)
+                self._record(
+                    request, item.preview, package_decision, item.namespace,
+                    require_image_evidence=require_image_evidence,
+                )
         except KeyboardInterrupt:
             raise OperatorInterrupted from None
 
@@ -344,6 +367,8 @@ class LocalRetentionReview:
                 groups["Keep (recent versions)"] = list(result.retained_recent)
             if result.retained_for_later:
                 groups["Retained (later removal batch)"] = list(result.retained_for_later)
+            for retained in result.retained_by_source_binding:
+                groups.setdefault(f"Retained ({retained.reason})", []).append(retained.image)
             for proposal in result.proposed_removals:
                 restriction = "blocked by immutable tags" if proposal.blocked_by_immutable_tags else "preview only"
                 groups.setdefault(f"Proposed removal ({restriction})", []).append(proposal.image)
@@ -356,11 +381,14 @@ class LocalRetentionReview:
         self._terminal.write("\n".join(lines))
 
     def _record(
-        self, request: RetentionRequest, preview: RetentionPreview, decision: str, namespace: str
+        self, request: RetentionRequest, preview: RetentionPreview, decision: str, namespace: str,
+        *, require_image_evidence: bool,
     ) -> None:
-        """Record least-data, content-addressed preview evidence without moving any pointer."""
+        """Save content-addressed preview evidence and verify required fixture image results."""
 
         if preview.blocker == "RETENTION_REQUEST_INVALID":
+            if require_image_evidence:
+                raise ValueError("RETENTION_FIXTURE_IMAGE_EVIDENCE_INVALID")
             return
         current_digest = None
         if request.image_reference is not None:
@@ -368,6 +396,15 @@ class LocalRetentionReview:
                 current_digest = retention_image_digest(preview.package, request.image_reference)
             except ValueError:
                 pass
+        if require_image_evidence and (
+            current_digest is None
+            or request.source_authority not in {"accepted", "candidate"}
+            or not _SOURCE.fullmatch(request.source_revision or "")
+            or not _DIGEST.fullmatch(request.specification_digest or "")
+            or not request.application_id
+            or preview.blocker in {"RETENTION_SOURCE_TAG_MISMATCH", "RETENTION_REGISTRY_SCOPE_MISMATCH"}
+        ):
+            raise ValueError("RETENTION_FIXTURE_IMAGE_EVIDENCE_INVALID")
         evidence = {
             "environment": request.environment,
             "source_authority": request.source_authority,
@@ -383,6 +420,9 @@ class LocalRetentionReview:
             ],
             "retained_recent": [image.digest for image in preview.retained_recent],
             "retained_for_later": [image.digest for image in preview.retained_for_later],
+            "retained_by_source_binding": [
+                {"digest": item.image.digest, "reason": item.reason} for item in preview.retained_by_source_binding
+            ],
             "proposed": [
                 {"digest": item.image.digest, "blocked_by_immutable_tags": item.blocked_by_immutable_tags}
                 for item in preview.proposed_removals
@@ -393,10 +433,12 @@ class LocalRetentionReview:
             evidence["application_id"] = request.application_id
         payload = json.dumps(evidence, sort_keys=True, separators=(",", ":")).encode() + b"\n"
         digest = hashlib.sha256(payload).hexdigest()
+        path = f"environments/{request.environment}/retention-previews/{namespace}/{digest}.v1.json"
         try:
-            self._filesystem.write_state(
-                f"environments/{request.environment}/retention-previews/{namespace}/{digest}.v1.json",
-                payload, replace=False,
-            )
-        except (OSError, ValueError):
+            self._filesystem.write_state(path, payload, replace=False)
+            if require_image_evidence and self._filesystem.read_state(path) != payload:
+                raise ValueError("fixture image evidence readback mismatch")
+        except (OSError, ValueError) as error:
+            if require_image_evidence:
+                raise ValueError("RETENTION_FIXTURE_IMAGE_EVIDENCE_WRITE_FAILED") from error
             self._terminal.write("Retention preview evidence could not be recorded.")

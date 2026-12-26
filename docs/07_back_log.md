@@ -524,7 +524,8 @@ remain documented.
 
 **Status: Planned.** The [work-item plan](plans/work-items/AP-BL-009_artifact_registry_retention.md)
 defines the preview-only rollout, delivery slices, and verification gates.
-The follow-on staging cleanup starts with a read-only source-binding baseline for both repositories.
+The follow-on staging cleanup compares fresh registry inventory with source-to-digest bindings
+in the existing deployment records for both repositories.
 
 ### Problem
 
@@ -570,9 +571,11 @@ Keep the existing immutable-tag posture and the platform cleanup policy in dry r
 rollout. Each future cleanup run targets one staging repository. The HO confirms up to ten exact
 digests and their tags. If the repository starts with immutable tags, temporarily disable
 immutability during that approved run and restore the starting setting even if deletion fails.
-An already-mutable repository needs no toggle. Revalidate the approved batch before deleting by
-digest and preserve the write-once source-to-digest records after deletion. Declining cleanup lets
-deployment continue. Production uses immutable tags.
+An already-mutable repository needs no toggle. Keep images with missing or conflicting
+source-to-digest bindings out of the batch. Revalidate the approved batch against the retained
+deployment records before deleting by digest and use the same records when recreating a source
+tag. Crash recovery restores and verifies only the starting tag setting. Images already deleted
+stay deleted. Declining cleanup lets deployment continue. Production uses immutable tags.
 Approval follows the [operator mutation decision](adr/011-bind-interactive-mutation-to-one-verified-session.md).
 
 ### Preview completion evidence

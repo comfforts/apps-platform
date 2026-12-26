@@ -7,9 +7,11 @@ from infrastructure.operator.artifact_retention import (
     ImageProtection,
     ProtectionReason,
     RegistryImage,
+    RetainedDeploymentImage,
     RetentionPreview,
     calculate_retention_preview,
 )
+from infrastructure.operator.deployment_image_bindings import DeploymentImageBindings
 
 
 _PACKAGE = "us-central1-docker.pkg.dev/test-project/app-platform-images/shared-edge"
@@ -44,6 +46,41 @@ def _image(
 
 class ArtifactRetentionTests(unittest.TestCase):
     """Exercise package scoping, version ranking, and fail-closed output."""
+
+    def test_source_bindings_filter_batch_and_keep_unverified_image_manifests(self) -> None:
+        """Keep missing or conflicting excess images and take the ten oldest eligible ones."""
+
+        def source(version: int) -> str:
+            return f"{version:040x}"
+
+        records = [
+            RetainedDeploymentImage("accepted", source(version), f"{_PACKAGE}@{_digest(version)}")
+            for version in range(2, 20)
+            if version != 4
+        ]
+        records.extend((
+            RetainedDeploymentImage("candidate", source(2), f"{_PACKAGE}@{_digest(40)}"),
+            RetainedDeploymentImage("accepted", source(4), f"{_PACKAGE}@{_digest(41)}"),
+        ))
+        bindings = DeploymentImageBindings(_PACKAGE, records)
+        images = [_image(version, tags=(f"source-{source(version)}",)) for version in range(1, 20)]
+        images[0] = _image(1, children=(20,))
+        images[2] = _image(3)
+        images.append(_image(20))
+
+        preview = calculate_retention_preview(
+            _PACKAGE, None, images, (), immutable_tags=True, removal_binding_blocker=bindings.removal_blocker,
+        )
+
+        self.assertEqual([row.image.digest for row in preview.proposed_removals], [
+            _digest(version) for version in (3, *range(5, 14))
+        ])
+        self.assertEqual([(row.image.digest, row.reason) for row in preview.retained_by_source_binding], [
+            (_digest(1), "missing source binding"),
+            (_digest(2), "conflicting source binding"),
+            (_digest(4), "mismatched source binding"),
+        ])
+        self.assertEqual([row.image.digest for row in preview.protected_manifests], [_digest(20)])
 
     def test_protected_versions_consume_slots_before_recency(self) -> None:
         """Keep older protected digests before filling the remaining slots."""

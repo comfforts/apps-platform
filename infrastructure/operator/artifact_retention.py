@@ -12,7 +12,7 @@ from typing import Protocol
 
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 _VERSION_TARGET = 5
-_REMOVAL_BATCH_SIZE = 10
+RETENTION_BATCH_SIZE = 10
 RETENTION_PACKAGES = ("shared-edge", "fixture")
 
 
@@ -141,8 +141,26 @@ class RemovalProposal:
 
 
 @dataclass(frozen=True)
+class BindingRetainedImage:
+    """An otherwise excess image kept because its source binding cannot be verified."""
+
+    image: RegistryImage
+    reason: str
+
+
+@dataclass(frozen=True)
+class ImageCleanupResult:
+    """An execution outcome with verified deletions and final repository readback."""
+
+    outcome: str
+    blocker: str | None = None
+    deleted_digests: tuple[str, ...] = ()
+    final_immutable_tags: bool | None = None
+
+
+@dataclass(frozen=True)
 class RetentionPreview:
-    """A package preview, or a stable blocker with no inventory classifications."""
+    """A package preview and any separate execution outcome for that batch."""
 
     package: str
     protected_versions: tuple[ProtectedImage, ...] = ()
@@ -155,6 +173,9 @@ class RetentionPreview:
     latest_version_count: int = 0
     latest_retained_count: int = 0
     older_protected_count: int = 0
+    immutable_tags: bool | None = None
+    cleanup: ImageCleanupResult | None = None
+    retained_by_source_binding: tuple[BindingRetainedImage, ...] = ()
 
 
 class _InvalidInventory(ValueError):
@@ -195,12 +216,14 @@ def calculate_retention_preview(
     protections: Iterable[ImageProtection],
     *,
     immutable_tags: bool,
+    removal_binding_blocker: Callable[[RegistryImage], str | None] | None = None,
 ) -> RetentionPreview:
     """Classify one package using complete, normalized inventory and protection facts.
 
     Count distinct deployable digests toward five, including protected versions first.
     Fill the remaining slots with the newest versions by upload time. Propose the
-    ten oldest excess versions and retain the rest for a later run. Break timestamp
+    ten oldest binding-eligible excess versions. Keep excess versions with
+    unverified bindings and defer the rest until a later run. Break timestamp
     ties by ascending digest and keep child manifests of all retained versions outside
     the deployable count. Conflicting inventory, cross-package references, missing
     protected images, or an unresolved manifest graph block all proposals. The caller
@@ -247,10 +270,19 @@ def calculate_retention_preview(
     latest_retained_count = sum(image.digest in reasons or image.digest in recent_digests for image in latest)
     older_protected_count = protected_count - sum(image.digest in reasons for image in latest)
     excess = sorted(unprotected[recent_slots:], key=lambda image: (image.uploaded_at_ns, image.digest))
-    removal_batch = excess[:_REMOVAL_BATCH_SIZE]
-    retained_for_later = tuple(excess[_REMOVAL_BATCH_SIZE:])
+    eligible: list[RegistryImage] = []
+    retained_by_source_binding: list[BindingRetainedImage] = []
+    for image in excess:
+        reason = removal_binding_blocker(image) if removal_binding_blocker is not None else None
+        if reason:
+            retained_by_source_binding.append(BindingRetainedImage(image, reason))
+        else:
+            eligible.append(image)
+    removal_batch = eligible[:RETENTION_BATCH_SIZE]
+    retained_for_later = tuple(eligible[RETENTION_BATCH_SIZE:])
 
     retained_digests = recent_digests | {image.digest for image in retained_for_later}
+    retained_digests.update(item.image.digest for item in retained_by_source_binding)
     for digest in reversed(dependency_order):
         if digest in reasons or digest in retained_digests:
             for child in dependencies[digest]:
@@ -278,4 +310,6 @@ def calculate_retention_preview(
         latest_version_count=len(latest),
         latest_retained_count=latest_retained_count,
         older_protected_count=older_protected_count,
+        immutable_tags=immutable_tags,
+        retained_by_source_binding=tuple(retained_by_source_binding),
     )

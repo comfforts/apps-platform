@@ -240,10 +240,8 @@ class ContractSchemaTest(unittest.TestCase):
         self.assertNotIn("--source-authority", retention_recipe)
         self.assertNotRegex(makefile, r"(?m)^RETENTION_PACKAGE\s*[:?+]?=")
         self.assertIn('$(if $(RETENTION_PACKAGE),--retention-package "$(RETENTION_PACKAGE)")', retention_recipe)
-        binding_recipe = makefile.split("platform-image-binding-plan:\n", 1)[1].splitlines()[0]
-        self.assertIn("-m infrastructure.operator image-binding-plan", binding_recipe)
-        self.assertNotIn("--source-authority", binding_recipe)
-        self.assertEqual(makefile.count("PYTHONDONTWRITEBYTECODE=1"), 39)
+        self.assertNotIn("platform-image-binding-plan:", makefile)
+        self.assertEqual(makefile.count("PYTHONDONTWRITEBYTECODE=1"), 38)
 
     def test_contract_layer_runs_from_an_extracted_project_copy(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:

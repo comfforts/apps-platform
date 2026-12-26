@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import stat
 import subprocess
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Callable, Protocol
 
 import httpx
 
@@ -23,6 +23,7 @@ from infrastructure.operator.cloud_run_retention import (
     read_cloud_run_retention_revision,
     read_cloud_run_retention_service,
 )
+from infrastructure.operator.deployment_image_bindings import DeploymentImageBindings
 from infrastructure.operator.diagnostics import capture_private_command_failure
 from infrastructure.operator.fixture_lifecycle import FixtureRuntimeTarget, fixture_runtime_targets
 from infrastructure.operator.local_deployment import (
@@ -257,7 +258,7 @@ class MemberDirectoryIamReadback:
 
 
 class GcloudDeploymentProvider:
-    """Perform only the non-Terraform actions needed by the staging deployment."""
+    """Perform bounded staging actions, including guarded immutable image publication."""
 
     def __init__(
         self,
@@ -269,14 +270,18 @@ class GcloudDeploymentProvider:
         fixture_project_id: str,
         private_state_root: Path | None = None,
         session: OperatorSessionFacts | None = None,
+        image_bindings: Callable[[str], DeploymentImageBindings] | None = None,
+        fixture_connection: Callable[[], ApplicationProjectConnection] | None = None,
     ) -> None:
-        """Bind the staging Cloud SDK provider to validated paths and optional session facts."""
+        """Bind verified session facts and the deployment history required for image writes."""
 
         self._executable = executable.resolve()
         self._cloud_sdk_configuration = cloud_sdk_configuration.resolve()
         self._working_root = working_root.resolve()
         self._runner = runner
         self._session = session
+        self._image_bindings = image_bindings
+        self._fixture_connection = fixture_connection
         if (
             _PROJECT_ID_PATTERN.fullmatch(fixture_project_id) is None
             or fixture_project_id == _PROJECT_ID
@@ -548,6 +553,8 @@ class GcloudDeploymentProvider:
         invalid_code: str,
         project_id: str = _PROJECT_ID,
     ) -> str | None:
+        """Resolve one source tag to a package digest through the closed Cloud SDK command."""
+
         if _SOURCE_REVISION.fullmatch(source_revision) is None:
             raise ValueError("source revision must be exact")
         tagged_image = f"{package}:source-{source_revision}"
@@ -568,11 +575,15 @@ class GcloudDeploymentProvider:
         return f"{package}@{digest}"
 
     def read_shared_edge_image(self, source_revision: str) -> str | None:
-        return self._read_image(
+        """Read Shared Edge's source tag and check retained evidence when configured."""
+
+        reference = self._read_image(
             _IMAGE_PACKAGE,
             source_revision,
             "EDGE_IMAGE_READBACK_INVALID",
         )
+        self._verify_image_binding(_IMAGE_PACKAGE, source_revision, reference)
+        return reference
 
     @property
     def shared_edge_image_package(self) -> str:
@@ -723,17 +734,56 @@ class GcloudDeploymentProvider:
         return tuple(observations)
 
     def read_fixture_image(self, source_revision: str) -> str | None:
-        """Read the immutable digest addressed by a fixture source tag."""
+        """Read the fixture source tag and check retained evidence when configured."""
 
-        return self._read_image(
+        reference = self._read_image(
             self._fixture_image_package,
             source_revision,
             "FIXTURE_IMAGE_READBACK_INVALID",
             self._fixture_project_id,
         )
+        self._verify_image_binding(self._fixture_image_package, source_revision, reference)
+        return reference
+
+    def _verify_image_binding(self, package: str, revision: str, reference: str | None) -> None:
+        """Reject unreadable history, conflicting records, and unexpected tag bindings."""
+
+        if self._image_bindings is None:
+            return
+        try:
+            bindings = self._image_bindings(package)
+        except (OSError, ValueError) as error:
+            raise DeploymentProviderError("IMAGE_SOURCE_BINDING_HISTORY_UNAVAILABLE") from error
+        if bindings.package != package:
+            raise DeploymentProviderError("IMAGE_SOURCE_BINDING_HISTORY_UNAVAILABLE")
+        try:
+            bindings.verify_publication(revision, reference)
+        except ValueError as error:
+            raise DeploymentProviderError(str(error)) from error
+
+    def _publication_reference(
+        self, package: str, revision: str, inventory: ArtifactRegistryInventory
+    ) -> str | None:
+        """Use verified immutable inventory and deployment history before allowing a build."""
+
+        if inventory.package != package or inventory.immutable_tags is not True:
+            raise DeploymentProviderError("IMAGE_SOURCE_BINDING_IMMUTABILITY_REQUIRED")
+        if _SOURCE_REVISION.fullmatch(revision) is None:
+            raise DeploymentProviderError("IMAGE_SOURCE_REVISION_INVALID")
+        tag = f"source-{revision}"
+        matches = tuple(image for image in inventory.images if tag in image.tags)
+        if len(matches) > 1 or any(not image.deployable or image.package != package for image in matches):
+            raise DeploymentProviderError("IMAGE_SOURCE_TAG_READBACK_INVALID")
+        reference = f"{package}@{matches[0].digest}" if matches else None
+        self._verify_image_binding(package, revision, reference)
+        return reference
 
     def publish_shared_edge_image(self, source_revision: str) -> str:
-        existing = self.read_shared_edge_image(source_revision)
+        """Reuse a verified binding or build a first source tag in the immutable staging registry."""
+
+        if self._image_bindings is None:
+            raise DeploymentProviderError("IMAGE_SOURCE_BINDING_GUARD_UNAVAILABLE")
+        existing = self._publication_reference(_IMAGE_PACKAGE, source_revision, self.read_shared_edge_registry())
         if existing is not None:
             return existing
         config = (
@@ -763,7 +813,17 @@ class GcloudDeploymentProvider:
         return observed
 
     def publish_fixture_image(self, source_revision: str) -> str:
-        existing = self.read_fixture_image(source_revision)
+        """Guard the shared fixture source tag before reusing it or starting a build."""
+
+        if self._image_bindings is None or self._fixture_connection is None:
+            raise DeploymentProviderError("IMAGE_SOURCE_BINDING_GUARD_UNAVAILABLE")
+        try:
+            connection = self._fixture_connection()
+        except (OSError, ValueError) as error:
+            raise DeploymentProviderError("IMAGE_SOURCE_BINDING_FIXTURE_CONNECTION_UNAVAILABLE") from error
+        existing = self._publication_reference(
+            self._fixture_image_package, source_revision, self.read_fixture_registry(connection),
+        )
         if existing is not None:
             return existing
         config = (

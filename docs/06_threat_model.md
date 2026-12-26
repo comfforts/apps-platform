@@ -1,6 +1,6 @@
 # <u>App Platform threat model</u>
 
-Version 1.36 | Status: ADR-015 controls are implemented and Candidate-qualified by AP-M9-W10;
+Version 1.38 | Status: ADR-015 controls are implemented and Candidate-qualified by AP-M9-W10;
 AP-M9-W11 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 multi-attachment contract, every-target
 readback, atomic activation, all-fixture Version 3 compatibility, fourth-fixture repository controls,
@@ -1050,13 +1050,14 @@ records least-data evidence and grants no deletion authority (AP-TM-010 and AP-T
 [evaluation gate](05_evaluation_strategy.md#ap-eval-bl-009--operator-reviewed-image-retention-preview)
 separates deterministic coverage from staging readback.
 
-Before a staging cleanup run can temporarily disable immutability, capture source-to-digest
-mappings from verified immutable registries with independent readback and seed the durable
-binding store. A private baseline does not authorize tag changes. Publication must enforce the
-durable mapping even when a version or its tag has been deleted. Serialize the approved batch
-with concurrent publication and protection changes, record the restoration obligation before
-the toggle, and block further work until readback verifies the starting setting is restored.
-Production retains immutable tags.
+Before a staging cleanup run can temporarily disable immutability, compare fresh registry
+readback of each approved digest and its source tags with retained deployment records in the
+exact package. Keep images with missing or conflicting bindings out of the batch. Publication
+must enforce the same deployment-history binding after image deletion.
+Serialize the approved batch with concurrent publication and protection changes, record the
+restoration obligation before the toggle, and block further work until readback verifies the
+starting setting is restored. Independent crash recovery is scoped to that setting. Images and
+tags already deleted stay deleted. Production retains immutable tags.
 
 ## <u>Remaining implementation and security decisions</u>
 

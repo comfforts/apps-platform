@@ -47,10 +47,19 @@ Shared Edge progress and the fixture project's reviewed active generation. The c
 The command offers one acknowledgement after displaying all selected packages, writes a private
 review record per package, and requires no Terraform executor.
 
-`platform-image-binding-plan` verifies both immutable staging repositories and captures the
-existing source SHA and image digest mappings as private, content-addressed plans. It uses the
-same optional package selector and verified staging session as the retention preview. The plans
-prepare future durable binding seeding.
+Both staging previews compare registry inventory with existing deployment records and retain
+excess images with missing or conflicting source bindings. The publishers verify immutable
+registry inventory before building and reject a conflicting source tag or an absent tag with
+a prior binding. Shared Edge reads its closed publication stage. Fixture deployment saves its
+verified image in the existing private review evidence before Terraform.
+
+The standalone composition can exercise `retention_cleanup.py` with an injected guarded
+backend. It asks for typed approval for the exact batch and, for an immutable repository, a
+separate temporary-disable approval. It rechecks protections and source bindings before
+deletion, verifies exact version absence, and verifies the original tag setting before starting
+the next repository. The shipped command uses the preview path. A live backend requires shared
+exclusion, source bindings from retained deployment records, and independent recovery limited
+to the repository's tag setting.
 
 ## Implemented commands
 
@@ -73,7 +82,6 @@ make platform-generation-status ENVIRONMENT=staging
 make platform-deploy ENVIRONMENT=staging
 make platform-image-retention ENVIRONMENT=staging
 make platform-image-retention ENVIRONMENT=staging RETENTION_PACKAGE=fixture
-make platform-image-binding-plan ENVIRONMENT=staging
 make fixture-project-bootstrap \
   ENVIRONMENT=staging \
   FIXTURES_PROJECT_ID=comfforts-fixtures-nonprod \

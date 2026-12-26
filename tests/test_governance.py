@@ -1226,7 +1226,7 @@ class ProjectAuthorityTest(unittest.TestCase):
             self.assertIn("**Completed milestone:** [AP-M9", status)
             self.assertIn("generation 35", status)
             self.assertIn("rollback and restoration", status)
-        self.assertIn("**Status: Next work item. Preview planned.**", retention)
+        self.assertIn("**Status: Next work item.", retention)
         retention_item = backlog.split('<a name="ap-bl-009"></a>', 1)[1]
         retention_gate = evaluation.split("## AP-EVAL-BL-009", 1)[1].split("\n## ", 1)[0]
         for authority in (retention_item, retention_gate):

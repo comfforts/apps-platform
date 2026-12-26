@@ -8,7 +8,11 @@ from pathlib import Path
 import stat
 import tempfile
 import unittest
+from unittest.mock import Mock
 
+from infrastructure.operator.artifact_registry import ArtifactRegistryInventory
+from infrastructure.operator.artifact_retention import RegistryImage, RetainedDeploymentImage
+from infrastructure.operator.deployment_image_bindings import DeploymentImageBindings
 from infrastructure.operator.deployment_provider import (
     ClosedDeploymentGcloudRunner,
     DeploymentProviderError,
@@ -198,20 +202,44 @@ class DeploymentProviderCommandsTest(unittest.TestCase):
         self,
         directory: str,
         fake: FakeGcloud,
+        *,
+        records: tuple[RetainedDeploymentImage, ...] = (),
+        private_state_root: Path | None = None,
     ) -> GcloudDeploymentProvider:
+        """Bind closed fake SDK commands, inventory, and deployment evidence."""
+
         root = Path(directory)
         executable = root / "gcloud"
         executable.write_bytes(b"binary")
         executable.chmod(0o700)
         configuration = root / "cloud-sdk"
         configuration.mkdir(mode=0o700)
-        return GcloudDeploymentProvider(
+        provider = GcloudDeploymentProvider(
             executable=executable,
             cloud_sdk_configuration=configuration,
             working_root=root,
             runner=fake,
             fixture_project_id=FIXTURES_PROJECT_ID,
+            private_state_root=private_state_root,
+            image_bindings=lambda package: DeploymentImageBindings(package, records),
+            fixture_connection=Mock(),
         )
+        provider.read_shared_edge_registry = Mock(side_effect=lambda: self._inventory(
+            provider.shared_edge_image_package, "e" * 40, fake.image_built,
+        ))
+        provider.read_fixture_registry = Mock(side_effect=lambda connection: self._inventory(
+            provider.fixture_image_package, "f" * 40, fake.image_built,
+        ))
+        return provider
+
+    @staticmethod
+    def _inventory(
+        package: str, source: str, present: bool, *, immutable: bool = True
+    ) -> ArtifactRegistryInventory:
+        """Represent the fake build's immutable package and exact source tag."""
+
+        images = (RegistryImage(package, "sha256:" + "d" * 64, 1, True, (f"source-{source}",)),) if present else ()
+        return ArtifactRegistryInventory(package, images, immutable)
 
     def test_bootstrap_services_are_exact_and_read_back(self) -> None:
         generation = initial_generation("a" * 40)
@@ -579,6 +607,47 @@ class DeploymentProviderCommandsTest(unittest.TestCase):
             ):
                 provider.publish_fixture_image("f" * 40)
 
+    def test_staging_publication_blocks_before_build_on_unverified_bindings(self) -> None:
+        """Refuse absent prior tags, conflicts, and mutable repositories for either publisher."""
+
+        for kind, project, source in (("shared-edge", PROJECT, "e" * 40), ("fixture", FIXTURES_PROJECT_ID, "f" * 40)):
+            package = f"{REGION}-docker.pkg.dev/{project}/app-platform-images/{kind}"
+            previous = RetainedDeploymentImage("candidate", source, f"{package}@sha256:{'a' * 64}")
+            accepted = RetainedDeploymentImage("accepted", source, f"{package}@sha256:{'d' * 64}")
+            for records, present, immutable, code in (
+                ((previous,), False, True, "IMAGE_SOURCE_BINDING_TAG_MISSING"),
+                ((previous,), True, True, "IMAGE_SOURCE_BINDING_MISMATCH"),
+                ((previous, accepted), True, True, "IMAGE_SOURCE_BINDING_CONFLICT"),
+                ((accepted,), True, False, "IMAGE_SOURCE_BINDING_IMMUTABILITY_REQUIRED"),
+            ):
+                with self.subTest(kind=kind, code=code), tempfile.TemporaryDirectory() as directory:
+                    fake = FakeGcloud(initial_generation("d" * 40).contents)
+                    provider = self._provider(directory, fake, records=records)
+                    inventory = self._inventory(package, source, present, immutable=immutable)
+                    if kind == "shared-edge":
+                        provider.read_shared_edge_registry = Mock(return_value=inventory)
+                        publish = provider.publish_shared_edge_image
+                    else:
+                        provider.read_fixture_registry = Mock(return_value=inventory)
+                        publish = provider.publish_fixture_image
+                    with self.assertRaisesRegex(DeploymentProviderError, f"^{code}$"):
+                        publish(source)
+                    self.assertEqual(fake.requests, [])
+
+    def test_staging_publication_reuses_the_exact_recorded_winner(self) -> None:
+        """Keep the digest of a competing build that already bound the immutable tag."""
+
+        for kind, project, source in (("shared-edge", PROJECT, "e" * 40), ("fixture", FIXTURES_PROJECT_ID, "f" * 40)):
+            package = f"{REGION}-docker.pkg.dev/{project}/app-platform-images/{kind}"
+            reference = f"{package}@sha256:{'d' * 64}"
+            records = tuple(RetainedDeploymentImage(authority, source, reference) for authority in ("accepted", "candidate"))
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
+                fake = FakeGcloud(initial_generation("d" * 40).contents, image_built=True)
+                provider = self._provider(directory, fake, records=records)
+                publish = provider.publish_shared_edge_image if kind == "shared-edge" else provider.publish_fixture_image
+                self.assertEqual(publish(source), reference)
+                self.assertEqual(fake.requests, [])
+
     def test_fixture_build_failure_persists_private_diagnostics(self) -> None:
         generation = initial_generation("d" * 40)
         stdout = b"remote build identifier\n"
@@ -595,19 +664,7 @@ class DeploymentProviderCommandsTest(unittest.TestCase):
                 build_stdout=stdout,
                 build_stderr=stderr,
             )
-            executable = root / "gcloud"
-            executable.write_bytes(b"binary")
-            executable.chmod(0o700)
-            configuration = root / "cloud-sdk"
-            configuration.mkdir(mode=0o700)
-            provider = GcloudDeploymentProvider(
-                executable=executable,
-                cloud_sdk_configuration=configuration,
-                working_root=root,
-                runner=fake,
-                fixture_project_id=FIXTURES_PROJECT_ID,
-                private_state_root=state,
-            )
+            provider = self._provider(directory, fake, private_state_root=state)
 
             with self.assertRaisesRegex(
                 DeploymentProviderError,

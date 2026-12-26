@@ -1382,6 +1382,7 @@ class PlatformDeploymentTest(unittest.TestCase):
             self.assertIsNotNone(prepared.specification_digest)
             interrupted = operator.execute("staging", prepared.specification_digest)
             standalone = operator.read_retention_deployment_history("staging")
+            publication = operator.read_image_publication_history("staging")
             resumed = operator.execute("staging", prepared.specification_digest)
             unchanged = operator.execute("staging", prepared.specification_digest)
 
@@ -1392,6 +1393,7 @@ class PlatformDeploymentTest(unittest.TestCase):
         self.assertEqual(observed[1][0], observed[2][0])
         self.assertEqual(observed[0][1][-1], "image-publish")
         self.assertIsNotNone(standalone.in_flight_image)
+        self.assertEqual(publication, (standalone.in_flight_image,))
         self.assertEqual(standalone.in_flight_image.image_reference, observed[0][0].image_reference)
         self.assertEqual(standalone.progress_digest, observed[0][2].progress_digest)
         self.assertEqual(observed[1][1], observed[0][1])
@@ -1423,6 +1425,7 @@ class PlatformDeploymentTest(unittest.TestCase):
             self.assertIsNotNone(prepared.specification_digest)
             self.assertEqual(candidate.execute("staging", prepared.specification_digest).outcome, "succeeded")
             candidate_history = candidate.read_retention_deployment_history("staging")
+            candidate_publications = candidate.read_image_publication_history("staging")
             self.assertTrue(candidate_history.runtime_expected)
             self.assertIsNone(candidate_history.recovery_image)
             self.assertIsNone(candidate_history.in_flight_image)
@@ -1441,6 +1444,12 @@ class PlatformDeploymentTest(unittest.TestCase):
             self.assertIsNotNone(history.recovery_image)
             self.assertEqual(history.recovery_image.source_authority, "accepted")
             self.assertEqual(history.recovery_image.source_revision, main)
+            self.assertEqual(len(candidate_publications), 1)
+            self.assertEqual(candidate_publications[0].source_authority, "candidate")
+            self.assertEqual(
+                accepted.read_image_publication_history("staging"),
+                (history.recovery_image, candidate_publications[0]),
+            )
 
     def test_retention_keeps_two_distinct_qualified_accepted_releases(self) -> None:
         """Match archived qualification to successful deployments before selecting two digests."""

@@ -127,18 +127,11 @@ displaying every selected package, it offers one optional acknowledgement for th
 previews and records the decision per package. If either package is blocked, the combined result
 still reports both package outcomes and the command exits with status 2. This rollout is preview-only.
 
-### Plan the staging image source-binding baseline
-
-```bash
-make platform-image-binding-plan ENVIRONMENT=staging
-```
-
-The command reviews the two existing immutable staging repositories and saves the exact
-`source-<SHA>` to digest mappings under `environments/staging/image-binding-plans/` in the private
-operator state directory. Set `RETENTION_PACKAGE=shared-edge` or `RETENTION_PACKAGE=fixture` to plan
-one package. Use the same verified Cloud SDK session and fixture connection as the retention preview.
-The result identifies each package's binding count, plan digest, and path. This is the read-only
-preparation step for the later reviewed seeding operation.
+Excess images with missing, conflicting, or mismatched deployment-record bindings appear under
+a `Retained` heading with the reason. Deployments verify immutable registry inventory and check
+the retained binding before building. `IMAGE_SOURCE_BINDING_TAG_MISSING` means deployment
+history records a digest for the source tag and the tag is absent from the registry. The
+operator stops before Cloud Build in that case.
 
 ## Check readiness without preparing intent
 

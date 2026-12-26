@@ -1,13 +1,16 @@
 # App Platform implementation dashboard
 
-Version 0.28
+Version 0.30
 
 ## Current implementation status
 
-- **Next work item:** [AP-BL-009 · Operator-reviewed image retention](work-items/AP-BL-009_artifact_registry_retention.md).
-  Repository code previews both registries, checks deployment-history bindings, and supports
-  tag-setting recovery. Standalone and deployment commands share the HO-approved cleanup flow.
-  Separately approved staging verification remains pending before the AP-M10 rehearsal.
+- **Next work item:** [AP-BL-001 · Responsive Shared Edge catalogue](work-items/AP-BL-001_shared_edge_catalogue.md).
+  The plan includes the AP-BL-002 deployment-context indicator as a separate slice.
+- **Completed work item:** [AP-BL-009 · Operator-reviewed image retention](work-items/AP-BL-009_artifact_registry_retention.md).
+  Both staging registry previews passed on Accepted Source revision `934b2d8`. The
+  [closeout](work-items/AP-BL-009_artifact_registry_retention.md#staging-closeout)
+  records successful cleanup and tag restoration, plus the remaining scope of live recovery
+  evidence.
 - **Completed milestone:** [AP-M9 · Operator-driven environment lifecycle](M9_interactive_platform_lifecycle.md).
   The [AP-M9-W12 staging closeout](work-items/M9-W12_real_application_staging_adoption.md#staging-closeout-record)
   records the Finance Assistant Accepted Source release and generation 35 staging exit. Accent Coach

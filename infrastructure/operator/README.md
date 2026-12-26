@@ -53,6 +53,9 @@ registry inventory before building and reject a conflicting source tag or an abs
 a prior binding. Shared Edge reads its closed publication stage. Fixture deployment saves its
 verified binding in the existing private fixture evidence directory before collecting a preview
 or running Terraform. It keeps the fixture preview results in the `reviews/` subdirectory.
+The same fixture binding reader includes the one-time approved historical evidence in
+`retention-previews/fixture/publications/`. It validates references to existing fixture
+preparations and reads publication evidence for the historical images without preparation records.
 
 Both publishers acquire a generation-checked lock in the staging Platform State bucket. The
 staging commands that change protected references hold the same lease through readback and

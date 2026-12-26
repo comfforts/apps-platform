@@ -15,6 +15,7 @@ from infrastructure.operator.artifact_retention import ImageCleanupResult, Prote
 from infrastructure.operator.cloud_run_retention import RetentionRevision, RetentionService, RetentionTraffic
 from infrastructure.operator.deployment_provider import FixtureRuntimeReadback
 from infrastructure.operator.deployment_image_bindings import read_fixture_image_bindings
+from infrastructure.operator.fixture_binding_backfill import record_fixture_backfill
 from infrastructure.operator.fixture_lifecycle import (
     FixtureApplicationDeployRequest,
     FixtureCommandError,
@@ -283,6 +284,62 @@ def _request(generation: int = 2) -> FixtureApplicationDeployRequest:
 
 
 class LocalFixtureArtifactRetentionTests(unittest.TestCase):
+    def test_backfill_reuses_preparation_and_retains_verified_publication(self) -> None:
+        """Replay the reviewed bindings without relying on an image or build still being live."""
+
+        with TemporaryDirectory() as directory:
+            state = _State(directory, use_deployment_bindings=True)
+            preparation = {
+                "format_version": 1, "application_id": "fixture-public", "environment": "staging",
+                "source_authority": "candidate", "fixture_source_revision": _source(1),
+                "image_reference": f"{_PACKAGE}@{_digest(1)}",
+            }
+            digest = hashlib.sha256(json.dumps(preparation, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+            preparation["preparation_digest"] = f"sha256:{digest}"
+            path = f"environments/staging/fixtures/fixture-public/preparations/{digest}/preparation.v1.json"
+            state.filesystem.write_state(
+                path, json.dumps(preparation, sort_keys=True, separators=(",", ":")).encode() + b"\n", replace=False,
+            )
+            rows = [
+                {"build_id": "11111111-1111-1111-1111-111111111111", "preparation": path},
+                {"build_id": "22222222-2222-2222-2222-222222222222",
+                 "source_revision": _source(2), "image_digest": _digest(2)},
+            ]
+            builds = []
+            for number, row in enumerate(rows, 1):
+                tag = f"{_PACKAGE}:source-{_source(number)}"
+                root = f"projects/{_PROJECT}/locations/us-west1/repositories/app-platform-images/packages/fixture"
+                builds.append({
+                    "id": row["build_id"], "status": "SUCCESS",
+                    "substitutions": {"_IMAGE": tag, "_SOURCE_REVISION": _source(number)},
+                    "results": {"images": [
+                        {"name": tag, "digest": _digest(number),
+                         "artifactRegistryPackage": f"{root}/versions/{_digest(number)}"},
+                    ]},
+                })
+            lease = Mock(package=_PACKAGE)
+            inventory = state.provider.read_fixture_registry(_CONNECTION)
+            conflict = {**builds[1], "id": "33333333-3333-3333-3333-333333333333"}
+            output = builds[1]["results"]["images"][0]
+            conflict["results"] = {"images": [{**output, "digest": _digest(3)}]}
+            with self.assertRaisesRegex(ValueError, "^RETENTION_FIXTURE_BACKFILL_INVALID$"):
+                record_fixture_backfill(
+                    state.filesystem, inventory, _PROJECT, rows, builds + [conflict],
+                    state.read_bindings().verify_publication, lease,
+                )
+            state.read_bindings().verify_publication(_source(1), None)
+            args = (state.filesystem, inventory, _PROJECT, rows, builds)
+            saved = record_fixture_backfill(*args, state.read_bindings().verify_publication, lease)
+            self.assertEqual(saved, record_fixture_backfill(*args, state.read_bindings().verify_publication, lease))
+            bindings = state.read_bindings()
+            for number in (1, 2):
+                bindings.verify_publication(_source(number), f"{_PACKAGE}@{_digest(number)}")
+                with self.assertRaisesRegex(ValueError, "^IMAGE_SOURCE_BINDING_TAG_MISSING$"):
+                    bindings.verify_publication(_source(number), None)
+            state.publish_generation(1, ())
+            preview = state.review.preview_package("staging")
+            self.assertEqual([r.image.digest for r in preview.proposed_removals], [_digest(1), _digest(2)])
+
     """Verify suite safety, historical digests, and the standalone private review output."""
 
     def test_runtime_recovery_and_source_qualified_pins_are_kept_across_the_suite(self) -> None:

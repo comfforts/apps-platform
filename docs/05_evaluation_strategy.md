@@ -2063,6 +2063,9 @@ and rejects a different digest. Exercise a known tag whose registry entry is abs
 existing tag, first publication, and an unexpectedly mutable repository. Verify that fixture
 deployment saves and rereads the exact image evidence before collecting retention preview data
 or running Terraform. An interruption before the preview must leave that binding readable.
+For the one-time fixture backfill, verify that an approved preparation reference and a verified
+publication-only record enter the same binding reader. Verify an idempotent import, rejection
+of a conflicting build digest before the write, and later preview and publication decisions.
 
 Repository checks exercise a shared backend generation across both packages, rejecting
 concurrent acquisition, stale approval, and writes by a superseded holder. Test independent

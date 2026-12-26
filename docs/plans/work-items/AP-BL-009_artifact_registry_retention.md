@@ -230,6 +230,22 @@ the same host. This prevents independent checkouts with incomplete history from 
 deleted source tag. Retain and back up that directory's deployment evidence. Moving or replacing
 the authoritative directory requires a reviewed handoff before staging mutations resume.
 
+### One-time staging fixture backfill
+
+For the owner-approved set of 19 historical fixture digests, recheck the exact source revisions,
+tags and digests against successful Cloud Build output and a fresh immutable Artifact Registry
+inventory. Use the verified staging session, the pinned operator state directory, and the existing
+protected-change lease for the fixture package. Stop on a missing or conflicting binding.
+
+Use `record_fixture_backfill` with the reviewed selection and verified readbacks to save one
+content-addressed record in
+`environments/staging/retention-previews/fixture/publications/`. The record references 17
+existing content-addressed preparation records directly. It retains publication evidence for the
+two remaining digests using their Cloud Build IDs, source revisions, and exact digests.
+Publication-only evidence carries no inferred application deployment or Source Authority.
+Verify the record through the shared reader. Then run a fixture retention preview and decline
+cleanup. This is a one-time record import with no Terraform or registry mutation.
+
 ### Approved batch and recovery
 
 Use one shared lock for both registries under the reserved

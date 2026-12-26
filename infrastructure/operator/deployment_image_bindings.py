@@ -9,6 +9,7 @@ import re
 
 from infrastructure.operator._interfaces import FilesystemAdapter
 from infrastructure.operator.artifact_retention import RegistryImage, RetainedDeploymentImage, retention_image_digest
+from infrastructure.operator.fixture_binding_backfill import read_fixture_backfill
 from infrastructure.operator.fixture_lifecycle import FixtureApplicationDeployRequest, fixture_runtime_targets
 
 
@@ -21,7 +22,10 @@ _FIXTURE_APPLICATIONS = tuple(dict.fromkeys(target.application_id for target in 
 class DeploymentImageBindings:
     """Index exact publication results for one package across both source authorities."""
 
-    def __init__(self, package: str, records: Iterable[RetainedDeploymentImage]) -> None:
+    def __init__(
+        self, package: str, records: Iterable[RetainedDeploymentImage],
+        *, backfilled: Iterable[tuple[str, str]] = (),
+    ) -> None:
         """Validate every supplied record and keep conflicts visible in the index."""
 
         self.package = package
@@ -31,6 +35,10 @@ class DeploymentImageBindings:
                 raise ValueError(_INVALID_HISTORY)
             digest = retention_image_digest(package, record.image_reference)
             self._by_source.setdefault(record.source_revision, set()).add(digest)
+        for source, digest in backfilled:
+            if not _SOURCE.fullmatch(source) or not _DIGEST.fullmatch(digest):
+                raise ValueError(_INVALID_HISTORY)
+            self._by_source.setdefault(source, set()).add(digest)
         self._recorded_digests = set().union(*self._by_source.values())
         self._conflicted_digests = {
             digest for digests in self._by_source.values() if len(digests) > 1 for digest in digests
@@ -139,7 +147,8 @@ def read_fixture_image_bindings(filesystem: FilesystemAdapter, package: str) -> 
 
     Read only direct content-addressed evidence in each fixture's directory.
     Standalone previews and the per-deployment preview details cannot supply a
-    binding. Earlier combined deployment records remain valid history.
+    binding. Earlier combined deployment records and the one-time staging
+    backfill remain valid history.
     """
 
     records = []
@@ -168,4 +177,4 @@ def read_fixture_image_bindings(filesystem: FilesystemAdapter, package: str) -> 
             records.append(RetainedDeploymentImage(
                 record["source_authority"], record["source_revision"], f"{package}@{record['image_digest']}",
             ))
-    return DeploymentImageBindings(package, records)
+    return DeploymentImageBindings(package, records, backfilled=read_fixture_backfill(filesystem, package))

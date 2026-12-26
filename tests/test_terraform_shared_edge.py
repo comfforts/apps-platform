@@ -35,9 +35,11 @@ class TerraformSharedEdgeTest(unittest.TestCase):
         self.assertIn('source = "../modules/shared-edge"', main)
         self.assertEqual(main.count("edge_configuration = {"), 1)
         self.assertIn(
-            'edge_revision_binding_digest = var.platform_configuration.phase == "shared-edge" ? sha256(jsonencode({',
+            'edge_revision_binding_digest = var.platform_configuration.phase == "shared-edge" ? sha256(jsonencode(merge({',
             main,
         )
+        self.assertIn("source_authority = local.shared_edge.source_authority", main)
+        self.assertIn('name  = "APP_PLATFORM_SOURCE_AUTHORITY"', _terraform_sources(MODULE_ROOT))
         self.assertIn("edge_candidate_revision", main)
         self.assertIn(
             "module.platform_foundation.foundation_reference.edge_runtime_email",
@@ -265,7 +267,10 @@ class TerraformSharedEdgeTest(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertIn('mock_provider "google"', test_file)
-        self.assertEqual(test_file.count("command = plan"), 4)
+        self.assertEqual(
+            test_file.count("command = plan"),
+            len(re.findall(r'(?m)^run "[^"]+" \{', test_file)),
+        )
         self.assertNotIn("command = apply", test_file)
         self.assertIn("platform-shared-edge.synthetic.v2.json", test_file)
         for required_policy in (

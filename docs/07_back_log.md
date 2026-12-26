@@ -88,7 +88,7 @@ fail-closed.
 
 ## <u>AP-BL-002 · Catalogue deployment context indicator</u>
 
-**Status: Planned as a separate slice of AP-BL-001.** The
+**Status: Implemented locally as a separate slice of AP-BL-001.** The
 [deployment context slice](plans/work-items/AP-BL-001_shared_edge_catalogue.md#slice-3--deployment-context-indicator-ap-bl-002)
 owns the implementation and acceptance checks. A compact catalogue header label identifies
 Candidate and Accepted Source deployments on the shared staging hostname and identifies

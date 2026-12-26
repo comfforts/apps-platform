@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import json
 from pathlib import Path
 import tempfile
@@ -49,7 +49,11 @@ def _context(
     stage_id: str,
     produces: tuple[str, ...],
     inputs: tuple[tuple[str, str], ...] = (),
+    *,
+    source_authority: str = "accepted",
 ) -> StageContext:
+    """Provide one test stage and its reviewed deployment authority."""
+
     return StageContext(
         environment="staging",
         source_revision=SOURCE,
@@ -67,6 +71,7 @@ def _context(
             "readback": "provider-verified",
         },
         inputs=inputs,
+        source_authority=source_authority,
     )
 
 
@@ -502,6 +507,8 @@ class LocalDeploymentCommandsTest(unittest.TestCase):
         )
 
     def test_redeploy_activates_current_source_with_active_generation(self) -> None:
+        """Activate only the reviewed source context and retain the current generation."""
+
         old_binding = ProviderGenerationBinding(
             environment="staging",
             revision_name="app-platform-edge-g2-old",
@@ -534,6 +541,7 @@ class LocalDeploymentCommandsTest(unittest.TestCase):
             content_digest=old_binding.content_digest,
             object_name=old_binding.object_name,
             object_generation=old_binding.object_generation,
+            source_authority="candidate",
         )
         runtime = FakeRuntimeProvider(
             old_binding,
@@ -594,16 +602,27 @@ class LocalDeploymentCommandsTest(unittest.TestCase):
                     ),
                     ("shared-edge.edge-reference", edge_reference),
                 ),
+                source_authority="candidate",
             )
             proposal = commands.prepare_action(activation_context)
-            commands.execute_action(
-                activation_context,
-                ExactAction(
-                    proposal.action,
-                    "sha256:" + "f" * 64,
-                    proposal.summary,
-                ),
+            self.assertEqual(proposal.summary["source_authority"], "candidate")
+            action = ExactAction(
+                proposal.action,
+                "sha256:" + "f" * 64,
+                proposal.summary,
             )
+            for source_authority in (None, "accepted"):
+                runtime.candidates[candidate_name] = replace(
+                    candidate, source_authority=source_authority
+                )
+                with self.subTest(source_authority=source_authority):
+                    with self.assertRaisesRegex(
+                        DeploymentCommandError, "RUNTIME_ACTIVATION_CANDIDATE_MISMATCH"
+                    ):
+                        commands.execute_action(activation_context, action)
+            self.assertFalse(runtime.activations)
+            runtime.candidates[candidate_name] = candidate
+            commands.execute_action(activation_context, action)
             activation_readback = commands.readback_action(activation_context)
 
         self.assertEqual(json.loads(generation_reference)["generation"], 2)
@@ -624,6 +643,12 @@ class LocalDeploymentCommandsTest(unittest.TestCase):
             ],
         )
         self.assertTrue(activation_readback.matched)
+        self.assertEqual(
+            json.loads(dict(activation_readback.outputs)["active-runtime-binding"])[
+                "source_authority"
+            ],
+            "candidate",
+        )
         self.assertEqual(runtime.binding, candidate)
         self.assertEqual(recorder.bindings, [candidate])
 

@@ -30,6 +30,7 @@ from infrastructure.operator.local_qualification import (
 )
 from infrastructure.operator.qualification import ComponentRevision
 from infrastructure.operator.registry_coordination import protected_reference_effect
+from infrastructure.operator.source_authority import SOURCE_AUTHORITIES
 
 
 _ALLOWED_ENVIRONMENT = {
@@ -56,6 +57,7 @@ _PROHIBITED_ARGUMENT_PREFIXES = (
 )
 _MAX_INPUT_BYTES = 16 * 1024 * 1024
 _MAX_JSON_BYTES = 4 * 1024 * 1024
+_SOURCE_AUTHORITY_VARIABLE = "APP_PLATFORM_SOURCE_AUTHORITY"
 
 
 class GenerationProviderError(RuntimeError):
@@ -286,6 +288,8 @@ class GcloudGenerationProvider(GenerationProvider):
 
     @staticmethod
     def _revision_environment(revision: dict[str, Any]) -> dict[str, str]:
+        """Read the platform-owned container environment as unique literal bindings."""
+
         try:
             containers = revision["spec"]["containers"]
             values = containers[0]["env"]
@@ -299,10 +303,33 @@ class GcloudGenerationProvider(GenerationProvider):
                 not isinstance(item, dict)
                 or not isinstance(item.get("name"), str)
                 or not isinstance(item.get("value"), str)
+                or item["name"] in result
+                or "valueFrom" in item
             ):
                 raise GenerationProviderError("GENERATION_REVISION_READBACK_INVALID")
             result[item["name"]] = item["value"]
         return result
+
+    @staticmethod
+    def _revision_source_authority(environment: str, values: dict[str, str]) -> str | None:
+        """Validate the observed pair and recognize an unlabelled staging predecessor."""
+
+        authority = values.get(_SOURCE_AUTHORITY_VARIABLE)
+        observed_environment = values.get("APP_PLATFORM_ENVIRONMENT")
+        if (
+            authority is None
+            and environment == "staging"
+            and observed_environment in {None, "staging"}
+        ):
+            return None
+        if (
+            observed_environment != environment
+            or environment not in {"staging", "production"}
+            or authority not in SOURCE_AUTHORITIES
+            or (environment == "production" and authority != "accepted")
+        ):
+            raise GenerationProviderError("GENERATION_REVISION_BINDING_MISMATCH")
+        return authority
 
     @staticmethod
     def _revision_invariants(value: dict[str, Any]) -> tuple[str, str]:
@@ -380,12 +407,18 @@ class GcloudGenerationProvider(GenerationProvider):
         expected_invariants: tuple[str, str],
         expected_environment: dict[str, str],
     ) -> None:
+        """Verify the staged image, identity, environment, and exact revision name."""
+
         if revision.get("metadata", {}).get("name") != revision_name:
             raise GenerationProviderError("GENERATION_REVISION_BINDING_MISMATCH")
         if self._revision_values(revision) != expected_invariants:
             raise GenerationProviderError("GENERATION_REVISION_INVARIANT_MISMATCH")
         observed = self._revision_environment(revision)
-        if any(observed.get(name) != value for name, value in expected_environment.items()):
+        if (
+            observed.get(_SOURCE_AUTHORITY_VARIABLE)
+            != expected_environment.get(_SOURCE_AUTHORITY_VARIABLE)
+            or any(observed.get(name) != value for name, value in expected_environment.items())
+        ):
             raise GenerationProviderError("GENERATION_REVISION_BINDING_MISMATCH")
 
     def _object_readback(
@@ -440,6 +473,8 @@ class GcloudGenerationProvider(GenerationProvider):
         proposal: RegistrationGenerationProposal,
         compiled_configuration: bytes,
     ) -> ProviderGenerationPublication:
+        """Publish one generation on the active revision's runtime and source context."""
+
         if proposal.environment != "staging":
             raise GenerationProviderError("GENERATION_ENVIRONMENT_UNAVAILABLE")
         generation, _ = self._generation_values(proposal)
@@ -449,6 +484,13 @@ class GcloudGenerationProvider(GenerationProvider):
         digest_value = proposal.generation_digest.removeprefix("sha256:")
         if len(digest_value) != 64:
             raise GenerationProviderError("GENERATION_PROPOSAL_INVALID")
+        _, active_revision = self._active_revision(proposal.environment)
+        invariants = self._revision_values(active_revision)
+        active_environment = self._revision_environment(active_revision)
+        self._revision_source_authority(proposal.environment, active_environment)
+        active_platform_source = active_environment.get("APP_PLATFORM_SOURCE_REVISION")
+        if not active_platform_source:
+            raise GenerationProviderError("GENERATION_REVISION_BINDING_MISMATCH")
         object_name = (
             f"environments/{proposal.environment}/generations/{generation}/"
             f"compiled-shared-edge.v{contract_version}.json"
@@ -466,14 +508,6 @@ class GcloudGenerationProvider(GenerationProvider):
             object_uri,
             compiled_configuration,
         )
-        _, active_revision = self._active_revision(proposal.environment)
-        invariants = self._revision_values(active_revision)
-        active_environment = self._revision_environment(active_revision)
-        active_platform_source = active_environment.get(
-            "APP_PLATFORM_SOURCE_REVISION"
-        )
-        if not isinstance(active_platform_source, str) or not active_platform_source:
-            raise GenerationProviderError("GENERATION_REVISION_BINDING_MISMATCH")
         revision_name = f"{self._service_name}-g{generation}-{digest_value[:12]}"
         expected_environment = {
             **active_environment,
@@ -538,6 +572,8 @@ class GcloudGenerationProvider(GenerationProvider):
         generation_digest: str,
         authority: str,
     ) -> ProviderGenerationActivation:
+        """Verify the target revision's own binding, then move and read back its traffic."""
+
         if environment != "staging":
             raise GenerationProviderError("GENERATION_ENVIRONMENT_UNAVAILABLE")
         if authority not in {"apply", "rollback"}:
@@ -546,6 +582,7 @@ class GcloudGenerationProvider(GenerationProvider):
         if revision is None:
             raise GenerationProviderError("GENERATION_REVISION_READBACK_MISSING")
         observed_environment = self._revision_environment(revision)
+        self._revision_source_authority(environment, observed_environment)
         if observed_environment.get("APP_PLATFORM_GENERATION_DIGEST") != generation_digest:
             raise GenerationProviderError("GENERATION_REVISION_BINDING_MISMATCH")
         self._run_common(
@@ -578,6 +615,8 @@ class GcloudGenerationProvider(GenerationProvider):
         )
 
     def _active_revision(self, environment: str) -> tuple[str, dict[str, Any]]:
+        """Read the one exact revision with all traffic, or fail closed."""
+
         if environment != "staging":
             raise GenerationProviderError("GENERATION_ENVIRONMENT_UNAVAILABLE")
         service = self._describe_service()
@@ -608,7 +647,12 @@ class GcloudGenerationProvider(GenerationProvider):
         revision_name: str,
         revision: dict[str, Any],
     ) -> ProviderGenerationBinding:
+        """Read the immutable generation and context carried by one provider revision."""
+
+        if revision.get("metadata", {}).get("name") != revision_name:
+            raise GenerationProviderError("GENERATION_REVISION_BINDING_MISMATCH")
         values = self._revision_environment(revision)
+        source_authority = self._revision_source_authority(environment, values)
         required = {
             "APP_PLATFORM_CONFIGURATION_BUCKET",
             "APP_PLATFORM_CONFIGURATION_CONTENT_DIGEST",
@@ -652,6 +696,7 @@ class GcloudGenerationProvider(GenerationProvider):
             environment=environment,
             revision_name=revision_name,
             platform_source_revision=source_revision,
+            source_authority=source_authority,
             image_reference=image_reference,
             generation=generation,
             generation_digest=generation_digest,
@@ -696,6 +741,7 @@ class GcloudGenerationProvider(GenerationProvider):
 
         revision_name, revision = self._active_revision(environment)
         values = self._revision_environment(revision)
+        self._revision_source_authority(environment, values)
         required = {
             "APP_PLATFORM_CONFIGURATION_CONTENT_DIGEST",
             "APP_PLATFORM_GENERATION_DIGEST",

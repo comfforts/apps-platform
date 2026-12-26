@@ -1,6 +1,6 @@
 # <u>App Platform threat model</u>
 
-Version 1.42 | Status: ADR-015 controls are implemented and Candidate-qualified by AP-M9-W10;
+Version 1.43 | Status: ADR-015 controls are implemented and Candidate-qualified by AP-M9-W10;
 AP-M9-W11 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 multi-attachment contract, every-target
 readback, atomic activation, all-fixture Version 3 compatibility, fourth-fixture repository controls,
@@ -242,6 +242,10 @@ or leak data through the root catalogue.
 small plain-text projection with no HTML, scripts, images, arbitrary links, attachments, allow-list
 members, or secrets. Renderers escape every value for its output context. Registration data never
 becomes an executable provider command.
+
+Derive the catalogue's deployment-context label from the reviewed runtime revision binding.
+Validate the environment, Source Authority, and issuer before rendering one of the fixed public
+labels. Keep operator and provider records out of the response.
 
 **Evidence:** `C` covers valid and invalid vectors, size limits, unknown fields, unsafe characters,
 and deterministic safe projection. `F` covers rendered catalogue behavior. `L` covers deployed

@@ -1,7 +1,7 @@
 # AP-BL-001 · Responsive Shared Edge catalogue
 
-Version 0.5 | **Status: In progress · slices 1 and 2 implemented locally.** The owner selected the Shared
-Edge prototype and its desktop and mobile layouts. This plan includes
+Version 0.6 | **Status: All three slices implemented locally · staging verification pending.**
+The owner selected the Shared Edge prototype and its desktop and mobile layouts. This plan includes
 [AP-BL-002](#slice-3--deployment-context-indicator-ap-bl-002) as a separate deployment-context
 slice. AP-M10 remains the next planned milestone.
 
@@ -29,7 +29,7 @@ work item. Bring it up to date with `main` before running the
 | ---: | --- | --- | --- |
 | 1 | [Server-rendered catalogue](#slice-1--server-rendered-catalogue) | Implemented locally | The root shows six cards per desktop row and three per mobile row. Listed applications, access labels, and canonical links work with JavaScript disabled. |
 | 2 | [Expandable cards](#slice-2--expandable-cards) | Implemented locally | One card expands at a time. Desktop uses three columns with content-driven height, and mobile uses two columns and two rows. Keyboard operation and focus restoration work in both layouts. |
-| 3 | [Deployment context indicator (AP-BL-002)](#slice-3--deployment-context-indicator-ap-bl-002) | Planned | The completed catalogue header displays the context verified for the running revision. Deterministic checks cover the three allowed labels and reject invalid contexts. |
+| 3 | [Deployment context indicator (AP-BL-002)](#slice-3--deployment-context-indicator-ap-bl-002) | Implemented locally | The completed catalogue header displays the context verified for the running revision. Deterministic checks cover the three allowed labels and reject invalid contexts. |
 
 ## Outcome and layout
 
@@ -99,7 +99,7 @@ catalogue still works without browser enhancement.
 
 ### Slice 3 · Deployment context indicator (AP-BL-002)
 
-Show one compact text label in the server-rendered catalogue header. The label stays visible
+The server-rendered catalogue header shows one compact text label. The label stays visible
 with an empty catalogue and at both agreed layouts. It conveys the running Shared Edge
 deployment context independently of the access badges on application cards.
 
@@ -109,22 +109,19 @@ deployment context independently of the access badges on application cards.
 | Staging | `apps-staging.comfforts.com` | Accepted Source from `main` | **Staging — Release Candidate** |
 | Production | `apps.comfforts.com` | Accepted Source from `main` | **Production** |
 
-Bind the pair from the reviewed Deployment Specification through the
+The workflow binds the pair from the reviewed Deployment Specification through the
 [deployment configuration renderer](../../../infrastructure/operator/local_deployment.py)
 and [Shared Edge Terraform module](../../../infrastructure/terraform/modules/shared-edge/main.tf)
-to the immutable running revision. Reuse the existing deployment environment input. Add the
-closed Source Authority value to the runtime configuration and verify the binding during
-provider readback. Reuse the verified running context when a registration change preserves the
-edge deployment. Read the context bound to the restored revision on rollback.
+to the immutable running revision. The existing environment input and the closed Source
+Authority value determine the revision identity together. Provider readback checks the pair
+before runtime activation and verifies the active revision afterward. Registration copies the
+running context, and rollback reads the context on the restored revision. Older staging
+revisions that predate the label retain their original environment bindings.
 
-Validate the combination in the [live runtime configuration](../../../edge/live.py) and render
-only the fixed label for a valid pair. A production deployment must fail closed before serving
-if its context is Candidate Source, non-production, missing, or unknown. Source Authority comes
-from the approved deployment and is never inferred from a hostname, Git checkout, browser state,
-or display string. Expose only the accessible label. Branch names, repository URLs, operator
-identities, private journal paths, credentials, and provider payloads stay in their existing
-private boundaries. The label is informational. Routing, admission, catalogue visibility,
-registration activation, and release decisions continue to use their existing authorities.
+The [live runtime configuration](../../../edge/live.py) requires the pair to match a reviewed
+environment and issuer before startup. The catalogue renders only the accessible fixed label.
+Routing, admission, catalogue visibility, registration activation, and release decisions
+continue to use their existing authorities.
 
 #### Deployment context acceptance
 

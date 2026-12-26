@@ -25,6 +25,7 @@ variable "platform_configuration" {
       notification_email        = string
     })
     shared_edge = object({
+      source_authority            = optional(string)
       edge_image_digest           = string
       oauth_client_id             = string
       oauth_client_secret_version = string
@@ -115,6 +116,15 @@ variable "platform_configuration" {
       can(regex("^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$", var.platform_configuration.foundation.notification_email))
     )
     error_message = "foundation billing reference and notification email must use canonical forms."
+  }
+
+  validation {
+    condition = var.platform_configuration.shared_edge == null ? true : (
+      var.platform_configuration.shared_edge.source_authority == null ?
+      var.platform_configuration.configuration_class == "synthetic" || var.platform_configuration.destruction_mode == "shared-edge-unlock" :
+      contains(["accepted", "candidate"], var.platform_configuration.shared_edge.source_authority)
+    )
+    error_message = "Shared Edge deployment must bind a reviewed accepted or candidate source authority."
   }
 
   validation {

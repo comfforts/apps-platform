@@ -1,6 +1,6 @@
 # <u>App Platform system design</u>
 
-Version 1.34 | Status: ADR-015 implemented and Candidate-qualified by AP-M9-W10; AP-M9-W11
+Version 1.35 | Status: ADR-015 implemented and Candidate-qualified by AP-M9-W10; AP-M9-W11
 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 Version 3 schemas, relationship validation,
 every-target readback, atomic Version 2 projection, and the fourth fixture application are
@@ -326,6 +326,12 @@ output context and must not interpret catalogue text as markup.
 
 Being listed does not grant admission. Being unlisted does not create a secret route. Catalogue
 visibility and admission are validated independently.
+
+The catalogue header displays a fixed label for the immutable Shared Edge revision's reviewed
+environment and Source Authority. The runtime validates the pair and the reviewed issuer before
+serving. Registration metadata does not contribute to this label, and it has no admission
+authority. The [deployment context plan](plans/work-items/AP-BL-001_shared_edge_catalogue.md#slice-3--deployment-context-indicator-ap-bl-002)
+defines the labels and verification.
 
 ## <u>Admission and verified identity</u>
 

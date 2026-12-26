@@ -1847,6 +1847,7 @@ class LifecycleOperator:
                         specification_digest=specification_digest,
                         stage=MappingProxyType(context_stage),
                         inputs=inputs,
+                        source_authority=str(source["authority"]),
                     )
                 )
             except OperatorInterrupted:
@@ -2202,6 +2203,7 @@ class LifecycleOperator:
                     specification_digest=specification_digest,
                     stage=MappingProxyType(context_stage),
                     inputs=inputs,
+                    source_authority=prospective["source"]["authority"],
                 )
             )
             expected_outputs = tuple(str(name) for name in stage["produces"])

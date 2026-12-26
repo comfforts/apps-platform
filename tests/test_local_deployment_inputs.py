@@ -64,13 +64,18 @@ def _request(working_root: Path, phase: str) -> PhasePlanRequest:
 def _context(
     stage_id: str,
     inputs: tuple[tuple[str, str], ...] = (),
+    *,
+    source_authority: str | None = "accepted",
 ) -> StageContext:
+    """Build a test stage with explicit deployment authority and generated inputs."""
+
     return StageContext(
         environment="staging",
         source_revision=SOURCE_REVISION,
         specification_digest=SPECIFICATION_DIGEST,
         stage={"stage_id": stage_id},
         inputs=inputs,
+        source_authority=source_authority,
     )
 
 
@@ -192,17 +197,43 @@ class LocalDeploymentInputsTest(unittest.TestCase):
             )
             request = _request(working_root, "shared-edge")
 
-            edge = renderer.render(_context("shared-edge", inputs), request)
+            edge = renderer.render(
+                _context("shared-edge", inputs, source_authority="candidate"),
+                request,
+            )
             edge_configuration = json.loads(edge.variable_file.read_bytes())[
                 "platform_configuration"
             ]
-            tls = renderer.render(_context("tls-readiness", inputs), request)
+            tls = renderer.render(
+                _context("tls-readiness", inputs, source_authority="candidate"),
+                request,
+            )
             tls_configuration = json.loads(tls.variable_file.read_bytes())[
+                "platform_configuration"
+            ]
+            deployed_outputs = {name.split(".", 1)[1]: value for name, value in inputs}
+            unlocked = renderer.render_transition(
+                request,
+                "shared-edge-unlock",
+                {
+                    **deployed_outputs,
+                    "active-runtime-binding": json.dumps({"source_authority": "candidate"}),
+                },
+            )
+            unlocked_configuration = json.loads(unlocked.variable_file.read_bytes())[
+                "platform_configuration"
+            ]
+            legacy = renderer.render_transition(request, "shared-edge-unlock", deployed_outputs)
+            legacy_configuration = json.loads(legacy.variable_file.read_bytes())[
                 "platform_configuration"
             ]
 
         self.assertFalse(edge_configuration["shared_edge"]["tls_enabled"])
         self.assertTrue(tls_configuration["shared_edge"]["tls_enabled"])
+        self.assertEqual(edge_configuration["shared_edge"]["source_authority"], "candidate")
+        self.assertEqual(tls_configuration["shared_edge"]["source_authority"], "candidate")
+        self.assertEqual(unlocked_configuration["shared_edge"]["source_authority"], "candidate")
+        self.assertNotIn("source_authority", legacy_configuration["shared_edge"])
         self.assertEqual(
             edge_configuration["shared_edge"]["operator_identity"],
             {
@@ -312,6 +343,11 @@ class LocalDeploymentInputsTest(unittest.TestCase):
                 "SHARED_EDGE_INPUT_INCOMPLETE",
             ):
                 renderer.render(_context("shared-edge"), request)
+            with self.assertRaisesRegex(
+                LocalDeploymentInputError,
+                "SHARED_EDGE_SOURCE_AUTHORITY_INVALID",
+            ):
+                renderer.render(_context("shared-edge", source_authority=None), request)
 
 
 if __name__ == "__main__":

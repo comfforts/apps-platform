@@ -1731,6 +1731,40 @@ class SharedEdgeInterfaceTest(unittest.TestCase):
         self.assertNotIn(b"resource_reference", body)
         self.assertNotIn(b"contract-test-v1", body)
 
+    def test_catalogue_header_renders_context_text_without_styles(self) -> None:
+        """Keep the revision label accessible and independent of the catalogue projection."""
+
+        cases = (
+            ("staging", "candidate", "Staging — Testing Candidate"),
+            ("staging", "accepted", "Staging — Release Candidate"),
+            ("production", "accepted", "Production"),
+        )
+        for environment, authority, label in cases:
+            for populated in (False, True):
+                with self.subTest(environment=environment, authority=authority, populated=populated):
+                    document = compiled_generation()
+                    if not populated:
+                        document["catalogue"].clear()
+                    configuration, source = configured_generation(document)
+                    configuration = replace(
+                        configuration, environment=environment, source_authority=authority
+                    )
+                    app = create_app(configuration, RuntimeAdapters(generation_source=source))
+                    with patch("edge._runtime.CATALOGUE_STYLESHEET_FILE") as stylesheet:
+                        stylesheet.read_bytes.side_effect = FileNotFoundError
+                        _, (status, _, body) = asyncio.run(request_during_lifespan(app, "/"))
+
+                    self.assertEqual(status, 200)
+                    self.assertNotIn(b'rel="stylesheet"', body)
+                    self.assertIn(
+                        f'<span class="site-deployment-context">{label}</span>'.encode(),
+                        body.split(b"</header>", 1)[0],
+                    )
+                    self.assertNotIn(configuration.source_revision.encode(), body)
+                    self.assertNotIn(b"source_authority", body)
+                    self.assertEqual(body.count(b'href="/alpha"'), int(populated))
+                    self.assertEqual(b"No applications are listed." in body, not populated)
+
     def test_catalogue_cards_preserve_listed_membership_and_admission_labels(self) -> None:
         """Render one ordered link and a display label only for each listed app."""
 

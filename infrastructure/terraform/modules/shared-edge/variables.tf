@@ -3,6 +3,7 @@ variable "edge_configuration" {
   type = object({
     project_id                     = string
     environment                    = string
+    source_authority               = optional(string)
     project_number                 = string
     region                         = string
     qualification_hostname         = string
@@ -41,6 +42,19 @@ variable "edge_configuration" {
     })
     tls_enabled = bool
   })
+
+  validation {
+    condition = (
+      var.edge_configuration.source_authority == null ?
+      var.edge_configuration.environment == "staging" :
+      contains(["staging", "production"], var.edge_configuration.environment) &&
+      contains(
+        var.edge_configuration.environment == "production" ? ["accepted"] : ["accepted", "candidate"],
+        var.edge_configuration.source_authority,
+      )
+    )
+    error_message = "Shared Edge source authority must match its environment. Production requires accepted source."
+  }
 }
 
 variable "destruction_enabled" {

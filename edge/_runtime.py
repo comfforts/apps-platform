@@ -119,6 +119,11 @@ CATALOGUE_CONTENT_SECURITY_POLICY = (
     "default-src 'none'; style-src 'self'; script-src 'self'; base-uri 'none'; "
     "frame-ancestors 'none'; form-action 'none'"
 )
+CATALOGUE_DEPLOYMENT_LABELS = {
+    ("staging", "candidate"): "Staging — Testing Candidate",
+    ("staging", "accepted"): "Staging — Release Candidate",
+    ("production", "accepted"): "Production",
+}
 SESSION_LIFETIME_SECONDS = 8 * 60 * 60
 FLOW_LIFETIME_SECONDS = 10 * 60
 MAX_QUERY_BYTES = 2_048
@@ -197,6 +202,7 @@ class RuntimeConfiguration:
     generation_content_digest: str | None = None
     generation_digest: str | None = None
     external_origin: str | None = None
+    source_authority: str | None = None
 
     def __post_init__(self) -> None:
         """Validate process inputs without provider discovery or I/O."""
@@ -213,6 +219,11 @@ class RuntimeConfiguration:
             or ENVIRONMENT_PATTERN.fullmatch(self.environment) is None
         ):
             raise ValueError("runtime environment is invalid")
+        if (self.source_authority is not None or self.environment == "production") and (
+            not isinstance(self.source_authority, str)
+            or self.deployment_context_label is None
+        ):
+            raise ValueError("runtime deployment context is invalid")
         generation_values = (
             self.generation_bucket,
             self.generation_object,
@@ -251,6 +262,12 @@ class RuntimeConfiguration:
                 or self.external_origin.endswith("/")
             ):
                 raise ValueError("external origin must be an HTTPS origin")
+
+    @property
+    def deployment_context_label(self) -> str | None:
+        """Return the fixed label for the configured pair, if present."""
+
+        return CATALOGUE_DEPLOYMENT_LABELS.get((self.environment, self.source_authority))
 
     def _generation_binding(self) -> GenerationBinding | None:
         """Project a complete immutable binding or report no configured generation."""
@@ -1097,6 +1114,7 @@ def create_app(
                     active_generation.configuration,
                     stylesheet_path=catalogue_stylesheet_path,
                     script_path=catalogue_script_path,
+                    deployment_context_label=runtime_configuration.deployment_context_label,
                 ),
                 headers={
                     "Cache-Control": "no-store",

@@ -263,13 +263,15 @@ def render_catalogue(
     *,
     stylesheet_path: str | None,
     script_path: str | None,
+    deployment_context_label: str | None,
 ) -> bytes:
     """Render the bound generation's public catalogue as escaped UTF-8 HTML.
 
     Keep canonical links, summaries, and admission labels in the document
     without static assets. Render hidden controls for the optional browser
     enhancement. Omit entries that disagree with the generation's active
-    routes or admission policies. No request or session data is used.
+    routes or admission policies. The optional deployment label comes from
+    the validated runtime configuration. No request or session data is used.
     """
 
     active_routes = _active_application_routes(configuration)
@@ -313,6 +315,12 @@ def render_catalogue(
     script = ""
     if script_path is not None and entries:
         script = f'<script type="module" src="{html.escape(script_path)}"></script>'
+    context_label = ""
+    if deployment_context_label is not None:
+        context_label = (
+            '<span class="site-deployment-context">'
+            f'{html.escape(deployment_context_label)}</span>'
+        )
     count = len(entries)
     count_text = ""
     if count:
@@ -326,8 +334,9 @@ def render_catalogue(
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f"<title>Comfforts Apps</title>{stylesheet}{script}</head><body>"
         '<header class="site-header"><div class="catalogue-container site-brand">'
-        '<span class="site-mark" aria-hidden="true"></span>Comfforts Apps'
-        '</div></header><main class="catalogue-container catalogue-main">'
+        '<div class="site-identity"><span class="site-mark" aria-hidden="true"></span>'
+        f'<span>Comfforts Apps</span></div>{context_label}</div></header>'
+        '<main class="catalogue-container catalogue-main">'
         '<div class="catalogue-heading"><h1>Applications</h1>'
         f"{count_text}</div>{catalogue}</main></body></html>\n"
     ).encode("utf-8")

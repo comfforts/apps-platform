@@ -15,6 +15,12 @@ injected Git, GitHub, GCP, Terraform, DNS, terminal, filesystem, and clock bound
 uses an immutable `StageContext` and an injected `DeploymentExecutor`, so deterministic command
 fakes and the non-fake command boundary exercise the same orchestration interface.
 
+Shared Edge deployment carries the reviewed specification's Source Authority through
+`StageContext` into the Terraform revision. Activation compares the candidate and active revision
+readbacks with the reviewed environment, authority, source, image, and generation. Registration
+copies the active runtime's context, and rollback validates the selected revision's own context.
+Older staging revisions and private progress records can lack the authority binding.
+
 The internal artifact retention calculator classifies one normalized registry package at a time.
 It retains protected digests first, fills the five-version target by upload time, and keeps
 required manifests outside the version count. Each run proposes up to ten of the oldest excess

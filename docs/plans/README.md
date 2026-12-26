@@ -1,12 +1,12 @@
 # App Platform implementation dashboard
 
-Version 0.32
+Version 0.33
 
 ## Current implementation status
 
 - **Next work item:** [AP-BL-001 · Responsive Shared Edge catalogue](work-items/AP-BL-001_shared_edge_catalogue.md).
-  The server-rendered catalogue and expandable cards are implemented locally on the work-item
-  branch. The AP-BL-002 deployment-context indicator is the final slice.
+  All three slices are implemented locally, including the AP-BL-002 deployment-context indicator.
+  Shared staging verification is pending.
 - **Completed work item:** [AP-BL-009 · Operator-reviewed image retention](work-items/AP-BL-009_artifact_registry_retention.md).
   Both staging registry previews passed on Accepted Source revision `934b2d8`. The
   [closeout](work-items/AP-BL-009_artifact_registry_retention.md#staging-closeout)

@@ -1,6 +1,6 @@
 # <u>App Platform evaluation strategy</u>
 
-Version 0.52 | Status: AP-M9-W10 Version 2 Candidate Source qualification complete; AP-M9-W11
+Version 0.53 | Status: AP-M9-W10 Version 2 Candidate Source qualification complete; AP-M9-W11
 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 Version 3 contract validation and atomic
 multi-target operator projection plus the fourth fixture application and separate qualifier are
@@ -922,6 +922,11 @@ escaped catalogue output, catalogue visibility, reserved paths, canonical prefix
 rewriting, query preservation, and suspended/retired/unknown/malformed closure. Provider
 storage failure, digest mismatch, partial configuration, stale generation, or runtime reload attempt
 cannot produce a mixed or alternate route set.
+
+For the AP-BL-002 header, verify the three fixed labels, startup rejection for a missing or
+conflicting deployment context, provider readback of the reviewed authority, and preservation
+through registration and rollback. Verify that the label is visible on an empty, unstyled
+catalogue and that application visibility and admission remain generation-bound.
 
 #### AP-EVAL-M6-04 · OIDC, sessions, admission, and logout
 
@@ -1852,6 +1857,11 @@ general availability or distributed replay prevention. Prove a protected applica
 connected service project can retrieve the public platform JWKS through the platform-owned
 application-subnet NAT, then deny or remove that egress and verify the application fails closed
 with only `verification_keys_unavailable` in its diagnostic event.
+
+For the [AP-BL-001 catalogue release](plans/work-items/AP-BL-001_shared_edge_catalogue.md#shared-staging-verification),
+observe the Candidate Source and Accepted Source labels on the same staging hostname in separate
+approved deployments. Bind each observation to the exact reviewed source and running edge
+revision. Production observation remains under its separate cutover authority.
 
 For the W12 fourth fixture, invoke `fixture-qualify` separately from `platform-qualify` after exact
 readback of the Accepted Source platform qualification and the active fourth-fixture registration.

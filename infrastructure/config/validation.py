@@ -381,6 +381,19 @@ def _platform_violations(value: dict[str, Any]) -> list[Violation]:
                 "Shared Edge phase requires its complete generated input binding",
             )
         )
+    if (
+        isinstance(shared_edge, dict)
+        and value.get("configuration_class") == "operator"
+        and destruction_mode == "none"
+        and "source_authority" not in shared_edge
+    ):
+        violations.append(
+            _violation(
+                "CONFIGURATION_POLICY_INVALID",
+                "/shared_edge/source_authority",
+                "Shared Edge deployment requires its reviewed source authority",
+            )
+        )
     expected_phase = {
         "shared-edge-unlock": "shared-edge",
         "shared-edge-remove": "foundation",

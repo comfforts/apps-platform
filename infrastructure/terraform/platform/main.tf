@@ -3,7 +3,14 @@ locals {
   shared_edge = var.platform_configuration.shared_edge
 
   edge_service_name = "app-platform-edge"
-  edge_revision_binding_digest = var.platform_configuration.phase == "shared-edge" ? sha256(jsonencode({
+  # Older destruction plans must retain the original revision name.
+  edge_deployment_context = local.shared_edge == null ? {} : (
+    local.shared_edge.source_authority == null ? {} : {
+      environment      = var.platform_configuration.environment
+      source_authority = local.shared_edge.source_authority
+    }
+  )
+  edge_revision_binding_digest = var.platform_configuration.phase == "shared-edge" ? sha256(jsonencode(merge({
     source_revision                 = local.shared_edge.registration_generation.source_revision
     compiler_version                = 1
     registration_generation         = local.shared_edge.registration_generation.generation
@@ -22,7 +29,7 @@ locals {
     identity_contract_version       = 1
     attachment_adapter_version      = "gcp-cloud-run-v1"
     platform_configuration_version  = var.platform_configuration.contract_version
-  })) : null
+  }, local.edge_deployment_context))) : null
   edge_candidate_revision = var.platform_configuration.phase == "shared-edge" ? "${local.edge_service_name}-g${local.shared_edge.registration_generation.generation}-${substr(local.edge_revision_binding_digest, 0, 12)}" : null
 }
 
@@ -110,6 +117,7 @@ module "shared_edge" {
   edge_configuration = {
     project_id                     = local.foundation.project_id
     environment                    = var.platform_configuration.environment
+    source_authority               = local.shared_edge.source_authority
     project_number                 = local.foundation.project_number
     region                         = local.foundation.region
     qualification_hostname         = local.foundation.hostname

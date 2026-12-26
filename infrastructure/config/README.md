@@ -1,6 +1,6 @@
 # App Platform infrastructure configuration contracts
 
-Version 1.8 | Status: AP-M9-W12 fourth-fixture configuration implemented; no external operation
+Version 1.9 | Status: Shared Edge deployment context implemented locally
 
 This directory contains closed, non-secret repository configuration contracts. It is subordinate
 to the platform requirements, accepted ADRs, system design, implementation plan, and evaluation
@@ -49,6 +49,10 @@ Shared Edge generation references accept the retained Version 1 and current Vers
 contracts only. Content-addressed references must bind the exact generation digest; environment-
 scoped references must bind the exact environment and generation number. Unsupported compiled
 versions and mismatched paths fail before Terraform planning.
+
+New operator Shared Edge deployments require `shared_edge.source_authority` to carry the reviewed
+`candidate` or `accepted` value. A destruction transition preserves the deployed authority if
+present. Predecessor deployments and legacy synthetic test inputs may omit it.
 
 The fixture contract admits the existing three single-target profiles plus
 `fixture-multi-attachment`. That fourth profile binds its root service to

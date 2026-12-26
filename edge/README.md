@@ -95,6 +95,11 @@ The HTML uses `Cache-Control: no-store` and a Content Security Policy that allow
 styles and scripts and blocks base URLs and framing. Both assets are included by the Cloud
 Build source allowlist and the image's existing `COPY edge`.
 
+The catalogue header shows the fixed deployment-context label from the validated live revision.
+Staging distinguishes Candidate Source and Accepted Source, and production accepts only
+Accepted Source. The label remains text in the header for an empty or unstyled catalogue.
+Admission and routing continue to use the bound Registration Generation.
+
 ## Admission and identity delivery
 
 Version 1 remains readable so an immutable predecessor generation can continue operating during the
@@ -200,7 +205,8 @@ value stops startup with a constant safe error code:
 | Environment variable | Binding |
 | --- | --- |
 | `APP_PLATFORM_SOURCE_REVISION` | Exact repository revision represented by the runtime image. |
-| `APP_PLATFORM_ENVIRONMENT` | Platform environment used to scope member references and runtime state. |
+| `APP_PLATFORM_SOURCE_AUTHORITY` | Exact `candidate` or `accepted` authority from the reviewed deployment. |
+| `APP_PLATFORM_ENVIRONMENT` | Platform environment used to scope member references and runtime state and validate the deployment context. |
 | `APP_PLATFORM_PROJECT_ID` / `APP_PLATFORM_PROJECT_NUMBER` | Exact platform provider project identity. |
 | `APP_PLATFORM_REGION` | Runtime, KMS, and attachment region. |
 | `APP_PLATFORM_ISSUER` | Exact HTTPS platform assertion issuer and external origin. |

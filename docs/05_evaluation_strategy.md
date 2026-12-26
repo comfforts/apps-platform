@@ -1761,6 +1761,9 @@ identifier and redirect configuration, Secret Manager version metadata, Shared E
 reserved address, exact Squarespace instruction, authoritative and recursive DNS, certificate
 readiness, labels, budgets, retention, and provider/state inventories. Prove the wizard remained
 active across manual checkpoints, never received the OAuth secret, and stopped on every mismatch.
+Deterministic OAuth checks exercise the reuse decision before opening console pages. Approved
+reuse skips the pages and setup pauses, still checks the client ID and enabled Secret Manager
+version, and stops on failed readback. Declining reuse runs the three console reviews.
 
 #### AP-EVAL-M9-06 · Application bundles, attachments, and registration lifecycle
 

@@ -377,9 +377,10 @@ confirmation, application of the same bound artifact, and provider/state readbac
 use the same reviewed confirmation model. The operator module derives the four backend buckets,
 foundation names, notification email, empty initial Registration Generation, and phase variable
 files from committed profile, verified session, and prior stage outputs; the human maintains no
-Terraform variable manifest. OAuth and DNS display exact non-secret instructions,
-wait for Enter in the same process, and then use provider-verified or explicitly operator-attested
-readback with bounded DNS/TLS polling.
+Terraform variable manifest. OAuth offers reuse before opening its three console pages. Approved
+reuse keeps the operator's OAuth client ID attestation and the enabled Secret Manager version
+readback in the same process. Declining reuse shows the numbered setup steps and waits for Enter
+after each. DNS uses provider readback with bounded DNS/TLS polling.
 
 Outputs generates one canonical application-scoped bundle beneath the private operator directory
 without exposing a secret or another application's values. It defaults to V2 compatibility and

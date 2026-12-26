@@ -1019,10 +1019,12 @@ class PlatformDeploymentTest(unittest.TestCase):
         )
 
     def test_oauth_checkpoint_displays_exact_values_pauses_and_never_receives_a_secret(self) -> None:
+        """Declining reuse opens the three existing setup checkpoints in order."""
+
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "work"
             root.mkdir(mode=0o700)
-            terminal = FakeTerminal()
+            terminal = FakeTerminal(approvals=[False])
             commands = FakeCommands(root)
             launcher = FakeCheckpointPageLauncher()
             executor = DeploymentExecutor(
@@ -1041,6 +1043,10 @@ class PlatformDeploymentTest(unittest.TestCase):
 
         self.assertEqual(result.outcome, "succeeded")
         self.assertEqual(result.manual_acknowledgement, "operator-attested")
+        self.assertEqual(
+            terminal.confirmations,
+            [("Reuse the existing OAuth branding, Web client, and Secret Manager version? [y/N] ", "yes")],
+        )
         self.assertEqual(len(terminal.pauses), 3)
         self.assertIn("step 1 of 3", terminal.pauses[0])
         self.assertIn("step 2 of 3", terminal.pauses[1])
@@ -1083,6 +1089,39 @@ class PlatformDeploymentTest(unittest.TestCase):
             (("oauth-client-id", "verified-client-id.apps.googleusercontent.com"),),
         )
         self.assertEqual(len(commands.manual_verifications), 1)
+
+    def test_oauth_reuse_skips_setup_pages_and_still_checks_readback(self) -> None:
+        """Reuse closes only after normal OAuth readback, without browser or setup pauses."""
+
+        for outcome in ("succeeded", "failed"):
+            with self.subTest(outcome=outcome), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory) / "work"
+                root.mkdir(mode=0o700)
+                terminal = FakeTerminal(approvals=[True])
+                commands = FakeCommands(root, checkpoint_outcomes=[outcome])
+                launcher = FakeCheckpointPageLauncher()
+                executor = DeploymentExecutor(
+                    root, terminal, commands, checkpoint_page_launcher=launcher,
+                )
+                context = _context("oauth-configuration", ("oauth-client-id", "oauth-secret-version"))
+
+                result = executor.execute(context)
+
+                self.assertEqual(result.outcome, outcome)
+                self.assertEqual(launcher.opened, [])
+                self.assertEqual(terminal.pauses, [])
+                self.assertEqual(
+                    terminal.questions,
+                    ["Paste the existing OAuth client ID (never the client secret): "],
+                )
+                self.assertEqual(
+                    commands.manual_verifications,
+                    [(context, 1, (("oauth-client-id", "verified-client-id.apps.googleusercontent.com"),))],
+                )
+                if outcome == "succeeded":
+                    self.assertEqual(result.manual_acknowledgement, "operator-attested")
+                else:
+                    self.assertEqual(result.blockers, ("CHECKPOINT_READBACK_MISMATCH",))
 
     def test_dns_checkpoint_polls_authoritative_and_recursive_readback_with_a_bound(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -1291,7 +1330,7 @@ class PlatformDeploymentTest(unittest.TestCase):
             working_root.mkdir(mode=0o700)
             state_root = base / "state"
             terminal = FakeTerminal(
-                approvals=[True] * 9,
+                approvals=[True] * 6 + [False] + [True] * 3,
             )
             commands = FakeCommands(working_root)
             executor = DeploymentExecutor(
@@ -1378,7 +1417,7 @@ class PlatformDeploymentTest(unittest.TestCase):
                         super().apply_terraform_plan(request, plan)
 
                 work = root / "work"
-                terminal = FakeTerminal(approvals=[True] * 9)
+                terminal = FakeTerminal(approvals=[True] * 10)
                 executor, _, _ = self._executor(work, terminal=terminal, commands=Commands(work))
                 operator = self._lifecycle_operator(root / "state", terminal, executor)
                 prepared = operator.prepare("staging")
@@ -1429,7 +1468,7 @@ class PlatformDeploymentTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             working_root = root / "work"
-            terminal = FakeTerminal(approvals=[True] * 9)
+            terminal = FakeTerminal(approvals=[True] * 10)
             executor, _, commands = self._executor(working_root, terminal=terminal)
 
             class Checkpoint:
@@ -1484,7 +1523,7 @@ class PlatformDeploymentTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             state = root / "state"
-            candidate_terminal = FakeTerminal(approvals=[True] * 9)
+            candidate_terminal = FakeTerminal(approvals=[True] * 10)
             candidate_executor, _, _ = self._executor(root / "candidate", terminal=candidate_terminal)
             candidate = self._lifecycle_operator(
                 state, candidate_terminal, candidate_executor, git=CandidateGit(), source_authority="candidate",
@@ -1498,7 +1537,7 @@ class PlatformDeploymentTest(unittest.TestCase):
             self.assertIsNone(candidate_history.recovery_image)
             self.assertIsNone(candidate_history.in_flight_image)
 
-            accepted_terminal = FakeTerminal(approvals=[True] * 9)
+            accepted_terminal = FakeTerminal(approvals=[True] * 10)
             accepted_executor, _, _ = self._executor(root / "accepted", terminal=accepted_terminal)
             main = candidate_source_snapshot().main_revision
             accepted = self._lifecycle_operator(
@@ -1534,7 +1573,7 @@ class PlatformDeploymentTest(unittest.TestCase):
                 ("d" * 40, "sha256:" + "3" * 64, "different-progress"),
                 ("e" * 40, "sha256:" + "4" * 64, "unqualified"),
             ), start=1):
-                terminal = FakeTerminal(approvals=[True] * 9)
+                terminal = FakeTerminal(approvals=[True] * 10)
                 work = root / f"work-{order}"
                 commands = FakeCommands(work, published_image_digest=image)
                 executor, _, _ = self._executor(work, terminal=terminal, commands=commands)
@@ -1589,7 +1628,7 @@ class PlatformDeploymentTest(unittest.TestCase):
             working_root = base / "work"
             working_root.mkdir(mode=0o700)
             terminal = InterruptOnceTerminal(
-                approvals=[True] * 9,
+                approvals=[True] * 6 + [False, False] + [True] * 3,
             )
             commands = FakeCommands(working_root)
             executor = DeploymentExecutor(

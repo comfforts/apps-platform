@@ -310,15 +310,17 @@ same source still cannot authorize preparation or deployment. Authentication, pr
 tool, DNS, and discovery failures remain blocking. Development preflight writes no lifecycle state
 and has no executor, Terraform-plan, provider-mutation, bundle, evidence, or qualification path.
 
-Each manual checkpoint first prints a pretty machine-readable record and then a numbered
-natural-language procedure. Follow the numbered procedure; the JSON record is supporting evidence,
-not the operator instruction by itself. OAuth is divided into three focused reviews: application
-branding, the Web client, and its Secret Manager version. Each review may leave an exact existing
-configuration unchanged or make only the displayed correction. The command prints and attempts to open
-the exact allow-listed Google Cloud console page for each step, pauses after each one, and asks for
-only the OAuth client ID after the client review. The Secret Manager step names the existing target
-and requires exactly one enabled version before readback. The script never asks for the OAuth
-client secret in the terminal.
+Each manual checkpoint first prints a machine-readable record. The OAuth checkpoint then asks
+whether to reuse the existing branding, Web client, and Secret Manager version. Choose reuse
+if the existing configuration matches the displayed values and the enabled secret version
+belongs to that Web client. On approval, enter the existing OAuth client ID in the terminal.
+The command skips all three console pages and checks that exactly one version is enabled in
+the displayed Secret Manager target.
+
+Press Enter or answer `n` to follow the three numbered console reviews for branding, the Web
+client, and its Secret Manager version. The command attempts to open each allow-listed console
+page, pauses after each step, and asks for the client ID after the client review. In either
+path, enter the client ID in the terminal and keep the client secret in Secret Manager.
 
 Before showing the DNS procedure, the command uses `dig` to compare the displayed address at every
 authoritative name server and the two approved recursive resolvers, and checks the authoritative

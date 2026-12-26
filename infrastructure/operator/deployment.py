@@ -802,6 +802,8 @@ class DeploymentExecutor:
         return self._readback_result(context, readback, plan_digest=digest)
 
     def _execute_manual(self, context: StageContext, stage_id: str) -> StageExecution:
+        """Run an exact manual checkpoint and close it with its required readback."""
+
         try:
             checkpoint = self._commands.prepare_manual_checkpoint(context)
         except DeploymentCommandError as error:
@@ -830,7 +832,15 @@ class DeploymentExecutor:
         digest = self._bound_digest(context, value)
         self._terminal.write(self._pretty_json("CHECKPOINT", value))
         self._terminal.write(f"CHECKPOINT_DIGEST {digest}")
-        supplied_inputs: tuple[tuple[str, str], ...] = ()
+        client_id = ""
+        if stage_id == "oauth-configuration" and self._terminal.confirm(
+            "Reuse the existing OAuth branding, Web client, and Secret Manager version? [y/N] "
+        ):
+            operator_steps = ()
+            client_id = self._terminal.ask(
+                "Paste the existing OAuth client ID (never the client secret): "
+            ).strip()
+
         for step_index, (guidance, console_url) in enumerate(operator_steps, start=1):
             self._terminal.write(guidance)
             self._show_checkpoint_page(console_url)
@@ -843,12 +853,17 @@ class DeploymentExecutor:
                     "Paste the OAuth client ID (never the client secret): "
                 ).strip()
                 if not client_id:
-                    return StageExecution(
-                        outcome="failed",
-                        plan_digest=digest,
-                        blockers=("OAUTH_CLIENT_ID_REQUIRED",),
-                    )
-                supplied_inputs = (("oauth-client-id", client_id),)
+                    break
+
+        supplied_inputs: tuple[tuple[str, str], ...] = ()
+        if stage_id == "oauth-configuration":
+            if not client_id:
+                return StageExecution(
+                    outcome="failed",
+                    plan_digest=digest,
+                    blockers=("OAUTH_CLIENT_ID_REQUIRED",),
+                )
+            supplied_inputs = (("oauth-client-id", client_id),)
 
         max_attempts, interval = _POLLING.get(stage_id, (1, 0))
         latest_blockers: tuple[str, ...] = ()

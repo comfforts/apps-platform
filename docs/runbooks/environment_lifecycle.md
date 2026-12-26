@@ -101,15 +101,16 @@ versions appear under `Retained (later removal batch)`. Repeating a preview agai
 and protection records shows the same batch. The batch advances as registry readback confirms
 earlier removals.
 
-Press Enter to skip or answer `y` to acknowledge the preview. An incomplete or changed readback
-shows a blocker and no removal proposals. The deployment continues through its existing approval
-and readback gates. Resuming or repeating an unchanged deployment reviews fresh provider data
-without rebuilding the image. Private review records live under
+With an eligible batch, the command offers typed cleanup approval before the next provider
+mutation. Press Enter to decline. When there is no eligible batch, answer `y` to acknowledge
+the preview or press Enter to skip it. An incomplete or changed readback shows a blocker and no
+removal proposals. Resuming or repeating an unchanged deployment reviews fresh provider data
+without rebuilding the image. Private preview records live under
 `environments/staging/retention-previews/shared-edge/` in the selected operator state directory.
 See the [AP-BL-009 plan](../plans/work-items/AP-BL-009_artifact_registry_retention.md) for the
 verification scope.
 
-### Preview retention on demand
+### Review or clean up images on demand
 
 ```bash
 make platform-image-retention ENVIRONMENT=staging
@@ -122,10 +123,24 @@ state directory and verified staging Cloud SDK session as
 deployment. The standalone commands work from any checkout and use existing deployment records
 to establish image protection. The fixture review uses the existing dedicated project connection.
 
-The command uses the same protection checks and proposed digest and tag list as deployment. After
-displaying every selected package, it offers one optional acknowledgement for the completed
-previews and records the decision per package. If either package is blocked, the combined result
-still reports both package outcomes and the command exits with status 2. This rollout is preview-only.
+The command uses the same protection checks and approvals as both deployment commands. It
+displays every selected package before asking for approval. For each eligible batch, it prints a
+typed deletion phrase bound to the exact digests and tags. If the repository has immutable tags
+enabled, it then asks for a second typed approval to disable them temporarily. Press Enter at
+either prompt to leave that batch untouched. When there are no eligible batches, one optional
+acknowledgement covers the completed previews.
+
+After approval, the operator rechecks the batch under the shared lock, deletes up to ten exact
+versions, waits for provider completion, and verifies the versions and their approved tags are
+absent. It verifies the original tag setting before continuing. If recovery is required, it
+stops before the next repository or deployment stage. The standalone result exits with status
+2 for a blocker. Verified deletion outcomes live in the private
+`environments/staging/retention-cleanup/` directory.
+
+The first approved batch pins the existing operator state directory on its host as the
+authoritative staging history. Continue to use that directory for staging publication and
+cleanup. `RETENTION_LOCK_HISTORY_SCOPE_MISMATCH` blocks a different or replaced directory from
+using an incomplete history. Preserve the deployment records when backing it up.
 
 Excess images with missing, conflicting, or mismatched deployment-record bindings appear under
 a `Retained` heading with the reason. Deployments verify immutable registry inventory and check
@@ -454,11 +469,11 @@ permanent retirement; it cannot be reversed.
 
 ## Deploy the staging fixtures
 
-Staging `fixture-deploy` shows a read-only preview for the dedicated `fixture` package after
-image verification and before Terraform planning. It checks all five attachment services,
+Staging `fixture-deploy` reviews the dedicated `fixture` package after image verification and
+before Terraform planning. It checks all five attachment services,
 including `web` and `api`, and keeps the source tags required by retained handoffs, qualification,
-and reviewed recovery. Press Enter to skip or answer `y` to acknowledge. A blocked preview shows
-no removal proposals and leaves the existing deployment checks in charge. Review records are
+and reviewed recovery. For an eligible batch, the same typed cleanup approvals apply. Press
+Enter to decline. Fixture Terraform waits if the registry still needs recovery. Review records are
 private under `environments/staging/retention-previews/fixture/<application-id>/`. See the
 [AP-BL-009 fixture slice](../plans/work-items/AP-BL-009_artifact_registry_retention.md#ordered-slices).
 

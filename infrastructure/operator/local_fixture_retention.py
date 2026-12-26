@@ -1,4 +1,4 @@
-"""Preview retention during deployment or on demand for the dedicated fixture project."""
+"""Review and clean up images for the dedicated staging fixture project."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from infrastructure.operator.fixture_lifecycle import FixtureApplicationDeployRe
 from infrastructure.operator.fixture_qualification import FixtureQualificationTarget
 from infrastructure.operator.integration import ApplicationProjectConnection, ApplicationProjectConnectionReader
 from infrastructure.operator.local_application_handoff import LocalApplicationHandoffStore
-from infrastructure.operator.local_artifact_retention import LocalRetentionReview, blocked_retention_preview
+from infrastructure.operator.local_artifact_retention import LocalRetentionReview, RetentionReviewItem, blocked_retention_preview
 from infrastructure.operator.local_fixture_qualification import LocalFixtureQualificationEvidence
 from infrastructure.operator.local_generation import (
     GenerationProvider,
@@ -34,6 +34,7 @@ from infrastructure.operator.local_generation import (
 )
 from infrastructure.operator.local_handoffs import LocalApplicationHandoffs
 from infrastructure.operator.qualification import FixtureRevision, read_current_retention_qualification
+from infrastructure.operator.retention_cleanup import StagingImageRetentionCleanup
 
 
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
@@ -78,6 +79,8 @@ class LocalFixtureArtifactRetention:
         terminal: OperatorTerminal,
         *,
         read_image_bindings: Callable[[], DeploymentImageBindings] | None = None,
+        registry: Callable[[ApplicationProjectConnection], ArtifactRegistryInventory] | None = None,
+        cleanup: Callable[[Callable[[], RetentionPreview]], StagingImageRetentionCleanup] | None = None,
     ) -> None:
         """Bind the fixture project, retained records, and optional review output."""
 
@@ -92,6 +95,8 @@ class LocalFixtureArtifactRetention:
         self._fixture_evidence = LocalFixtureQualificationEvidence(filesystem)
         self._reviewer = LocalRetentionReview(filesystem, terminal)
         self._read_image_bindings = read_image_bindings
+        self._registry = registry or provider.read_fixture_registry
+        self._cleanup = cleanup
 
     def _connection(self, environment: str, bundle: dict[str, Any] | None) -> ApplicationProjectConnection:
         """Read the dedicated project connection and verify the bundle when deploying."""
@@ -383,14 +388,14 @@ class LocalFixtureArtifactRetention:
                     raise ValueError("RETENTION_REQUEST_INVALID")
                 digest = retention_image_digest(package, review.image_reference)
             connection = self._connection(review.environment, bundle)
-            inventory = self._provider.read_fixture_registry(connection)
+            inventory = self._registry(connection)
             bindings = self._read_image_bindings() if self._read_image_bindings else None
             covered = self._snapshot(connection, bundle)
             if inventory.package != package:
                 raise ValueError("RETENTION_REGISTRY_SCOPE_MISMATCH")
             if (
                 self._connection(review.environment, bundle) != connection
-                or self._provider.read_fixture_registry(connection) != inventory
+                or self._registry(connection) != inventory
                 or self._snapshot(connection, bundle) != covered
                 or (self._read_image_bindings is not None and self._read_image_bindings() != bindings)
             ):
@@ -408,19 +413,29 @@ class LocalFixtureArtifactRetention:
             return blocked_retention_preview(package, error)
 
     def review(self, request: FixtureApplicationDeployRequest, specification_digest: str) -> None:
-        """Show the fixture preview and preserve exact image evidence before Terraform."""
+        """Persist fixture image evidence, then offer the approved cleanup before Terraform."""
 
         review = RetentionRequest(
             request.environment, request.source_authority, request.source_revision,
             specification_digest, request.image.reference, request.application_id,
         )
+        def read_preview() -> RetentionPreview:
+            return self.preview(request)
+
         try:
-            self._reviewer.review(
-                review, lambda: self.preview(request), subject="Fixture suite",
+            preview = self._reviewer.review(
+                review, read_preview, subject="Fixture suite", acknowledge=self._cleanup is None,
                 namespace=f"fixture/{request.application_id}", require_image_evidence=True,
             )
         except ValueError as error:
             raise FixtureCommandError(str(error)) from error
+        if self._cleanup is not None and not preview.blocker and preview.proposed_removals:
+            result = self._reviewer.execute_cleanup(
+                review, RetentionReviewItem(preview, "Fixture suite", f"fixture/{request.application_id}"),
+                self._cleanup(read_preview), self._provider.fixture_image_package,
+            ).cleanup
+            if result is not None and result.recovery_required:
+                raise FixtureCommandError(result.blocker or "RETENTION_CLEANUP_RESTORATION_PENDING")
 
     def preview_package(self, environment: str) -> RetentionPreview:
         """Read the whole fixture package without an application deployment request."""

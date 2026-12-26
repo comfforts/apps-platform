@@ -121,7 +121,7 @@ class ArtifactRetentionCheckpoint(Protocol):
         request: RetentionRequest,
         read_history: Callable[[], RetentionDeploymentHistory],
     ) -> RetentionPreview | None:
-        """Review a closed image stage through the operator's read-only checkpoint."""
+        """Review a closed image stage and report any cleanup the operator approved."""
 
 
 @dataclass(frozen=True)
@@ -156,6 +156,12 @@ class ImageCleanupResult:
     blocker: str | None = None
     deleted_digests: tuple[str, ...] = ()
     final_immutable_tags: bool | None = None
+
+    @property
+    def recovery_required(self) -> bool:
+        """Indicate that no other protected work may start until recovery."""
+
+        return self.outcome in {"restoration-pending", "recovery-required"}
 
 
 @dataclass(frozen=True)

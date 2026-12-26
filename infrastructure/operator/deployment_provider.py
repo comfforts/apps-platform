@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
+import hashlib
 import json
 from pathlib import Path
 import re
+import socket
 import stat
 import subprocess
 from typing import TYPE_CHECKING, Any, Callable, Iterator, Protocol
@@ -16,9 +18,12 @@ import httpx
 from infrastructure.operator.artifact_registry import (
     ArtifactRegistryInventory,
     ArtifactRegistryReadbackError,
+    delete_registry_version,
     read_artifact_registry_inventory,
     read_registry_tag_immutability,
     restore_registry_tag_immutability,
+    registry_version_exists,
+    write_registry_tag_immutability,
 )
 from infrastructure.operator.cloud_run_retention import (
     RetentionRevision,
@@ -642,7 +647,9 @@ class GcloudDeploymentProvider:
                 region=_REGION, service="app-platform-edge",
             )
 
-    def read_shared_edge_registry(self, *, allow_empty: bool = False) -> ArtifactRegistryInventory:
+    def read_shared_edge_registry(
+        self, *, allow_empty: bool = False, require_immutable: bool = True,
+    ) -> ArtifactRegistryInventory:
         """Read the staging Shared Edge package through the fixed Artifact Registry REST API."""
 
         return self._read_retention_registry(
@@ -651,11 +658,13 @@ class GcloudDeploymentProvider:
             {"environment": "staging", "managed_by": "terraform", "state_owner": "platform"},
             require_cleanup_dry_run=True,
             allow_empty=allow_empty,
+            require_immutable=require_immutable,
         )
 
     def _read_retention_registry(
         self, package: str, project_number: str, labels: dict[str, str], *, require_cleanup_dry_run: bool,
         allow_empty: bool,
+        require_immutable: bool,
     ) -> ArtifactRegistryInventory:
         """Read a verified package and translate failures to the deployment provider boundary."""
 
@@ -668,6 +677,7 @@ class GcloudDeploymentProvider:
                     labels=labels,
                     require_cleanup_dry_run=require_cleanup_dry_run,
                     allow_empty=allow_empty,
+                    require_immutable=require_immutable,
                 )
             except ArtifactRegistryReadbackError as error:
                 raise DeploymentProviderError(str(error)) from None
@@ -691,7 +701,7 @@ class GcloudDeploymentProvider:
             raise DeploymentProviderError("RETENTION_FIXTURE_CONNECTION_MISMATCH")
 
     def read_fixture_registry(
-        self, connection: ApplicationProjectConnection, *, allow_empty: bool = False,
+        self, connection: ApplicationProjectConnection, *, allow_empty: bool = False, require_immutable: bool = True,
     ) -> ArtifactRegistryInventory:
         """Read the shared fixture package with its bootstrap-managed repository posture."""
 
@@ -702,6 +712,7 @@ class GcloudDeploymentProvider:
             {"environment": "qualification", "state_owner": "application"},
             require_cleanup_dry_run=False,
             allow_empty=allow_empty,
+            require_immutable=require_immutable,
         )
 
     @property
@@ -804,7 +815,24 @@ class GcloudDeploymentProvider:
         if self._registry_coordinator is not None:
             return self._registry_coordinator
         store = GcsRegistryLockStore(self._retention_http_client, _BOOTSTRAP_BUCKET, _PROJECT_NUMBER, _REGION)
-        return StagingRegistryCoordinator(store, (self.shared_edge_image_package, self.fixture_image_package))
+        return StagingRegistryCoordinator(
+            store, (self.shared_edge_image_package, self.fixture_image_package), history_scope=self._state_history_scope,
+        )
+
+    def _state_history_scope(self) -> str:
+        """Identify the verified state directory without publishing its host or path."""
+
+        path = self._private_state_root
+        if path is None:
+            raise RegistryCoordinationError("RETENTION_LOCK_HISTORY_SCOPE_UNAVAILABLE")
+        try:
+            metadata = path.stat()
+        except OSError as error:
+            raise RegistryCoordinationError("RETENTION_LOCK_HISTORY_SCOPE_UNAVAILABLE") from error
+        if not stat.S_ISDIR(metadata.st_mode) or stat.S_IMODE(metadata.st_mode) & 0o077:
+            raise RegistryCoordinationError("RETENTION_LOCK_HISTORY_SCOPE_UNAVAILABLE")
+        identity = json.dumps([socket.gethostname(), str(path), metadata.st_dev, metadata.st_ino]).encode()
+        return hashlib.sha256(identity).hexdigest()
 
     def _recovery_repository(self, package: str) -> tuple[str, dict[str, str], bool]:
         """Bind settings recovery to one of the two verified staging repositories."""
@@ -840,6 +868,33 @@ class GcloudDeploymentProvider:
                 )
         except (OSError, ValueError, ArtifactRegistryReadbackError, DeploymentProviderError) as error:
             raise RegistryCoordinationError("RETENTION_LOCK_SETTINGS_RESTORE_FAILED") from error
+
+    def write_retention_immutability(self, package: str, enabled: bool) -> None:
+        """Update the scoped repository setting while the cleanup session holds its lease."""
+
+        project, labels, dry_run = self._recovery_repository(package)
+        with self._retention_http_client() as client:
+            write_registry_tag_immutability(
+                client, package, project, labels, require_cleanup_dry_run=dry_run, enabled=enabled,
+            )
+
+    def delete_retention_version(self, package: str, digest: str, tags: tuple[str, ...]) -> None:
+        """Submit one approved exact digest and its reviewed tag set to Artifact Registry."""
+
+        project, labels, dry_run = self._recovery_repository(package)
+        with self._retention_http_client() as client:
+            if read_registry_tag_immutability(
+                client, package, project, labels, require_cleanup_dry_run=dry_run,
+            ):
+                raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_DELETE_IMMUTABLE")
+            delete_registry_version(client, package, project, digest, tags)
+
+    def retention_version_exists(self, package: str, digest: str, tags: tuple[str, ...]) -> bool:
+        """Verify exact scoped version presence or authoritative absence."""
+
+        project, _, _ = self._recovery_repository(package)
+        with self._retention_http_client() as client:
+            return registry_version_exists(client, package, project, digest, tags)
 
     @contextmanager
     def _publication_lock(self, package: str) -> Iterator[RegistryLease]:

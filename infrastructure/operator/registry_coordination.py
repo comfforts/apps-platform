@@ -29,6 +29,7 @@ class RegistryLock:
     operation: str | None = None
     package: str | None = None
     restore_immutability: bool = False
+    history_scope: str | None = None
 
 
 @dataclass(frozen=True)
@@ -92,6 +93,44 @@ class RegistryLease:
 
         return self._snapshot.lock.package
 
+    def bind_history(self, scope: str) -> None:
+        """Pin the verified operator state lineage before its first approved cleanup."""
+
+        lock = self._snapshot.lock
+        if lock.operation != "cleanup" or lock.history_scope not in {None, scope} or not _history_scope_valid(scope):
+            raise RegistryCoordinationError("RETENTION_LOCK_HISTORY_SCOPE_MISMATCH")
+        if lock.history_scope is None:
+            self._snapshot = self._store.replace(self._snapshot.generation, replace(lock, history_scope=scope))
+
+    @property
+    def unfinished(self) -> bool:
+        """Report whether recovery must run before any new protected operation."""
+
+        return self._abandoned or self._snapshot.lock.restore_immutability
+
+    @contextmanager
+    def cleanup(self, package: str) -> Iterator[RegistryLease]:
+        """Enter cleanup under the same deployment owner without releasing the lock."""
+
+        previous = self._snapshot.lock
+        if previous.package != package or previous.operation != "protected-change" or self.unfinished:
+            raise RegistryCoordinationError("RETENTION_LOCK_SCOPE_INVALID")
+        try:
+            self._snapshot = self._store.replace(self._snapshot.generation, replace(previous, operation="cleanup"))
+        except RegistryCoordinationError as error:
+            self.abandon()
+            raise RegistryCoordinationError("RETENTION_CLEANUP_LOCK_UNCERTAIN") from error
+        try:
+            yield self
+        finally:
+            if not self.unfinished:
+                restored = replace(self._snapshot.lock, operation="protected-change")
+                try:
+                    self._snapshot = self._store.replace(self._snapshot.generation, restored)
+                except RegistryCoordinationError as error:
+                    self.abandon()
+                    raise RegistryCoordinationError("RETENTION_CLEANUP_LOCK_UNCERTAIN") from error
+
     def keep_on_failure(self) -> None:
         """Leave an uncertain provider operation for independently confirmed recovery."""
 
@@ -137,7 +176,9 @@ class RegistryLease:
 
         if self._snapshot.lock.restore_immutability or self._abandoned or (failed and self._keep_on_failure):
             return
-        self._snapshot = self._store.replace(self._snapshot.generation, RegistryLock())
+        self._snapshot = self._store.replace(
+            self._snapshot.generation, RegistryLock(history_scope=self._snapshot.lock.history_scope),
+        )
 
 
 class ProtectedReferenceWorkflow:
@@ -168,6 +209,14 @@ class ProtectedReferenceWorkflow:
         if package != self._lease.package:
             raise RegistryCoordinationError("RETENTION_LOCK_SCOPE_INVALID")
         return self._lease
+
+    @contextmanager
+    def cleanup_lease(self, package: str) -> Iterator[RegistryLease]:
+        """Borrow the deployment lease for its own repository's approved batch."""
+
+        lease = self.publication_lease(package)
+        with lease.cleanup(package):
+            yield lease
 
     def abandon(self) -> None:
         """Retain an acquired lease until independent recovery verifies an interruption."""
@@ -231,14 +280,30 @@ def protect_reference_workflow(
             _PROTECTED_REFERENCE_WORKFLOW.reset(token)
 
 
+def _history_scope_valid(scope: str) -> bool:
+    """Recognize a canonical state-lineage identifier."""
+
+    return isinstance(scope, str) and re.fullmatch(r"[0-9a-f]{64}", scope) is not None
+
+
 class StagingRegistryCoordinator:
     """Serialize both staging registries through one non-expiring lock."""
 
-    def __init__(self, store: RegistryLockStore, packages: tuple[str, str]) -> None:
+    def __init__(
+        self, store: RegistryLockStore, packages: tuple[str, str], *, history_scope: Callable[[], str] | None = None,
+    ) -> None:
         """Use the fixed platform package and the verified fixture package as the closed scope."""
 
         self._store = store
         self._packages = frozenset(packages)
+        self._history_scope = history_scope
+
+    def bind_history(self, lease: RegistryLease) -> None:
+        """Require an authoritative state lineage before opening any deletion window."""
+
+        if self._history_scope is None:
+            raise RegistryCoordinationError("RETENTION_LOCK_HISTORY_SCOPE_UNAVAILABLE")
+        lease.bind_history(self._history_scope())
 
     def _read(self) -> LockSnapshot:
         """Fail closed on a malformed record or one outside the two staging packages."""
@@ -247,7 +312,9 @@ class StagingRegistryCoordinator:
         if type(snapshot.generation) is not int or snapshot.generation < 0:
             raise RegistryCoordinationError("RETENTION_LOCK_RECORD_INVALID")
         lock = snapshot.lock
-        valid = lock == RegistryLock() or (
+        if lock.history_scope is not None and not _history_scope_valid(lock.history_scope):
+            raise RegistryCoordinationError("RETENTION_LOCK_RECORD_INVALID")
+        valid = lock == RegistryLock(history_scope=lock.history_scope) or (
             snapshot.generation > 0
             and isinstance(lock.owner, str)
             and re.fullmatch(r"[0-9a-f]{32}", lock.owner) is not None
@@ -270,7 +337,13 @@ class StagingRegistryCoordinator:
         if current.lock.owner is not None:
             code = "RETENTION_LOCK_RESTORATION_PENDING" if current.lock.restore_immutability else "RETENTION_LOCK_BUSY"
             raise RegistryCoordinationError(code)
-        acquired = self._store.replace(current.generation, RegistryLock(uuid4().hex, operation, package))
+        if current.lock.history_scope is not None and (
+            self._history_scope is None or self._history_scope() != current.lock.history_scope
+        ):
+            raise RegistryCoordinationError("RETENTION_LOCK_HISTORY_SCOPE_MISMATCH")
+        acquired = self._store.replace(
+            current.generation, RegistryLock(uuid4().hex, operation, package, history_scope=current.lock.history_scope),
+        )
         lease = RegistryLease(self._store, acquired)
         try:
             yield lease

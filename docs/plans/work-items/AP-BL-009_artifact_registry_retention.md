@@ -1,11 +1,11 @@
 # AP-BL-009 · Operator-reviewed image retention
 
-Version 0.18 | **Status: Next work item. Staging cleanup in repository development.** Shared Edge
+Version 0.19 | **Status: Next work item. Staging cleanup implemented in the repository.** Shared Edge
 and fixture previews use deployment-history bindings. Both staging publishers guard source
 tags using existing deployment evidence and verified immutable registry inventory. They share a
 staging lock with workflows that change protected references and a separately approved recovery
-command. The cleanup sequence uses injected operations in repository tests. Live deletion and
-staging evidence remain planned.
+command. The three operator entry points offer typed approval for staging cleanup. Repository
+checks use fake providers. Live staging evidence remains pending.
 
 The owner selected `feat/artifact-registry-retention` for all AP-BL-009 implementation and
 documentation changes targeting `main`. Review the checkpoints in order on that branch and obtain
@@ -37,8 +37,8 @@ admission. Standalone previews use the verified staging operator session and exi
 records without checkout admission. The preview rollout uses the existing immutable-tag settings
 and leaves the platform's native cleanup policy in dry run. Repository mutations, IAM changes,
 image or tag deletion, automatic cleanup, and production operations require separate authority.
-The preview produces a reviewed inventory. The planned cleanup run would reclaim storage using
-a temporary repository setting change after HO approval.
+The preview produces a reviewed inventory. The cleanup run can reclaim storage using a
+separately approved temporary repository setting change.
 
 ## Retention policy
 
@@ -75,16 +75,16 @@ records agree that it has no deployment to protect.
 
 | Task | Planned behavior |
 | --- | --- |
-| `make platform-deploy ENVIRONMENT=staging SOURCE_AUTHORITY=<accepted-or-candidate>` | Implemented preview for `shared-edge` after image publication or verified reuse, before the next provider mutation. |
-| `make fixture-deploy ENVIRONMENT=staging SOURCE_AUTHORITY=<accepted-or-candidate> APPLICATION_ID=<fixture> INTEGRATION_BUNDLE=<path>` | Implemented preview for `fixture` after image readback, before planning the fixture's Application State. Use the command's normal fixture-project inputs. |
-| `make platform-image-retention ENVIRONMENT=staging` | Review both staging packages in one verified operator session. Set `RETENTION_PACKAGE=shared-edge` or `RETENTION_PACKAGE=fixture` to review one. |
+| `make platform-deploy ENVIRONMENT=staging SOURCE_AUTHORITY=<accepted-or-candidate>` | Review and optionally clean up `shared-edge` after verified publication or reuse, before the next provider mutation. |
+| `make fixture-deploy ENVIRONMENT=staging SOURCE_AUTHORITY=<accepted-or-candidate> APPLICATION_ID=<fixture> INTEGRATION_BUNDLE=<path>` | Review and optionally clean up `fixture` after image readback and evidence publication, before planning the fixture's Application State. |
+| `make platform-image-retention ENVIRONMENT=staging` | Review both staging packages and offer approval per eligible batch. Set `RETENTION_PACKAGE=shared-edge` or `RETENTION_PACKAGE=fixture` to select one. |
 | `make platform-image-retention-recover ENVIRONMENT=staging` | Read the shared lock and request exact approval to recover an abandoned operation. Restore and verify immutable tags when the lock records a restoration obligation. |
 | `make platform-deploy-check ENVIRONMENT=staging` | Keep the existing readiness rehearsal. The preview hook belongs to the deploy path once a digest has been verified. |
 | `make operator-check` and `make check` | Run deterministic retention and operator-flow checks with injected readback fakes. |
 
 Deployment derives its package from verified context. The standalone target reviews the two
 packages above when no package is selected. Its combined output groups results by package and
-exits with status 2 if either package is blocked. The rollout grants preview authority only.
+exits with status 2 if either package is blocked.
 
 ## Modules and interfaces
 
@@ -170,30 +170,27 @@ proposals can be shown. Private fixture reviews live under
    retention result. Recheck the relevant inventory and bindings before displaying proposals. If
    another change invalidates the readback, show a blocked preview. Show a bounded reason when
    the preview is blocked or there are no candidates.
-4. Offer the HO an optional acknowledgement of the preview. Use read-only review wording and
-   default to skip. Retain least-data evidence of the scope, preview and decision through private
-   operator records, separate from the Deployment Specification, progress, and qualification
-   pointers. Preserve the established output of the deployment command. A refreshed or resumed
-   review uses fresh readback. An earlier acknowledgement never authorizes deletion.
-5. Continue the existing deployment after an acknowledged, skipped, or blocked preview whenever
-   the deployment's own prerequisites pass. A publication or digest mismatch still follows the
-   existing deployment failure handling.
+4. Offer typed approval for the exact eligible deletion batch. If the repository starts with
+   immutable tags, obtain separate typed approval to disable them temporarily. With no eligible
+   batch, offer acknowledgement of the preview. A resumed review uses fresh readback and approvals.
+5. After a decline or verified restoration, continue when the deployment's prerequisites pass.
+   An unresolved recovery obligation stops deployment before the next provider mutation. A
+   publication or digest mismatch follows the existing deployment failure handling.
 
 For a standalone review, verify the staging session once and run the readback in step 3 for each
 selected package. Shared Edge requires valid current deployment progress and protects
 any image already recorded for an in-flight deployment. The fixture package uses the verified
 project connection and reviewed active generation. The checkout need not have a published
-image. Each package returns `previewed` when readback completes or `blocked` when required coverage
-is unavailable. Show all selected package results before prompting once for acknowledgement of the
-completed previews. Record the decision per package and preserve the blocked outcome for any
-incomplete preview. Standalone fixture records use
+image. Display all selected previews before asking for approval on each eligible package.
+If there are no eligible batches, ask once to acknowledge the completed previews. Record each
+cleanup result and leave any package with incomplete coverage blocked. Standalone fixture preview records use
 `environments/staging/retention-previews/fixture/package/`.
 
-## Planned staging cleanup policy
+## Staging cleanup policy
 
 Temporarily disable immutability during an HO-approved cleanup run for one staging repository.
 The approval covers at most ten exact image digests and all their tags. The deployment or
-standalone command would execute the batch in the same invocation. If both repositories are
+standalone command executes the batch in the same invocation. If both repositories are
 selected, complete and verify the restoration for the first before opening the next approved run.
 Production uses immutable tags. Keep native registry cleanup in dry run.
 
@@ -224,6 +221,12 @@ registry inventory. It can reuse an existing tag that agrees with history or bui
 for an unused source. If history records a digest and the tag is absent, the operator stops
 before Cloud Build. Preserve the existing deployment records for as long as the binding must be
 enforced.
+
+The first approved and revalidated cleanup pins the verified private state directory to the
+shared lock record. Later publishing and protected workflows must use that same directory on
+the same host. This prevents independent checkouts with incomplete history from recreating a
+deleted source tag. Retain and back up that directory's deployment evidence. Moving or replacing
+the authoritative directory requires a reviewed handoff before staging mutations resume.
 
 ### Approved batch and recovery
 
@@ -264,7 +267,8 @@ is held. An interrupted provider write or uncertain build keeps the lock for ind
 3. If immutability was enabled at the start, record the restoration obligation and arm the
    recovery action before disabling it. Verify the changed setting. A repository that started
    mutable needs no toggle. Recheck protections and exact tag bindings before deleting by digest.
-   Verify each deletion by reading the exact version and confirming its absence.
+   Wait for the exact version deletion operation to finish, then verify the version and its
+   approved tags are absent.
    If the proposed batch changes, close the run and restore any changed setting before requesting
    fresh approval. [Repository update API](https://docs.cloud.google.com/artifact-registry/docs/reference/rest/v1/projects.locations.repositories/patch) ·
    [Version deletion API](https://docs.cloud.google.com/artifact-registry/docs/reference/rest/v1/projects.locations.repositories.packages.versions/delete)
@@ -272,10 +276,11 @@ is held. An interrupted provider write or uncertain build keeps the lock for ind
    disable request has an uncertain outcome, attempt restoration and verify readback. A separately
    authorized recovery action restores and verifies only the repository's starting tag
    immutability setting after a process crash. Images and tags already deleted stay deleted.
-   If restoration cannot yet be verified, keep publishing and cleanup blocked for that
-   repository and report restoration pending.
-5. Record the verified deletion outcome by digest and the final repository setting. After a
-   crash, any further deletion starts with fresh inventory and fresh HO approval.
+   If a submitted mutation may still complete or restoration cannot be verified, keep the shared
+   lock and report recovery pending. Stop any deployment at its verified image checkpoint.
+5. Record the reviewed batch, verified deletions, and final repository setting under the
+   private `environments/staging/retention-cleanup/` directory. After a crash, any further
+   deletion starts with fresh inventory and fresh HO approval.
 
 The recovery command shows the affected package and requires typed confirmation tied to the
 record's observed generation. Before confirming, the HO verifies that the original operator
@@ -294,13 +299,10 @@ deletion have their own external-operation gates.
 | --- | --- |
 | 1. Deployment-history bindings and guarded publication | Implemented in the repository. Both staging publishers and previews use verified deployment records. Publication requires immutable registry inventory and fails closed for conflicting bindings or a missing previously bound tag. Verify the common history and guard across all authorized publishers before enabling live cleanup under ADR-011. |
 | 2. Shared lock and tag-setting recovery | Implemented in the repository. Both publishers, the staging commands that change protected references, and the cleanup backend share the Cloud Storage lock. Cleanup persists a recovery obligation with injected operations. A separate staging command restores the recorded tag setting. Live verification of permissions, workflow contention, and recovery remains pending. |
-| 3. HO-approved cleanup | The standalone execution sequence binds typed approval to the exact batch and requires a second approval to disable immutability. Deterministic checks cover both package selections, revalidation and source-binding checks, exact deletion readback, and deferring the next repository while restoration is pending. The live mutation adapter and post-publication execution hook are pending. |
+| 3. HO-approved cleanup | Implemented in the repository. The standalone and deployment commands use the same typed approvals and exact-digest mutation adapter. Deployment cleanup borrows the enclosing lease and returns it after verified restoration. Deterministic tests cover package selection, revalidation, interrupted cleanup, and blocking further work while recovery is pending. |
 
-The live standalone and deployment commands continue to offer preview acknowledgement. Live
-cleanup requires the same protected history across all authorized publishing and cleanup
-sessions. Verify staging workflow contention and recovery with the real registry and bucket
-permissions. Wire the post-publication cleanup checkpoint so it coordinates with the deployment
-lease through its final readback.
+Verify staging permissions, workflow contention, and recovery under separately approved live
+runs. The local tests use fake providers and establish repository behavior only.
 Keep native registry cleanup in dry run and production tags immutable.
 
 ## Ordered slices

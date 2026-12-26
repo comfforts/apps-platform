@@ -18,7 +18,12 @@ from infrastructure.operator.artifact_retention import (
     RetentionRequest,
     retention_image_digest,
 )
-from infrastructure.operator.registry_coordination import RegistryCoordinationError, RegistryLease, StagingRegistryCoordinator
+from infrastructure.operator.registry_coordination import (
+    RegistryCoordinationError,
+    RegistryLease,
+    StagingRegistryCoordinator,
+    active_protected_reference_workflow,
+)
 
 
 _TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")
@@ -53,6 +58,10 @@ class CleanupBatch:
 
 class CleanupBackendError(RuntimeError):
     """Signal a failed or uncertain provider operation without surfacing provider data."""
+
+
+class CleanupMutationUncertain(CleanupBackendError):
+    """Signal a possibly outstanding provider mutation that requires recovery."""
 
 
 _INTERRUPTIONS = (KeyboardInterrupt, OperatorInterrupted)
@@ -109,20 +118,27 @@ class CoordinatedCleanupBackend:
     def __init__(
         self, coordinator: StagingRegistryCoordinator,
         open_operations: Callable[[CleanupBatch], AbstractContextManager[CleanupOperations]],
+        *, bind_history: bool = False,
     ) -> None:
         """Use injected scoped operations under the shared staging lock."""
 
         self._coordinator = coordinator
         self._open_operations = open_operations
+        self._bind_history = bind_history
 
     @contextmanager
     def acquire(self, batch: CleanupBatch) -> Iterator[CleanupSession]:
         """Claim the staging lock before opening operations and keep any pending restoration."""
 
         try:
-            with self._coordinator.acquire("cleanup", batch.package) as lease:
+            workflow = active_protected_reference_workflow()
+            lock = workflow.cleanup_lease(batch.package) if workflow is not None else self._coordinator.acquire(
+                "cleanup", batch.package,
+            )
+            with lock as lease:
                 with self._open_operations(batch) as operations:
-                    yield _CoordinatedCleanupSession(batch, lease, operations)
+                    bind = (lambda: self._coordinator.bind_history(lease)) if self._bind_history else None
+                    yield _CoordinatedCleanupSession(batch, lease, operations, bind)
         except RegistryCoordinationError as error:
             raise CleanupBackendError(str(error)) from error
 
@@ -130,17 +146,27 @@ class CoordinatedCleanupBackend:
 class _CoordinatedCleanupSession:
     """Fence every cleanup write and keep restoration in the shared lock record."""
 
-    def __init__(self, batch: CleanupBatch, lease: RegistryLease, operations: CleanupOperations) -> None:
+    def __init__(
+        self, batch: CleanupBatch, lease: RegistryLease, operations: CleanupOperations,
+        bind_history: Callable[[], None] | None,
+    ) -> None:
         """Bind exact approved digests, the current lock owner, and scoped operations."""
 
         self._digests = frozenset(target.digest for target in batch.targets)
         self._initially_immutable = batch.initially_immutable
         self._lease = lease
         self.read_preview = operations.read_preview
-        self.verify_source_bindings = operations.verify_source_bindings
         self.read_immutability = operations.read_immutability
         self.version_exists = operations.version_exists
         self._operations = operations
+        self._bind_history = bind_history
+
+    def verify_source_bindings(self, batch: CleanupBatch) -> None:
+        """Verify the approved bindings and pin their operator state before any write."""
+
+        self._operations.verify_source_bindings(batch)
+        if self._bind_history is not None:
+            self._guard(self._bind_history)
 
     def arm_restoration(self) -> None:
         """Persist recovery before any tag-setting mutation."""
@@ -153,7 +179,7 @@ class _CoordinatedCleanupSession:
         """Update tag immutability only while the recovery obligation is owned."""
 
         self._guard(self._lease.require_restoration)
-        self._operations.set_immutability(enabled)
+        self._mutate(lambda: self._operations.set_immutability(enabled))
 
     def delete_version(self, digest: str) -> None:
         """Delegate an approved digest only while the cleanup lock is still owned."""
@@ -161,7 +187,16 @@ class _CoordinatedCleanupSession:
         if digest not in self._digests:
             raise CleanupBackendError("RETENTION_CLEANUP_DIGEST_UNAPPROVED")
         self._guard(self._lease.require_owner)
-        self._operations.delete_version(digest)
+        self._mutate(lambda: self._operations.delete_version(digest))
+
+    def _mutate(self, operation: Callable[[], None]) -> None:
+        """Keep the shared lock if a submitted provider mutation can still complete."""
+
+        try:
+            operation()
+        except (CleanupMutationUncertain, *_INTERRUPTIONS):
+            self._lease.abandon()
+            raise
 
     def finish_restoration(self) -> None:
         """Close the shared obligation after rereading the restored repository."""
@@ -253,11 +288,24 @@ class StagingImageRetentionCleanup:
             return ImageCleanupResult("declined")
 
         result = ImageCleanupResult("blocked", "RETENTION_CLEANUP_SESSION_FAILED")
+        ran_batch = False
         try:
             with self._backend.acquire(batch) as session:
                 result = self._execute_approved(session, batch)
-        except _CLEANUP_FAILURES:
-            if not result.blocker:
+                ran_batch = True
+        except _CLEANUP_FAILURES as error:
+            code = str(error)
+            if code == "RETENTION_LOCK_RESTORATION_PENDING":
+                result = replace(result, outcome="restoration-pending", blocker=code)
+            elif (ran_batch or code == "RETENTION_CLEANUP_LOCK_UNCERTAIN") and not result.recovery_required:
+                result = replace(result, outcome="recovery-required", blocker="RETENTION_CLEANUP_SESSION_FAILED")
+            elif (
+                not result.recovery_required
+                and isinstance(error, CleanupBackendError)
+                and code.startswith("RETENTION_LOCK_")
+            ):
+                result = replace(result, outcome="blocked", blocker=code)
+            elif not result.blocker:
                 result = replace(result, outcome="blocked", blocker="RETENTION_CLEANUP_SESSION_FAILED")
         return result
 
@@ -293,6 +341,7 @@ class StagingImageRetentionCleanup:
 
         deleted: list[str] = []
         blocker = None
+        uncertain = False
         failure_code = "RETENTION_CLEANUP_DISABLE_FAILED"
         try:
             if batch.initially_immutable:
@@ -308,33 +357,53 @@ class StagingImageRetentionCleanup:
                     session.delete_version(target.digest)
                 except _CLEANUP_FAILURES as error:
                     delete_failure = error
-                absent = session.version_exists(target.digest) is False
+                try:
+                    absent = session.version_exists(target.digest) is False
+                except CleanupBackendError:
+                    if delete_failure is not None:
+                        raise delete_failure
+                    raise
                 if absent:
                     deleted.append(target.digest)
                 if delete_failure is not None:
                     raise delete_failure
                 if not absent:
                     raise CleanupBackendError
+        except CleanupMutationUncertain:
+            blocker = failure_code
+            uncertain = True
         except CleanupBackendError:
             blocker = failure_code
         except _INTERRUPTIONS:
             blocker = "RETENTION_CLEANUP_INTERRUPTED"
+            uncertain = True
         finally:
-            final_setting, restored = self._restore(session, batch.initially_immutable)
+            final_setting, restored, restore_uncertain = self._restore(
+                session, batch.initially_immutable, preserve_obligation=uncertain,
+            )
 
         if not restored:
             return ImageCleanupResult(
                 "restoration-pending", "RETENTION_CLEANUP_RESTORATION_PENDING", tuple(deleted), final_setting,
             )
+        if uncertain or restore_uncertain:
+            return ImageCleanupResult(
+                "recovery-required", blocker or "RETENTION_CLEANUP_PROVIDER_UNCERTAIN", tuple(deleted), final_setting,
+            )
         return ImageCleanupResult("blocked" if blocker else "deleted", blocker, tuple(deleted), final_setting)
 
     @staticmethod
-    def _restore(session: CleanupSession, original: bool) -> tuple[bool | None, bool]:
+    def _restore(
+        session: CleanupSession, original: bool, *, preserve_obligation: bool,
+    ) -> tuple[bool | None, bool, bool]:
         """Read back the original posture and close recovery only on verified success."""
 
+        uncertain = False
         if original:
             try:
                 session.set_immutability(True)
+            except (CleanupMutationUncertain, *_INTERRUPTIONS):
+                uncertain = True
             except _CLEANUP_FAILURES:
                 # A lost response can follow a successful write. Verify independently.
                 pass
@@ -344,9 +413,11 @@ class StagingImageRetentionCleanup:
             if type(observed) is bool:
                 final_setting = observed
             if final_setting is not original:
-                return final_setting, False
+                return final_setting, False, uncertain
             if original:
+                if preserve_obligation or uncertain:
+                    return final_setting, False, uncertain
                 session.finish_restoration()
         except _CLEANUP_FAILURES:
-            return final_setting, False
-        return final_setting, True
+            return final_setting, False, uncertain
+        return final_setting, True, uncertain

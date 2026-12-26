@@ -1,6 +1,6 @@
 # <u>App Platform evaluation strategy</u>
 
-Version 0.50 | Status: AP-M9-W10 Version 2 Candidate Source qualification complete; AP-M9-W11
+Version 0.51 | Status: AP-M9-W10 Version 2 Candidate Source qualification complete; AP-M9-W11
 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 Version 3 contract validation and atomic
 multi-target operator projection plus the fourth fixture application and separate qualifier are
@@ -2039,15 +2039,19 @@ qualification or reuse a digest.
 Exercise the standalone entry point with both its unfiltered package review and its closed
 single-package selector. Verify that a package blocker preserves the other package's result,
 the command verifies one staging session without source admission, and no deployment executor
-is armed. Verify one acknowledgement prompt after all package results are displayed and a private
+is armed. Verify one acknowledgement prompt when there are no eligible batches and a private
 decision per package.
 
-The standalone cleanup execution checks inject a guarded backend into the operator entry point.
+Exercise the default standalone cleanup composition and both deployment checkpoints with fake
+provider operations.
 Verify separate typed approval for the exact deletion batch and for temporarily disabling an
 immutable repository. Exercise both staging packages and starting settings, stale batches,
 source-binding checks, exact absence readback, partial deletion, interruption, an uncertain
 setting update response, and unverified restoration. Verify that the second staging repository
-cannot open until the first is restored, and that production rejects cleanup.
+cannot open until the first is restored, and that production rejects cleanup. Verify version
+deletion polls the exact provider operation and checks the approved tags for absence. Within
+both deployment workflows, verify cleanup borrows the deployment lease and hands it back after
+verified restoration. Verify an uncertain operation blocks the next mutation.
 
 For both staging packages, verify that the proposed batch compares fresh registry readback
 directly with retained deployment records to prove exact source-to-digest bindings.
@@ -2074,7 +2078,9 @@ leaves the lease held and that read-only operator paths remain available.
 
 Before live cleanup, verify the staging bucket and repository permissions and that the shared
 guard blocks publication and protected-reference changes during the window and while restoration
-is pending. Demonstrate independent crash recovery after a partial batch. Verify that recovery
+is pending. Check that both registries share the pinned deployment history and that a different
+operator state directory cannot publish or clean up after enrollment. Demonstrate independent
+crash recovery after a partial batch. Verify that recovery
 restores only the starting tag immutability setting and that deleted digests and tags remain
 absent. Any later deletion requires fresh review and HO approval.
 

@@ -17,7 +17,7 @@ from infrastructure.operator import (
     OperatorInterrupted,
     StageContext,
 )
-from infrastructure.operator.artifact_retention import ArtifactRetentionCheckpoint
+from infrastructure.operator.artifact_retention import ArtifactRetentionCheckpoint, ImageCleanupResult, RetentionPreview
 from infrastructure.operator.deployment import (
     ActionProposal,
     CheckpointVerification,
@@ -1395,6 +1395,32 @@ class PlatformDeploymentTest(unittest.TestCase):
                         self.assertEqual(store.read().lock.operation, "protected-change")
                 if not pending:
                     self.assertEqual(store.read().lock, RegistryLock())
+
+    def test_platform_deploy_stops_after_publication_when_registry_recovery_is_pending(self) -> None:
+        """Keep the image checkpoint resumable and skip every later provider mutation."""
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            terminal = FakeTerminal(approvals=[True] * 9)
+            executor, _, commands = self._executor(root / "work", terminal=terminal)
+
+            class Checkpoint:
+                def review(self, request, read_history):
+                    self_request = read_history()
+                    assert self_request.progress_digest is not None and request.image_reference is not None
+                    return RetentionPreview(
+                        request.image_reference.split("@")[0],
+                        cleanup=ImageCleanupResult("restoration-pending", "RETENTION_CLEANUP_RESTORATION_PENDING"),
+                    )
+
+            operator = self._lifecycle_operator(root / "state", terminal, executor, artifact_retention=Checkpoint())
+            prepared = operator.prepare("staging")
+            self.assertIsNotNone(prepared.specification_digest)
+            result = operator.execute("staging", prepared.specification_digest)
+        self.assertEqual(result.outcome, "blocked")
+        self.assertEqual(result.blockers, ("RETENTION_CLEANUP_RESTORATION_PENDING",))
+        self.assertEqual([context.stage["stage_id"] for context in commands.action_readbacks][-1], "image-publish")
+        self.assertEqual(result.progress["active_stage"], "generation-publish")
 
     def test_retention_checkpoint_runs_after_closed_image_on_deploy_resume_and_reuse(self) -> None:
         """Interrupt before generation publication, then review again without publishing twice."""

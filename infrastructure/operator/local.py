@@ -863,6 +863,7 @@ def _local_deployment_executor(
     from infrastructure.operator.local_deployment import DeploymentConfigurationRenderer
     from infrastructure.operator.local_deployment_commands import LocalDeploymentCommands
     from infrastructure.operator.local_artifact_retention import LocalArtifactRetention
+    from infrastructure.operator.local_registry_cleanup import build_registry_cleanup
 
     gcloud = gcp.executable
     configuration = gcp.cloud_sdk_configuration
@@ -1002,13 +1003,16 @@ def _local_deployment_executor(
             ),
             artifact_retention=None if check_only else LocalArtifactRetention(
                 provider.shared_edge_image_package,
-                provider.read_shared_edge_registry,
+                lambda: provider.read_shared_edge_registry(require_immutable=False),
                 provider.read_retention_service,
                 generation_provider,
                 generation_control.retention_generation_bindings,
                 filesystem,
                 terminal,
                 read_image_bindings=lambda: read_edge_image_bindings(provider.shared_edge_image_package),
+                cleanup=lambda read_preview: build_registry_cleanup(
+                    provider, read_preview, lambda: read_edge_image_bindings(provider.shared_edge_image_package),
+                ),
             ),
         )
     except (OSError, RuntimeError, ValueError):
@@ -1112,12 +1116,7 @@ def review_local_image_retention(
     project_root: Path, state_root: Path, environment: str, package: str | None = None,
     *, cleanup_executor: StagingImageRetentionCleanup | None = None,
 ) -> dict[str, RetentionPreview]:
-    """Review the selected staging packages in one verified operator session.
-
-    The default composition records a read-only preview. An injected guarded
-    executor reviews exact batches separately and completes each repository's
-    restoration before it can open the next repository.
-    """
+    """Preview both staging packages and execute only individually approved batches."""
 
     from infrastructure.operator.artifact_retention import (
         ImageCleanupResult, RETENTION_PACKAGES, RetentionPreview, RetentionRequest,
@@ -1133,6 +1132,7 @@ def review_local_image_retention(
     from infrastructure.operator.local_generation import LocalRegistrationGenerationControl
     from infrastructure.operator.local_handoffs import LocalApplicationHandoffs
     from infrastructure.operator.local_project_connections import LocalProjectConnectionStore
+    from infrastructure.operator.local_registry_cleanup import build_registry_cleanup
 
     if package is not None and package not in RETENTION_PACKAGES:
         return {package: RetentionPreview(package, blocker="RETENTION_PACKAGE_UNSUPPORTED")}
@@ -1148,55 +1148,76 @@ def review_local_image_retention(
         return {name: RetentionPreview(name, blocker=str(error)) for name in packages}
 
     fixture_project = fixtures_project_id()
-    provider = _verified_image_provider(project_root, verified, fixture_project)
+    filesystem = LocalFilesystem(project_root, verified.state_root)
+    connections = LocalProjectConnectionStore(filesystem)
+    provider = _verified_image_provider(
+        project_root, verified, fixture_project,
+        fixture_connection=lambda: connections.read_connection(environment, fixture_project),
+    )
     generation_provider = _local_generation_provider(project_root, verified.state_root)
     if generation_provider is None:
         return {name: RetentionPreview(name, blocker="GENERATION_COMMAND_ADAPTER_UNAVAILABLE") for name in packages}
-    filesystem = LocalFilesystem(project_root, verified.state_root)
     generations = LocalRegistrationGenerationControl(filesystem, generation_provider)
     request = RetentionRequest(environment)
     items: dict[str, RetentionReviewItem] = {}
+    executors = {}
     if "shared-edge" in packages:
         lifecycle = build_local_operator(project_root, verified.state_root, arm_executor=False)
-        retention = LocalArtifactRetention(
-            provider.shared_edge_image_package, provider.read_shared_edge_registry, provider.read_retention_service,
-            generation_provider, generations.retention_generation_bindings, filesystem, terminal,
-            read_image_bindings=lambda: DeploymentImageBindings(
-                provider.shared_edge_image_package, lifecycle.read_image_publication_history(environment),
-            ),
-        )
-        preview = retention.preview(request, lambda: lifecycle.read_retention_deployment_history(environment))
-        items["shared-edge"] = RetentionReviewItem(preview, "Shared Edge", "shared-edge")
-    if "fixture" in packages:
-        fixture_retention = LocalFixtureArtifactRetention(
-            fixture_project, provider, LocalProjectConnectionStore(filesystem), generations, generation_provider,
-            LocalApplicationHandoffs(filesystem), LocalApplicationHandoffStore(filesystem), filesystem, terminal,
-            read_image_bindings=lambda: read_fixture_image_bindings(filesystem, provider.fixture_image_package),
-        )
-        preview = fixture_retention.preview_package(environment)
-        items["fixture"] = RetentionReviewItem(preview, "Fixture suite", "fixture/package")
 
-    LocalRetentionReview(filesystem, terminal).review_batch(
-        request, tuple(items.values()), acknowledge=cleanup_executor is None,
-    )
+        def edge_bindings() -> DeploymentImageBindings:
+            return DeploymentImageBindings(
+                provider.shared_edge_image_package, lifecycle.read_image_publication_history(environment),
+            )
+
+        def edge_preview() -> RetentionPreview:
+            return retention.preview(request, lambda: lifecycle.read_retention_deployment_history(environment))
+
+        retention = LocalArtifactRetention(
+            provider.shared_edge_image_package,
+            lambda: provider.read_shared_edge_registry(require_immutable=False), provider.read_retention_service,
+            generation_provider, generations.retention_generation_bindings, filesystem, terminal,
+            read_image_bindings=edge_bindings,
+        )
+        preview = edge_preview()
+        items["shared-edge"] = RetentionReviewItem(preview, "Shared Edge", "shared-edge")
+        if preview.proposed_removals:
+            executors["shared-edge"] = cleanup_executor or build_registry_cleanup(provider, edge_preview, edge_bindings)
+    if "fixture" in packages:
+        def fixture_bindings() -> DeploymentImageBindings:
+            return read_fixture_image_bindings(filesystem, provider.fixture_image_package)
+
+        def fixture_preview() -> RetentionPreview:
+            return fixture_retention.preview_package(environment)
+
+        fixture_retention = LocalFixtureArtifactRetention(
+            fixture_project, provider, connections, generations, generation_provider,
+            LocalApplicationHandoffs(filesystem), LocalApplicationHandoffStore(filesystem), filesystem, terminal,
+            read_image_bindings=fixture_bindings,
+            registry=lambda connection: provider.read_fixture_registry(connection, require_immutable=False),
+        )
+        preview = fixture_preview()
+        items["fixture"] = RetentionReviewItem(preview, "Fixture suite", "fixture/package")
+        if preview.proposed_removals:
+            executors["fixture"] = cleanup_executor or build_registry_cleanup(provider, fixture_preview, fixture_bindings)
+
+    reviewer = LocalRetentionReview(filesystem, terminal)
+    reviewer.review_batch(request, tuple(items.values()), acknowledge=not executors)
     previews = {name: item.preview for name, item in items.items()}
-    if cleanup_executor is None:
-        return previews
     expected_packages = {
         "shared-edge": provider.shared_edge_image_package,
         "fixture": provider.fixture_image_package,
     }
-    restoration_pending = False
-    for name, preview in previews.items():
-        if preview.blocker:
-            continue
-        if restoration_pending:
+    recovery_pending = False
+    for name, executor in executors.items():
+        preview = previews[name]
+        if recovery_pending:
             cleanup = ImageCleanupResult("blocked", "RETENTION_CLEANUP_PREVIOUS_RESTORATION_PENDING")
+            previews[name] = replace(preview, cleanup=cleanup)
+            terminal.write(f"Image cleanup for {preview.package} · {cleanup.blocker}")
         else:
-            cleanup = cleanup_executor.execute(request, preview, expected_packages[name], terminal)
-            restoration_pending = cleanup.outcome == "restoration-pending"
-        previews[name] = replace(preview, cleanup=cleanup)
-        terminal.write(f"Image cleanup for {preview.package} · {cleanup.blocker or cleanup.outcome}")
+            previews[name] = reviewer.execute_cleanup(request, items[name], executor, expected_packages[name])
+            cleanup = previews[name].cleanup
+            recovery_pending = cleanup is not None and cleanup.recovery_required
     return previews
 
 
@@ -1515,6 +1536,7 @@ def build_local_fixture_operator(
         LocalFixtureOperator,
     )
     from infrastructure.operator.local_fixture_retention import LocalFixtureArtifactRetention
+    from infrastructure.operator.local_registry_cleanup import build_registry_cleanup
     from infrastructure.operator.local_application_handoff import (
         LocalApplicationHandoffStore,
     )
@@ -1609,6 +1631,11 @@ def build_local_fixture_operator(
         fixture_project, image_provider, connections, generations, generation_provider,
         handoffs, handoff_store, filesystem, terminal,
         read_image_bindings=lambda: read_fixture_image_bindings(filesystem, image_provider.fixture_image_package),
+        registry=lambda connection: image_provider.read_fixture_registry(connection, require_immutable=False),
+        cleanup=lambda read_preview: build_registry_cleanup(
+            image_provider, read_preview,
+            lambda: read_fixture_image_bindings(filesystem, image_provider.fixture_image_package),
+        ),
     )
     lifecycle = FixtureSuiteLifecycle(
         LocalFixtureLifecycleCommands(

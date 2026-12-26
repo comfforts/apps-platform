@@ -1,6 +1,6 @@
 # <u>App Platform threat model</u>
 
-Version 1.40 | Status: ADR-015 controls are implemented and Candidate-qualified by AP-M9-W10;
+Version 1.41 | Status: ADR-015 controls are implemented and Candidate-qualified by AP-M9-W10;
 AP-M9-W11 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 multi-attachment contract, every-target
 readback, atomic activation, all-fixture Version 3 compatibility, fourth-fixture repository controls,
@@ -1068,6 +1068,12 @@ readback and private result publication. Provider writes that time out retain th
 recovery. First-time platform bootstrap creates the lock bucket before foundation can alter
 either the registry posture or a protected runtime reference. Live contention and recovery
 remain part of AP-EVAL-BL-009 staging evidence.
+
+The first approved cleanup pins the verified operator state directory in the shared lock.
+Later staging writers require the same history scope so a checkout with incomplete records
+cannot recreate a deleted source tag. Each cleanup rechecks the approved digest and tags
+before deletion, polls the scoped provider operation, and verifies absence. An uncertain
+mutation preserves the recovery obligation even if an immediate settings readback looks correct.
 
 ## <u>Remaining implementation and security decisions</u>
 

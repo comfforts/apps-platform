@@ -61,13 +61,13 @@ record a restoration obligation on the same lock.
 approval to restore immutable tags for an abandoned operation. It exposes no image deletion
 interface.
 
-The standalone composition can exercise `retention_cleanup.py` with an injected guarded
-backend. It asks for typed approval for the exact batch and, for an immutable repository, a
-separate temporary-disable approval. It rechecks protections and source bindings before
-deletion, verifies exact version absence, and verifies the original tag setting before starting
-the next repository. The shipped command uses the preview path. A live backend requires shared
-exclusion, source bindings from retained deployment records, and independent recovery limited
-to the repository's tag setting.
+Standalone and deployment retention reviews use `local_registry_cleanup.py` and the same
+approval flow in `retention_cleanup.py`. They ask for typed approval for the exact batch and,
+for an immutable repository, separate temporary-disable approval. The shared lease protects
+batch revalidation, version deletion, and restoration. A deployment borrows its held lease
+through the cleanup checkpoint. The first approved batch pins the same private operator
+state directory for later staging writes. An uncertain registry mutation keeps the lease
+for the settings-only recovery command.
 
 ## Implemented commands
 

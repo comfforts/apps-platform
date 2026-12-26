@@ -1,9 +1,9 @@
-"""Read the Shared Edge package and present staging retention previews."""
+"""Review Shared Edge retention and record staging cleanup decisions."""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 import hashlib
 import json
@@ -28,6 +28,7 @@ from infrastructure.operator.cloud_run_retention import RetentionRevision, Reten
 from infrastructure.operator.deployment_image_bindings import DeploymentImageBindings
 from infrastructure.operator.local_generation import ProviderGenerationBinding, RetentionGenerationBindings
 from infrastructure.operator.qualification import read_current_retention_qualification
+from infrastructure.operator.retention_cleanup import StagingImageRetentionCleanup
 
 
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
@@ -56,7 +57,7 @@ class _ProtectionSnapshot:
 
 
 class LocalArtifactRetention:
-    """Tie read-only staging inventory to the closed deployment and operator review."""
+    """Tie staging inventory and operator-approved cleanup to the closed deployment."""
 
     def __init__(
         self,
@@ -69,6 +70,7 @@ class LocalArtifactRetention:
         terminal: OperatorTerminal,
         *,
         read_image_bindings: Callable[[], DeploymentImageBindings] | None = None,
+        cleanup: Callable[[Callable[[], RetentionPreview]], StagingImageRetentionCleanup] | None = None,
     ) -> None:
         """Bind the preview to its exact package and injected readback boundaries."""
 
@@ -80,6 +82,7 @@ class LocalArtifactRetention:
         self._filesystem = filesystem
         self._reviewer = LocalRetentionReview(filesystem, terminal)
         self._read_image_bindings = read_image_bindings
+        self._cleanup = cleanup
 
     def _qualification_pin(
         self, environment: str, authority: str
@@ -236,12 +239,21 @@ class LocalArtifactRetention:
             return blocked_retention_preview(self._package, error)
 
     def review(self, request: RetentionRequest, read_history: Callable[[], RetentionDeploymentHistory]) -> RetentionPreview:
-        """Return the displayed and privately recorded Shared Edge preview."""
+        """Review Shared Edge after publication and run an individually approved cleanup."""
 
-        return self._reviewer.review(
-            request, lambda: self.preview(request, read_history),
+        def read_preview() -> RetentionPreview:
+            return self.preview(request, read_history)
+
+        preview = self._reviewer.review(
+            request, read_preview, acknowledge=self._cleanup is None,
             subject="Shared Edge", namespace="shared-edge",
         )
+        if self._cleanup is not None and not preview.blocker and preview.proposed_removals:
+            return self._reviewer.execute_cleanup(
+                request, RetentionReviewItem(preview, "Shared Edge", "shared-edge"),
+                self._cleanup(read_preview), self._package,
+            )
+        return preview
 
 
 def blocked_retention_preview(package: str, error: Exception) -> RetentionPreview:
@@ -310,6 +322,7 @@ class LocalRetentionReview:
         subject: str,
         namespace: str,
         require_image_evidence: bool = False,
+        acknowledge: bool = True,
     ) -> RetentionPreview:
         """Review one deployment checkpoint and return its package preview."""
 
@@ -319,8 +332,38 @@ class LocalRetentionReview:
             raise OperatorInterrupted from None
         self.review_batch(
             request, (RetentionReviewItem(result, subject, namespace),), require_image_evidence=require_image_evidence,
+            acknowledge=acknowledge or not result.proposed_removals,
         )
         return result
+
+    def execute_cleanup(
+        self, request: RetentionRequest, item: RetentionReviewItem, executor: StagingImageRetentionCleanup,
+        expected_package: str,
+    ) -> RetentionPreview:
+        """Use typed approvals, then retain the verified result alongside preview evidence."""
+
+        preview = item.preview
+        result = executor.execute(request, preview, expected_package, self._terminal)
+        record = {
+            "request": asdict(request),
+            "package": preview.package,
+            "starting_immutable_tags": preview.immutable_tags,
+            "proposed": [{"digest": row.image.digest, "tags": row.image.tags} for row in preview.proposed_removals],
+            "cleanup": asdict(result),
+        }
+        payload = json.dumps(record, sort_keys=True, separators=(",", ":")).encode() + b"\n"
+        digest = hashlib.sha256(payload).hexdigest()
+        path = f"environments/{request.environment}/retention-cleanup/{item.namespace}/{digest}.v1.json"
+        try:
+            self._filesystem.write_state(path, payload, replace=False)
+            if self._filesystem.read_state(path) != payload:
+                raise ValueError("cleanup evidence readback mismatch")
+        except (OSError, ValueError):
+            self._terminal.write("RETENTION_CLEANUP_EVIDENCE_WRITE_FAILED")
+            if not result.blocker:
+                result = replace(result, outcome="blocked", blocker="RETENTION_CLEANUP_EVIDENCE_WRITE_FAILED")
+        self._terminal.write(f"Image cleanup for {preview.package} · {result.blocker or result.outcome}")
+        return replace(preview, cleanup=result)
 
     def review_batch(
         self, request: RetentionRequest, items: Sequence[RetentionReviewItem], *, acknowledge: bool = True,
@@ -334,7 +377,7 @@ class LocalRetentionReview:
 
         try:
             for item in items:
-                self._display(item.preview, item.subject)
+                self._display(item.preview, item.subject, cleanup_enabled=not acknowledge)
             decision = "skipped"
             if acknowledge and any(not item.preview.blocker for item in items):
                 self._terminal.write("Acknowledge the read-only retention preview? [y/N]")
@@ -352,7 +395,7 @@ class LocalRetentionReview:
         except KeyboardInterrupt:
             raise OperatorInterrupted from None
 
-    def _display(self, result: RetentionPreview, subject: str) -> None:
+    def _display(self, result: RetentionPreview, subject: str, *, cleanup_enabled: bool) -> None:
         """Print one package's protection groups or its stable blocker."""
 
         lines = [f"{subject} image retention preview · {result.package}"]
@@ -370,7 +413,13 @@ class LocalRetentionReview:
             for retained in result.retained_by_source_binding:
                 groups.setdefault(f"Retained ({retained.reason})", []).append(retained.image)
             for proposal in result.proposed_removals:
-                restriction = "blocked by immutable tags" if proposal.blocked_by_immutable_tags else "preview only"
+                if cleanup_enabled:
+                    restriction = (
+                        "requires temporary immutability approval"
+                        if proposal.blocked_by_immutable_tags else "requires deletion approval"
+                    )
+                else:
+                    restriction = "blocked by immutable tags" if proposal.blocked_by_immutable_tags else "preview only"
                 groups.setdefault(f"Proposed removal ({restriction})", []).append(proposal.image)
             for heading, images in groups.items():
                 lines.extend(("", heading))

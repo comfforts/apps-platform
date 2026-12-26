@@ -11,17 +11,22 @@ import unittest
 from unittest.mock import Mock, patch
 
 from infrastructure.operator.artifact_retention import (
+    ImageCleanupResult,
     RegistryImage,
     RemovalProposal,
+    RetainedDeploymentImage,
     RetentionPreview,
     RetentionRequest,
     calculate_retention_preview,
 )
+from infrastructure.operator.deployment_image_bindings import DeploymentImageBindings
 from infrastructure.operator.cli import main
 from infrastructure.operator.local import review_local_image_retention
 from infrastructure.operator.local_artifact_retention import LocalArtifactRetention
 from infrastructure.operator.local_fixture_retention import LocalFixtureArtifactRetention
+from infrastructure.operator.registry_coordination import RegistryCoordinationError, RegistryLock, StagingRegistryCoordinator
 from infrastructure.operator.retention_cleanup import CleanupBackendError, StagingImageRetentionCleanup
+from tests.test_registry_coordination import _MemoryStore
 
 
 _EDGE = "us-west1-docker.pkg.dev/comfforts-platform-non-prod/app-platform-images/shared-edge"
@@ -227,7 +232,7 @@ class RetentionCleanupTest(unittest.TestCase):
 
         for error, blocker in (
             (CleanupBackendError(), "RETENTION_CLEANUP_DELETE_FAILED"),
-            (KeyboardInterrupt(), "RETENTION_CLEANUP_INTERRUPTED"),
+            (KeyboardInterrupt(), "RETENTION_CLEANUP_RESTORATION_PENDING"),
         ):
             with self.subTest(blocker=blocker):
                 self.events.clear()
@@ -317,3 +322,106 @@ class RetentionCleanupTest(unittest.TestCase):
                 else:
                     self.assertEqual(packages["fixture"]["cleanup"]["outcome"], "deleted")
                     self.assertLess(events.index(("finish-recovery",)), events.index(("acquire", _FIXTURE)))
+
+    def test_existing_recovery_obligation_is_reported_before_opening_operations(self):
+        """Propagate the staging-wide recovery blocker from backend acquisition."""
+
+        backend = Mock()
+        backend.acquire.side_effect = CleanupBackendError("RETENTION_LOCK_RESTORATION_PENDING")
+        result = StagingImageRetentionCleanup(backend).execute(
+            _REQUEST, self.preview, _EDGE, _Terminal(self.events, (True, True)),
+        )
+        self.assertTrue(result.recovery_required)
+        self.assertEqual(result.blocker, "RETENTION_LOCK_RESTORATION_PENDING")
+
+    def test_default_standalone_composition_runs_live_adapter_against_two_fake_registries(self):
+        """Verify production wiring with fake provider state and both typed approvals."""
+
+        store = _MemoryStore()
+        scope = "a" * 64
+        coordinator = StagingRegistryCoordinator(store, (_EDGE, _FIXTURE), history_scope=lambda: scope)
+        events = []
+        repositories = {package: _GuardedRepository(_preview(package), events) for package in (_EDGE, _FIXTURE)}
+
+        def read_preview(package):
+            repository = repositories[package]
+            preview = repository.read_preview()
+            return replace(preview, proposed_removals=tuple(
+                replace(row, blocked_by_immutable_tags=repository.immutable) for row in preview.proposed_removals
+            ))
+
+        def records(package):
+            return tuple(
+                RetainedDeploymentImage("accepted", row.image.tags[0].removeprefix("source-"), f"{package}@{row.image.digest}")
+                for row in repositories[package].preview.proposed_removals
+            )
+
+        provider = Mock(shared_edge_image_package=_EDGE, fixture_image_package=_FIXTURE)
+        provider.registry_coordination.return_value = coordinator
+        provider.read_immutability.side_effect = lambda package: repositories[package].read_immutability()
+        provider.write_retention_immutability.side_effect = lambda package, enabled: repositories[package].set_immutability(enabled)
+        provider.delete_retention_version.side_effect = lambda package, digest, tags: repositories[package].delete_version(digest)
+        provider.retention_version_exists.side_effect = lambda package, digest, tags: repositories[package].version_exists(digest)
+        lifecycle = Mock()
+        lifecycle.read_image_publication_history.return_value = records(_EDGE)
+        with (
+            TemporaryDirectory() as directory,
+            patch("infrastructure.operator.local._verified_gcp_session", return_value=Mock(state_root=Path(directory))),
+            patch("infrastructure.operator.local.ConsoleTerminal", return_value=_Terminal(events, [True] * 4)),
+            patch("infrastructure.operator.local._verified_image_provider", return_value=provider),
+            patch("infrastructure.operator.local._local_generation_provider"),
+            patch("infrastructure.operator.local.build_local_operator", return_value=lifecycle),
+            patch("infrastructure.operator.deployment_image_bindings.read_fixture_image_bindings",
+                  return_value=DeploymentImageBindings(_FIXTURE, records(_FIXTURE))),
+            patch.object(LocalArtifactRetention, "preview", side_effect=lambda *_: read_preview(_EDGE)),
+            patch.object(LocalFixtureArtifactRetention, "preview_package", side_effect=lambda *_: read_preview(_FIXTURE)),
+            redirect_stdout(StringIO()) as output,
+            redirect_stderr(StringIO()),
+        ):
+            status = main(["image-retention", "--environment", "staging"])
+            audit = tuple(Path(directory).glob("environments/staging/retention-cleanup/**/*.json"))
+            self.assertEqual(len(audit), 2)
+            self.assertTrue(all(json.loads(path.read_bytes())["cleanup"]["outcome"] == "deleted" for path in audit))
+        self.assertEqual(status, 0)
+        for report in json.loads(output.getvalue())["packages"].values():
+            self.assertEqual(report["cleanup"]["outcome"], "deleted")
+            self.assertEqual(len(report["cleanup"]["deleted_digests"]), 2)
+            self.assertIs(report["cleanup"]["final_immutable_tags"], True)
+        self.assertEqual(store.read().lock, RegistryLock(history_scope=scope))
+        other = StagingRegistryCoordinator(store, (_EDGE, _FIXTURE), history_scope=lambda: "b" * 64)
+        with self.assertRaisesRegex(RegistryCoordinationError, "^RETENTION_LOCK_HISTORY_SCOPE_MISMATCH$"):
+            with other.acquire("publish", _EDGE):
+                self.fail("independent deployment state bypassed the pinned history")
+
+    def test_deployment_cleanup_borrows_its_lease_and_restores_before_continuing(self):
+        """Use the live composition while an enclosing deployment owns the protected lease."""
+
+        from infrastructure.operator.local_registry_cleanup import build_registry_cleanup
+
+        store = _MemoryStore()
+        coordinator = StagingRegistryCoordinator(store, (_EDGE, _FIXTURE), history_scope=lambda: "a" * 64)
+        provider = Mock(shared_edge_image_package=_EDGE, fixture_image_package=_FIXTURE)
+        provider.registry_coordination.return_value = coordinator
+        provider.read_immutability.side_effect = lambda _: self.repo.read_immutability()
+        provider.write_retention_immutability.side_effect = lambda _, enabled: self.repo.set_immutability(enabled)
+        provider.retention_version_exists.side_effect = lambda _, digest, tags: self.repo.version_exists(digest)
+
+        def delete(package, digest, tags):
+            self.assertEqual(store.read().lock.package, package)
+            self.assertEqual(store.read().lock.operation, "cleanup")
+            self.assertTrue(store.read().lock.restore_immutability)
+            self.repo.delete_version(digest)
+
+        provider.delete_retention_version.side_effect = delete
+        records = [
+            RetainedDeploymentImage("accepted", row.image.tags[0][7:], f"{_EDGE}@{row.image.digest}")
+            for row in self.preview.proposed_removals
+        ]
+        executor = build_registry_cleanup(provider, self.repo.read_preview, lambda: DeploymentImageBindings(_EDGE, records))
+        with coordinator.protect_workflow(_EDGE, deferred=False):
+            owner = store.read().lock.owner
+            result = executor.execute(_REQUEST, self.preview, _EDGE, _Terminal(self.events, (True, True)))
+            self.assertEqual(result, ImageCleanupResult("deleted", deleted_digests=(self.first, self.second), final_immutable_tags=True))
+            self.assertEqual(store.read().lock.owner, owner)
+            self.assertEqual(store.read().lock.operation, "protected-change")
+            self.assertFalse(store.read().lock.restore_immutability)

@@ -12,8 +12,10 @@ from unittest.mock import Mock, patch
 import httpx
 
 from infrastructure.operator.artifact_registry import (
+    delete_registry_version,
     read_artifact_registry_inventory,
     read_registry_tag_immutability,
+    registry_version_exists,
     restore_registry_tag_immutability,
 )
 from infrastructure.operator.artifact_retention import RetentionPreview
@@ -325,6 +327,68 @@ class RegistryCoordinationTest(unittest.TestCase):
 
 class RegistryCoordinationProviderTest(unittest.TestCase):
     """Verify exact provider reads, generation preconditions, and settings-only writes."""
+
+    def test_enabled_native_cleanup_blocks_a_fixture_tag_setting_change(self):
+        """Protect fixture images from automatic cleanup during the tag-setting window."""
+
+        labels = {"environment": "qualification", "state_owner": "application"}
+        methods = []
+
+        def respond(request):
+            methods.append(request.method)
+            return httpx.Response(200, json={
+                "name": request.url.path.removeprefix("/v1/"), "format": "DOCKER", "labels": labels,
+                "mode": "STANDARD_REPOSITORY", "dockerConfig": {"immutableTags": True},
+                "cleanupPolicies": {"unexpected": {"action": "DELETE"}}, "cleanupPolicyDryRun": False,
+                "updateTime": "2026-12-25T00:00:00Z",
+            })
+
+        with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+            with self.assertRaisesRegex(RuntimeError, "^RETENTION_REGISTRY_POLICY_MISMATCH$"):
+                restore_registry_tag_immutability(
+                    client, _FIXTURE, "123456789", labels, require_cleanup_dry_run=False,
+                )
+        self.assertEqual(methods, ["GET"])
+
+    def test_delete_waits_for_scoped_operation_and_verifies_version_and_tags(self):
+        """Use exact mocked API paths and require approved tags before submitting a delete."""
+
+        digest = f"sha256:{'d' * 64}"
+        tag = f"source-{'a' * 40}"
+        repository = "projects/comfforts-platform-non-prod/locations/us-west1/repositories/app-platform-images"
+        package = f"{repository}/packages/shared-edge"
+        version = f"{package}/versions/{digest}"
+        operation = "projects/455651441682/locations/us-west1/operations/reviewed-delete"
+        events = []
+
+        def respond(request):
+            path = request.url.path.removeprefix("/v1/")
+            events.append((request.method, path))
+            if request.method == "DELETE":
+                self.assertEqual(path, version)
+                self.assertEqual(dict(request.url.params), {"force": "true"})
+                return httpx.Response(200, json={"name": operation})
+            if path == f"{package}/tags":
+                return httpx.Response(200, json={"tags": [{"name": f"{package}/tags/{tag}", "version": version}]})
+            if path == operation:
+                return httpx.Response(200, json={"name": operation, "done": True})
+            self.assertIn(path, {version, f"{package}/tags/{tag}"})
+            return httpx.Response(404)
+
+        with (
+            httpx.Client(transport=httpx.MockTransport(respond)) as client,
+            patch("infrastructure.operator.artifact_registry.time.sleep"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "^RETENTION_REGISTRY_DELETE_TAGS_CHANGED$"):
+                delete_registry_version(client, _EDGE, _PROJECT_NUMBER, digest, ())
+            self.assertEqual(events, [("GET", f"{package}/tags")])
+            events.clear()
+            delete_registry_version(client, _EDGE, _PROJECT_NUMBER, digest, (tag,))
+            self.assertFalse(registry_version_exists(client, _EDGE, _PROJECT_NUMBER, digest, (tag,)))
+        self.assertEqual(events, [
+            ("GET", f"{package}/tags"), ("DELETE", version), ("GET", operation),
+            ("GET", version), ("GET", f"{package}/tags/{tag}"),
+        ])
 
     def test_lock_uses_verified_backend_and_conditional_live_generations(self):
         generation = 0

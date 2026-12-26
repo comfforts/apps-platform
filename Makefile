@@ -88,7 +88,7 @@ platform-deploy: terraform-setup
 	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m infrastructure.operator deploy --environment "$(ENVIRONMENT)" --state-directory "$(OPERATOR_STATE_DIRECTORY)" --source-authority "$(SOURCE_AUTHORITY)" $(if $(SPECIFICATION_DIGEST),--specification-digest "$(SPECIFICATION_DIGEST)",)
 
 .PHONY: platform-image-retention platform-image-retention-recover
-## Preview removal candidates for both staging packages, or select one with RETENTION_PACKAGE.
+## Review and optionally approve cleanup for both staging packages, or select one with RETENTION_PACKAGE.
 platform-image-retention:
 	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m infrastructure.operator image-retention --environment "$(ENVIRONMENT)" --state-directory "$(OPERATOR_STATE_DIRECTORY)" $(if $(RETENTION_PACKAGE),--retention-package "$(RETENTION_PACKAGE)")
 

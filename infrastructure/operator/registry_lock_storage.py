@@ -116,7 +116,7 @@ class GcsRegistryLockStore:
             value = self._request(
                 client, "GET", self._object_url, params={"alt": "media", "ifGenerationMatch": str(generation)},
             )
-        if value is None or set(value) != {
+        if value is None or set(value) - {"history_scope"} != {
             "version", "environment", "owner", "operation", "package", "restore_immutability",
         } or type(value["version"]) is not int or value["version"] != 1 or value["environment"] != "staging":
             raise RegistryCoordinationError("RETENTION_LOCK_RECORD_INVALID")
@@ -127,12 +127,15 @@ class GcsRegistryLockStore:
             raise RegistryCoordinationError("RETENTION_LOCK_RECORD_INVALID")
         return LockSnapshot(generation, RegistryLock(
             value["owner"], value["operation"], value["package"], value["restore_immutability"],
+            value.get("history_scope"),
         ))
 
     def replace(self, generation: int, lock: RegistryLock) -> LockSnapshot:
         """Conditionally write a new generation, including an idle record on release."""
 
         document = {"version": 1, "environment": "staging", **asdict(lock)}
+        if lock.history_scope is None:
+            document.pop("history_scope")
         with self._client() as client:
             self._verify_bucket(client)
             metadata = self._request(

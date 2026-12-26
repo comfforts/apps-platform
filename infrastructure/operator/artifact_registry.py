@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 import json
 import re
+import time
 from typing import Any
 from urllib.parse import unquote
 
@@ -46,6 +47,10 @@ class ArtifactRegistryReadbackError(RuntimeError):
     """Carry a stable readback blocker without credentials or provider payloads."""
 
 
+class ArtifactRegistryMutationUncertain(ArtifactRegistryReadbackError):
+    """A submitted registry mutation may still change provider state."""
+
+
 @dataclass(frozen=True, slots=True)
 class ArtifactRegistryInventory:
     """One verified package inventory with explicit Docker tag immutability."""
@@ -64,26 +69,36 @@ def _unique_object(items: list[tuple[str, Any]]) -> dict[str, Any]:
     return data
 
 
-def _get(client: httpx.Client, path: str, params: Mapping[str, str]) -> dict[str, Any]:
+def _json_response(response: httpx.Response) -> dict[str, Any]:
+    """Decode one bounded JSON object with unique keys."""
+
+    data = bytearray()
+    for chunk in response.iter_bytes(chunk_size=65536):
+        if len(data) + len(chunk) > _MAX_PAGE_BYTES:
+            raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_PAGE_TOO_LARGE")
+        data.extend(chunk)
+    payload = json.loads(data, object_pairs_hook=_unique_object)
+    if not isinstance(payload, dict):
+        raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_RESPONSE_INVALID")
+    return payload
+
+
+def _get(
+    client: httpx.Client, path: str, params: Mapping[str, str], *, absent_ok: bool = False,
+) -> dict[str, Any] | None:
     """Read a bounded JSON object from the fixed HTTPS API without redirects."""
 
     try:
         with client.stream("GET", f"{_API}/{path}", params=params, follow_redirects=False) as response:
+            if absent_ok and response.status_code == 404:
+                return None
             if response.status_code != 200:
                 raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_READBACK_FAILED")
-            data = bytearray()
-            for chunk in response.iter_bytes(chunk_size=65536):
-                if len(data) + len(chunk) > _MAX_PAGE_BYTES:
-                    raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_PAGE_TOO_LARGE")
-                data.extend(chunk)
-        payload = json.loads(data, object_pairs_hook=_unique_object)
+            return _json_response(response)
     except httpx.HTTPError:
         raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_READBACK_FAILED") from None
     except (ValueError, RecursionError):
         raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_RESPONSE_INVALID") from None
-    if not isinstance(payload, dict):
-        raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_RESPONSE_INVALID")
-    return payload
 
 
 def _rows(client: httpx.Client, path: str, field: str) -> Iterator[dict[str, Any]]:
@@ -93,6 +108,7 @@ def _rows(client: httpx.Client, path: str, field: str) -> Iterator[dict[str, Any
     seen_tokens: set[str] = set()
     for _ in range(_MAX_PAGES):
         page = _get(client, path, params)
+        assert page is not None
         items = page.get(field, [])
         if not isinstance(items, list) or not all(isinstance(row, dict) for row in items):
             raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_RESPONSE_INVALID")
@@ -171,6 +187,7 @@ def _repository(
     """Validate staging repository ownership and return its update marker and tag setting."""
 
     repository = _get(client, resources[0], {})
+    assert repository is not None
     if repository.get("name") not in resources or repository.get("format") != "DOCKER":
         raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_SCOPE_MISMATCH")
     observed_labels = repository.get("labels")
@@ -180,11 +197,13 @@ def _repository(
         raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_OWNER_MISMATCH")
     config = repository.get("dockerConfig", {})
     immutable = config.get("immutableTags", False) if isinstance(config, dict) else None
+    cleanup_policies = repository.get("cleanupPolicies", {})
     if (
         repository.get("mode") != "STANDARD_REPOSITORY"
         or type(immutable) is not bool
         or (require_immutable and not immutable)
-        or (require_cleanup_dry_run and repository.get("cleanupPolicyDryRun") is not True)
+        or not isinstance(cleanup_policies, dict)
+        or ((require_cleanup_dry_run or cleanup_policies) and repository.get("cleanupPolicyDryRun") is not True)
     ):
         raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_POLICY_MISMATCH")
     marker = repository.get("updateTime")
@@ -223,19 +242,33 @@ def restore_registry_tag_immutability(
 ) -> None:
     """Set only immutableTags to true for the verified staging repository."""
 
+    write_registry_tag_immutability(
+        client, package, project_number, labels,
+        require_cleanup_dry_run=require_cleanup_dry_run, enabled=True,
+    )
+
+
+def write_registry_tag_immutability(
+    client: httpx.Client, package: str, project_number: str, labels: Mapping[str, str],
+    *, require_cleanup_dry_run: bool, enabled: bool,
+) -> None:
+    """Change only the tag setting of the verified repository."""
+
     _, resources = _repository_resources(package, project_number)
     _repository(client, resources, labels, require_cleanup_dry_run, require_immutable=False)
     try:
         with client.stream(
             "PATCH", f"{_API}/{resources[0]}",
             params={"updateMask": "dockerConfig.immutableTags"},
-            json={"name": resources[0], "dockerConfig": {"immutableTags": True}},
+            json={"name": resources[0], "dockerConfig": {"immutableTags": enabled}},
             follow_redirects=False,
         ) as response:
+            if response.status_code >= 500 or response.status_code == 408:
+                raise ArtifactRegistryMutationUncertain("RETENTION_REGISTRY_SETTINGS_UNCERTAIN")
             if response.status_code != 200:
-                raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_RESTORE_FAILED")
+                raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_SETTINGS_WRITE_FAILED")
     except httpx.HTTPError as error:
-        raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_RESTORE_FAILED") from error
+        raise ArtifactRegistryMutationUncertain("RETENTION_REGISTRY_SETTINGS_UNCERTAIN") from error
 
 
 def read_artifact_registry_inventory(
@@ -246,6 +279,7 @@ def read_artifact_registry_inventory(
     labels: Mapping[str, str],
     require_cleanup_dry_run: bool,
     allow_empty: bool = False,
+    require_immutable: bool = True,
 ) -> ArtifactRegistryInventory:
     """Read complete inventory and tag bindings for one verified Docker package.
 
@@ -262,7 +296,12 @@ def read_artifact_registry_inventory(
     uri_prefixes = tuple(f"{location}-docker.pkg.dev/{ref}/{repository}/" for ref in projects)
     image_prefixes = tuple(f"{ref}/dockerImages/" for ref in resources)
     package_paths = tuple(f"{ref}/packages/{image_name}" for ref in resources)
-    marker = _repository(client, resources, labels, require_cleanup_dry_run)
+    def repository_marker() -> tuple[str, bool]:
+        """Read the active repository posture around inventory pagination."""
+
+        return _repository(client, resources, labels, require_cleanup_dry_run, require_immutable=require_immutable)
+
+    marker = repository_marker()
 
     images: dict[str, RegistryImage] = {}
     for row in _rows(client, f"{resources[0]}/dockerImages", "dockerImages"):
@@ -281,9 +320,9 @@ def read_artifact_registry_inventory(
     if not images:
         if not allow_empty:
             raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_PACKAGE_MISSING")
-        if _repository(client, resources, labels, require_cleanup_dry_run) != marker:
+        if repository_marker() != marker:
             raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_POLICY_CHANGED")
-        return ArtifactRegistryInventory(package, (), immutable_tags=True)
+        return ArtifactRegistryInventory(package, (), immutable_tags=marker[1])
     if {child for image in images.values() for child in image.manifests} - images.keys():
         raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_MANIFEST_MISSING")
 
@@ -298,7 +337,7 @@ def read_artifact_registry_inventory(
         if tags.setdefault(tag, version) != version:
             raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_TAG_CONFLICT")
 
-    if _repository(client, resources, labels, require_cleanup_dry_run) != marker:
+    if repository_marker() != marker:
         raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_POLICY_CHANGED")
     tags_by_digest: dict[str, list[str]] = defaultdict(list)
     for tag, digest in sorted(tags.items()):
@@ -306,5 +345,99 @@ def read_artifact_registry_inventory(
     return ArtifactRegistryInventory(
         package,
         tuple(replace(images[digest], tags=tuple(tags_by_digest[digest])) for digest in sorted(images)),
-        immutable_tags=True,
+        immutable_tags=marker[1],
     )
+
+
+def _version_paths(package: str, project_number: str, digest: str) -> tuple[str, str]:
+    """Derive the two canonical resource names for one exact Docker version."""
+
+    match, resources = _repository_resources(package, project_number)
+    if _DIGEST.fullmatch(digest) is None:
+        raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_DIGEST_INVALID")
+    image = match["image"]
+    suffix = f"packages/{image}/versions/{digest}"
+    return f"{resources[0]}/{suffix}", f"{resources[1]}/{suffix}"
+
+
+def registry_version_exists(
+    client: httpx.Client, package: str, project_number: str, digest: str, tags: tuple[str, ...] = (),
+) -> bool:
+    """Accept only an exact version readback or authoritative HTTP 404 for that version."""
+
+    paths = _version_paths(package, project_number, digest)
+    value = _get(client, paths[0], {}, absent_ok=True)
+    if value is None:
+        package_path = paths[0].rsplit("/versions/", 1)[0]
+        for tag in tags:
+            if _TAG.fullmatch(tag) is None or _get(client, f"{package_path}/tags/{tag}", {}, absent_ok=True) is not None:
+                raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_DELETE_TAG_REMAINS")
+        return False
+    if value.get("name") not in paths:
+        raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_VERSION_SCOPE_MISMATCH")
+    return True
+
+
+def delete_registry_version(
+    client: httpx.Client, package: str, project_number: str, digest: str, tags: tuple[str, ...],
+) -> None:
+    """Delete one exact version with its revalidated tags and wait for a terminal operation."""
+
+    paths = _version_paths(package, project_number, digest)
+    package_paths = tuple(path.rsplit("/versions/", 1)[0] for path in paths)
+    tag_prefixes = tuple(f"{path}/tags/" for path in package_paths)
+    version_prefixes = tuple(f"{path}/versions/" for path in package_paths)
+    observed = set()
+    for row in _rows(client, f"{package_paths[0]}/tags", "tags"):
+        tag = _suffix(row.get("name"), tag_prefixes)
+        target_digest = _suffix(row.get("version"), version_prefixes)
+        if _TAG.fullmatch(tag) is None or _DIGEST.fullmatch(target_digest) is None:
+            raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_TAG_INVALID")
+        if target_digest == digest:
+            observed.add(tag)
+    if observed != set(tags):
+        raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_DELETE_TAGS_CHANGED")
+    try:
+        with client.stream(
+            "DELETE", f"{_API}/{paths[0]}", params={"force": "true"} if tags else {},
+            follow_redirects=False,
+        ) as response:
+            if response.status_code >= 500 or response.status_code in {408, 429}:
+                raise ArtifactRegistryMutationUncertain("RETENTION_REGISTRY_DELETE_UNCERTAIN")
+            if response.status_code != 200:
+                raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_DELETE_REJECTED")
+            operation = _json_response(response)
+    except (httpx.HTTPError, ValueError, RecursionError) as error:
+        raise ArtifactRegistryMutationUncertain("RETENTION_REGISTRY_DELETE_UNCERTAIN") from error
+    except ArtifactRegistryReadbackError as error:
+        if str(error) == "RETENTION_REGISTRY_DELETE_REJECTED":
+            raise
+        raise ArtifactRegistryMutationUncertain("RETENTION_REGISTRY_DELETE_UNCERTAIN") from error
+    _wait_for_registry_delete(client, operation, paths)
+
+
+def _wait_for_registry_delete(client: httpx.Client, operation: dict[str, Any], paths: tuple[str, str]) -> None:
+    """Poll only the scoped project and location returned by the delete request."""
+
+    name = operation.get("name")
+    expected = tuple(path.split("/repositories/", 1)[0] + "/operations/" for path in paths)
+    try:
+        suffix = _suffix(name, expected)
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,255}", suffix):
+            raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_OPERATION_SCOPE_MISMATCH")
+        for _ in range(30):
+            if operation.get("name") != name:
+                raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_OPERATION_SCOPE_MISMATCH")
+            if operation.get("done") is True:
+                if "error" in operation:
+                    raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_DELETE_FAILED")
+                return
+            time.sleep(1)
+            next_operation = _get(client, name, {})
+            assert next_operation is not None
+            operation = next_operation
+    except ArtifactRegistryReadbackError as error:
+        if str(error) == "RETENTION_REGISTRY_DELETE_FAILED":
+            raise
+        raise ArtifactRegistryMutationUncertain("RETENTION_REGISTRY_DELETE_UNCERTAIN") from error
+    raise ArtifactRegistryMutationUncertain("RETENTION_REGISTRY_DELETE_UNCERTAIN")

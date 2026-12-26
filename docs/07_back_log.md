@@ -523,8 +523,8 @@ remain documented.
 ## <u>AP-BL-009 · Operator-reviewed image retention for both registries</u>
 
 **Status: Planned.** The [work-item plan](plans/work-items/AP-BL-009_artifact_registry_retention.md)
-defines the preview-only rollout, delivery slices, and verification gates.
-The follow-on staging cleanup compares fresh registry inventory with source-to-digest bindings
+defines the staging rollout, delivery slices, and verification gates.
+Staging cleanup compares fresh registry inventory with source-to-digest bindings
 in the existing deployment records for both repositories.
 
 ### Problem
@@ -562,13 +562,11 @@ cycle. Show the full registry package in the preview heading and list each image
 `package@digest`, upload time, and tags. Group rows by retention reason or removal eligibility.
 Propose up to ten of the oldest excess versions per package. Retain additional excess versions
 for later runs and recalculate the batch from current readback.
-The standalone `platform-image-retention` target exposes the same read-only review for both staging
-packages, with an optional single-package filter.
+The standalone `platform-image-retention` target exposes the same review and approved cleanup for
+both staging packages, with an optional single-package filter.
 
-Any later deletion-enabled rollout requires a separate scope decision and repository settings
-review. Artifact Registry blocks deletion of tagged versions while tag immutability is enabled.
-Keep the existing immutable-tag posture and the platform cleanup policy in dry run for the preview
-rollout. Each future cleanup run targets one staging repository. The HO confirms up to ten exact
+Live staging cleanup requires its own approved run. Keep the platform cleanup policy in dry run.
+Each approved batch targets one staging repository. The HO confirms up to ten exact
 digests and their tags. If the repository starts with immutable tags, temporarily disable
 immutability during that approved run and restore the starting setting even if deletion fails.
 An already-mutable repository needs no toggle. Keep images with missing or conflicting

@@ -6,11 +6,11 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from contracts.lifecycle import canonical_lifecycle_bytes, lifecycle_digest
 from infrastructure.operator.artifact_registry import ArtifactRegistryInventory
-from infrastructure.operator.artifact_retention import ProtectionReason, RegistryImage, RetentionRequest
+from infrastructure.operator.artifact_retention import ImageCleanupResult, ProtectionReason, RegistryImage, RetentionRequest
 from infrastructure.operator.cloud_run_retention import RetentionRevision, RetentionService, RetentionTraffic
 from infrastructure.operator.deployment_provider import FixtureRuntimeReadback
 from infrastructure.operator.deployment_image_bindings import read_fixture_image_bindings
@@ -25,6 +25,7 @@ from infrastructure.operator.local import LocalFilesystem
 from infrastructure.operator.local_application_handoff import LocalApplicationHandoffStore
 from infrastructure.operator.local_artifact_retention import LocalRetentionReview, RetentionReviewItem
 from infrastructure.operator.local_fixture_qualification import LocalFixtureQualificationEvidence
+from infrastructure.operator.local_fixture_lifecycle import LocalFixtureLifecycleCommands
 from infrastructure.operator.local_fixture_retention import LocalFixtureArtifactRetention
 from infrastructure.operator.local_generation import LocalRegistrationGenerationControl
 from infrastructure.operator.local_handoffs import ApplicationHandoffRecord, LocalApplicationHandoffs
@@ -118,7 +119,7 @@ class _Terminal:
 class _State:
     """Compose the production retention coordinator with real private readers and fake cloud."""
 
-    def __init__(self, directory: str, *, use_deployment_bindings: bool = False) -> None:
+    def __init__(self, directory: str, *, use_deployment_bindings: bool = False, cleanup=None) -> None:
         """Build fixture test state with an optional production history reader."""
 
         self.filesystem = LocalFilesystem(Path.cwd(), Path(directory))
@@ -132,6 +133,7 @@ class _State:
             _PROJECT, self.provider, _Connections(), self.generations, self.generations_provider,
             self.handoffs, self.store, self.filesystem, self.terminal,
             read_image_bindings=self.read_bindings if use_deployment_bindings else None,
+            cleanup=cleanup,
         )
 
     def read_bindings(self):
@@ -383,6 +385,36 @@ class LocalFixtureArtifactRetentionTests(unittest.TestCase):
             with patch.object(state.filesystem, "write_state", side_effect=OSError):
                 with self.assertRaisesRegex(FixtureCommandError, "^RETENTION_FIXTURE_IMAGE_EVIDENCE_WRITE_FAILED$"):
                     state.review.review(_request(1), _digest(99))
+
+    def test_fixture_cleanup_review_precedes_terraform_and_pending_recovery_stops_it(self) -> None:
+        """Persist fixture image evidence before approvals and gate the Terraform stage."""
+
+        for pending in (False, True):
+            with self.subTest(pending=pending), TemporaryDirectory() as directory:
+                executor = Mock()
+                state = _State(directory, cleanup=lambda _: executor)
+                state.publish_generation(1, ())
+                terraform = Mock()
+                terraform.execute.side_effect = FixtureCommandError("TEST_TERRAFORM_REACHED")
+
+                def execute(_request, preview, package, terminal):
+                    self.assertIs(terminal, state.terminal)
+                    self.assertEqual(package, _PACKAGE)
+                    self.assertTrue(preview.proposed_removals)
+                    self.assertTrue(tuple(Path(directory).glob("environments/staging/retention-previews/fixture/*/*.json")))
+                    terraform.execute.assert_not_called()
+                    return ImageCleanupResult("restoration-pending", "RETENTION_CLEANUP_RESTORATION_PENDING") if pending else (
+                        ImageCleanupResult("declined")
+                    )
+
+                executor.execute.side_effect = execute
+                commands = LocalFixtureLifecycleCommands(
+                    Mock(), Mock(), terraform, retention_review=state.review.review,
+                )
+                expected = "RETENTION_CLEANUP_RESTORATION_PENDING" if pending else "TEST_TERRAFORM_REACHED"
+                with self.assertRaisesRegex(FixtureCommandError, f"^{expected}$"):
+                    commands.deploy_application(_request(1))
+                self.assertEqual(terraform.execute.call_count, 0 if pending else 1)
 
     def test_incomplete_multi_attachment_and_changed_inventory_block_preview(self) -> None:
         """Suppress proposals when the API target is absent or the registry changes."""

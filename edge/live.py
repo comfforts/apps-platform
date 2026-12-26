@@ -1,6 +1,7 @@
 """Production composition for the Shared Edge Cloud Run process.
 
-Composition binds immutable generation storage, default-database session state,
+Composition binds the reviewed deployment context, immutable generation storage,
+default-database session state,
 the separate named member-directory reader, Google OIDC, KMS assertion signing,
 Cloud Run attachment resolution, bounded proxy transport, and minimized logging.
 Constructors open no listener; provider discovery is limited to the explicit
@@ -59,7 +60,10 @@ _DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 _PROJECT_ID = re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]")
 _REGION = re.compile(r"[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?")
 _SUBJECT = re.compile(r"[1-9][0-9]{5,63}")
-_ENVIRONMENT = re.compile(r"[a-z][a-z0-9-]{1,31}")
+_LIVE_ISSUERS = {
+    "staging": "https://apps-staging.comfforts.com/_platform",
+    "production": "https://apps.comfforts.com/_platform",
+}
 _SECRET_VERSION = re.compile(
     r"projects/[a-z][a-z0-9-]{4,28}[a-z0-9]/secrets/"
     r"[A-Za-z][A-Za-z0-9_-]{0,254}/versions/[1-9][0-9]{0,18}"
@@ -85,6 +89,7 @@ _REQUIRED_ENVIRONMENT = (
     "APP_PLATFORM_PROJECT_NUMBER",
     "APP_PLATFORM_REGION",
     "APP_PLATFORM_SIGNING_KEY_VERSION",
+    "APP_PLATFORM_SOURCE_AUTHORITY",
     "APP_PLATFORM_SOURCE_REVISION",
 )
 
@@ -110,6 +115,7 @@ class LiveRuntimeSettings:
 
     source_revision: str
     environment: str
+    source_authority: str
     project_id: str
     project_number: str
     region: str
@@ -156,7 +162,7 @@ class LiveRuntimeSettings:
             or _PROJECT_ID.fullmatch(project_id) is None
             or re.fullmatch(r"[1-9][0-9]{5,18}", project_number) is None
             or _REGION.fullmatch(region) is None
-            or _ENVIRONMENT.fullmatch(platform_environment) is None
+            or issuer != _LIVE_ISSUERS.get(platform_environment)
             or object_generation < 1
             or _DIGEST.fullmatch(
                 environment["APP_PLATFORM_CONFIGURATION_CONTENT_DIGEST"]
@@ -164,8 +170,6 @@ class LiveRuntimeSettings:
             is None
             or _DIGEST.fullmatch(environment["APP_PLATFORM_GENERATION_DIGEST"])
             is None
-            or not issuer.startswith("https://")
-            or not issuer.endswith("/_platform")
             or _SECRET_VERSION.fullmatch(secret_version) is None
             or not secret_version.startswith(f"projects/{project_id}/")
             or not signing_key_version.startswith(
@@ -181,6 +185,7 @@ class LiveRuntimeSettings:
         settings = cls(
             source_revision=environment["APP_PLATFORM_SOURCE_REVISION"],
             environment=platform_environment,
+            source_authority=environment["APP_PLATFORM_SOURCE_AUTHORITY"],
             project_id=project_id,
             project_number=project_number,
             region=region,
@@ -219,6 +224,7 @@ class LiveRuntimeSettings:
             profile="qualification-v1",
             source_revision=self.source_revision,
             environment=self.environment,
+            source_authority=self.source_authority,
             generation_bucket=self.generation_bucket,
             generation_object=self.generation_object,
             generation_object_generation=self.generation_object_generation,

@@ -19,6 +19,7 @@ from contracts import (
 from infrastructure.backend import PhasePlanRequest, backend_declarations
 from infrastructure.config import validate_configuration
 from infrastructure.operator._interfaces import StageContext
+from infrastructure.operator.source_authority import SOURCE_AUTHORITIES
 
 
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
@@ -334,6 +335,8 @@ class DeploymentConfigurationRenderer:
 
     @staticmethod
     def _inputs(context: StageContext) -> dict[str, str]:
+        """Index the approved stage's named upstream outputs."""
+
         return dict(context.inputs)
 
     def _backend(self) -> dict[str, Any]:
@@ -365,6 +368,8 @@ class DeploymentConfigurationRenderer:
         }
 
     def _foundation(self) -> dict[str, Any]:
+        """Build the existing staging foundation inputs from verified session facts."""
+
         return {
             "project_id": "comfforts-platform-non-prod",
             "project_number": "455651441682",
@@ -383,8 +388,12 @@ class DeploymentConfigurationRenderer:
         *,
         preserve_shared_edge_tls: bool = False,
     ) -> dict[str, Any]:
+        """Derive the phased staging inputs and bind reviewed authority for the edge."""
+
         shared_edge: dict[str, Any] | None = None
         if phase == "shared-edge":
+            if context.source_authority not in SOURCE_AUTHORITIES:
+                raise LocalDeploymentInputError("SHARED_EDGE_SOURCE_AUTHORITY_INVALID")
             inputs = self._inputs(context)
             try:
                 foundation_reference = _object(
@@ -397,6 +406,7 @@ class DeploymentConfigurationRenderer:
                 )
                 signing_key_version = foundation_reference["signing_key_version"]
                 shared_edge = {
+                    "source_authority": context.source_authority,
                     "edge_image_digest": inputs[
                         "image-publish.shared-edge-image-digest"
                     ],
@@ -431,11 +441,11 @@ class DeploymentConfigurationRenderer:
             "phase": "foundation" if phase == "platform-foundation" else "shared-edge",
             "destruction_mode": "none",
             "repository": "comfforts/apps-platform",
-            "environment": "staging",
+            "environment": context.environment,
             "foundation": self._foundation(),
             "shared_edge": shared_edge,
             "labels": {
-                "environment": "staging",
+                "environment": context.environment,
                 "managed_by": "terraform",
                 "state_owner": "platform",
             },
@@ -447,7 +457,11 @@ class DeploymentConfigurationRenderer:
         destruction_mode: str,
         deployed_outputs: dict[str, str],
     ) -> RenderedTerraformInput:
-        """Render one closed Platform State destruction transition."""
+        """Render a closed destruction transition from the deployed revision binding.
+
+        Preserve its recorded authority where present. A predecessor deployment
+        that did not bind authority must keep that omission.
+        """
 
         allowed = {
             "none": "platform-foundation",
@@ -498,6 +512,11 @@ class DeploymentConfigurationRenderer:
                     },
                     "tls_enabled": True,
                 }
+                active_runtime = deployed_outputs.get("active-runtime-binding")
+                if active_runtime is not None:
+                    binding = _object(active_runtime, "ACTIVE_RUNTIME_BINDING_INVALID")
+                    if "source_authority" in binding:
+                        shared_edge["source_authority"] = binding["source_authority"]
             except (KeyError, TypeError) as error:
                 raise LocalDeploymentInputError(
                     "DESTRUCTION_DEPLOYMENT_BINDING_INCOMPLETE"
@@ -532,6 +551,8 @@ class DeploymentConfigurationRenderer:
         *,
         preserve_shared_edge_tls: bool = False,
     ) -> RenderedTerraformInput:
+        """Write private Terraform inputs only for the exact staging phase and source."""
+
         if context.environment != "staging" or request.environment != "staging":
             raise LocalDeploymentInputError("OWNERSHIP_TRANSFER_REQUIRED")
         if (

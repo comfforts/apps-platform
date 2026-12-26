@@ -1,13 +1,17 @@
 # App Platform implementation dashboard
 
-Version 0.28
+Version 0.33
 
 ## Current implementation status
 
-- **Next work item:** [AP-BL-009 · Operator-reviewed image retention](work-items/AP-BL-009_artifact_registry_retention.md).
-  Repository code previews both registries, checks deployment-history bindings, and supports
-  tag-setting recovery. Standalone and deployment commands share the HO-approved cleanup flow.
-  Separately approved staging verification remains pending before the AP-M10 rehearsal.
+- **Next work item:** [AP-BL-001 · Responsive Shared Edge catalogue](work-items/AP-BL-001_shared_edge_catalogue.md).
+  All three slices are implemented locally, including the AP-BL-002 deployment-context indicator.
+  Shared staging verification is pending.
+- **Completed work item:** [AP-BL-009 · Operator-reviewed image retention](work-items/AP-BL-009_artifact_registry_retention.md).
+  Both staging registry previews passed on Accepted Source revision `934b2d8`. The
+  [closeout](work-items/AP-BL-009_artifact_registry_retention.md#staging-closeout)
+  records successful cleanup and tag restoration, plus the remaining scope of live recovery
+  evidence.
 - **Completed milestone:** [AP-M9 · Operator-driven environment lifecycle](M9_interactive_platform_lifecycle.md).
   The [AP-M9-W12 staging closeout](work-items/M9-W12_real_application_staging_adoption.md#staging-closeout-record)
   records the Finance Assistant Accepted Source release and generation 35 staging exit. Accent Coach
@@ -69,13 +73,12 @@ non-additive. Actual verification and evidence, not an estimate, determine compl
 
 - Keep a completed or superseded plan as historical evidence; do not rewrite its result into a
   different outcome.
-- Treat milestones and work packages as planning containers. Give each independently reviewable
-  functional slice its own functionality-oriented branch and pull request, and merge ordered slices
-  before beginning their successors.
-- Use an integration branch only when the active work-package plan explicitly requires the entire
-  multi-slice feature to remain absent from `main` until complete. Name its branch, slice bases,
-  pull-request targets, synchronization rule, final qualification gate, and cumulative `main`
-  handoff in that plan.
+- Treat milestones and work packages as planning containers. Give each approved work item a
+  functionality-oriented branch and pull request. Commit each independently reviewable slice
+  separately on that branch before starting the next slice.
+- Use an integration branch when the active plan requires multiple work items to ship together.
+  Record the integration branch, work-item branch bases, pull-request targets, synchronization
+  rule, final qualification gate, and cumulative `main` handoff in that plan.
 - Name milestone plans `M<id>_<scope>.md` directly under `docs/plans/`. Add an individual
   work-package plan under `work-items/`, named
   `M<id>-W<id>_<scope>.md`, only when the milestone summary no longer provides a practical review
@@ -84,5 +87,5 @@ non-additive. Actual verification and evidence, not an estimate, determine compl
   when recorded delivery status or next permitted work changes. Update the owning plan and any
   affected documentation routes and governance tests in the same change.
 - Keep implementation detail out of an ADR unless it is necessary to express the durable decision.
-- Stop and re-scope before a ninth substantive commit or when work crosses a lifecycle, authority,
-  contract family, or independently reviewable outcome.
+- Reassess scope with the owner when work crosses a lifecycle, authority, contract family, or
+  independently reviewable outcome.

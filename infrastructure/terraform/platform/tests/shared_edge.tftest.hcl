@@ -103,6 +103,30 @@ run "plans_one_immutable_shared_edge_and_hostname_forwarder" {
   }
 }
 
+run "binds_different_source_authority_to_its_own_revision" {
+  command = plan
+
+  variables {
+    platform_configuration = merge(
+      jsondecode(file("../../config/examples/platform-shared-edge.synthetic.v2.json")),
+      {
+        shared_edge = merge(
+          jsondecode(file("../../config/examples/platform-shared-edge.synthetic.v2.json")).shared_edge,
+          { source_authority = "accepted" },
+        )
+      },
+    )
+  }
+
+  assert {
+    condition = (
+      output.shared_edge_phase_output.edge.candidate_revision !=
+      run.plans_one_immutable_shared_edge_and_hostname_forwarder.shared_edge_phase_output.edge.candidate_revision
+    )
+    error_message = "accepted and candidate source for the same commit and image must bind distinct edge revisions"
+  }
+}
+
 run "plans_environment_scoped_registration_generation" {
   command = plan
 

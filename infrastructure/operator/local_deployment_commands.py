@@ -44,6 +44,7 @@ from infrastructure.operator.local_generation import (
     ProviderGenerationActivation,
     ProviderGenerationBinding,
 )
+from infrastructure.operator.source_authority import SOURCE_AUTHORITIES
 
 
 _PROJECT_ID = "comfforts-platform-non-prod"
@@ -272,6 +273,8 @@ class LocalDeploymentCommands:
         self,
         context: StageContext,
     ) -> ProviderGenerationBinding:
+        """Build the candidate binding from reviewed source and closed stage outputs."""
+
         inputs = self._inputs(context)
         try:
             generation = _object(
@@ -290,6 +293,7 @@ class LocalDeploymentCommands:
                 environment=context.environment,
                 revision_name=str(edge["candidate_revision"]),
                 platform_source_revision=context.source_revision,
+                source_authority=context.source_authority,
                 image_reference=inputs[
                     "image-publish.shared-edge-image-digest"
                 ],
@@ -305,6 +309,7 @@ class LocalDeploymentCommands:
             ) from error
         if (
             binding.environment != "staging"
+            or binding.source_authority not in SOURCE_AUTHORITIES
             or not binding.revision_name.startswith(
                 f"app-platform-edge-g{binding.generation}-"
             )
@@ -323,7 +328,9 @@ class LocalDeploymentCommands:
     def _runtime_binding_value(
         binding: ProviderGenerationBinding,
     ) -> dict[str, object]:
-        return {
+        """Project verified runtime facts while keeping older progress records readable."""
+
+        value: dict[str, object] = {
             "content_digest": binding.content_digest,
             "generation": binding.generation,
             "generation_digest": binding.generation_digest,
@@ -333,6 +340,9 @@ class LocalDeploymentCommands:
             "platform_source_revision": binding.platform_source_revision,
             "revision_name": binding.revision_name,
         }
+        if binding.source_authority is not None:
+            value["source_authority"] = binding.source_authority
+        return value
 
     @staticmethod
     def _stage_id(context: StageContext) -> str:
@@ -729,6 +739,8 @@ class LocalDeploymentCommands:
             raise self._provider_error(error) from error
 
     def read_stage(self, context: StageContext) -> StageReadback:
+        """Check current provider facts against the previous stages' exact outputs."""
+
         stage_id = self._stage_id(context)
         if stage_id == "preflight":
             return StageReadback(True)
@@ -815,6 +827,8 @@ class LocalDeploymentCommands:
         raise DeploymentCommandError("DEPLOYMENT_ACTION_UNAVAILABLE")
 
     def execute_action(self, context: StageContext, action: ExactAction) -> None:
+        """Execute one approved action after rechecking the reviewed provider binding."""
+
         proposal = self.prepare_action(context)
         if action.action != proposal.action or action.summary != proposal.summary:
             raise DeploymentCommandError("DEPLOYMENT_ACTION_BINDING_MISMATCH")
@@ -869,6 +883,8 @@ class LocalDeploymentCommands:
             raise self._provider_error(error) from error
 
     def readback_action(self, context: StageContext) -> StageReadback:
+        """Close an action only after provider readback agrees with its approved inputs."""
+
         stage_id = self._stage_id(context)
         try:
             if stage_id == "bootstrap-services":

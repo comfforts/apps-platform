@@ -23,19 +23,22 @@ model, evaluation strategy, implementation plan, and an owner-approved delivery 
 
 ## <u>AP-BL-001 · Feature-rich catalogue experience</u>
 
+**Status: In progress · next work item.** The first release uses the
+[responsive Shared Edge catalogue plan](plans/work-items/AP-BL-001_shared_edge_catalogue.md).
+It captures the agreed desktop and mobile layouts and includes the deployment-context indicator
+from [AP-BL-002](#ap-bl-002) as a separate slice.
+
 ### Problem
 
-The current root catalogue is intentionally a small, server-rendered public projection of the
-active Registration Generation. It provides a safe application list and links, but it is not
-designed as a polished product surface. As the number and variety of applications grow, operators
-and visitors may need a more discoverable, accessible, branded, and informative catalogue without
-adding catalogue concerns to the Shared Edge routing runtime.
+The original root catalogue presents a small, server-rendered public projection of the active
+Registration Generation. As the number and variety of applications grow, operators and visitors
+need a more discoverable and accessible catalogue within the Shared Edge's routing boundary.
 
-### Proposed product and architecture review
+### Longer-term product and architecture options
 
-Evaluate whether the catalogue should remain a minimal Shared Edge response or become a
-feature-rich, independently deployable, platform-owned application. The review should prototype
-and compare at least these experiences:
+The initial release stays on Shared Edge. Future review may compare further improvements to the
+Shared Edge catalogue with an independently deployable, platform-owned application. The broader
+proposal includes:
 
 - responsive application cards, search, filtering, categories, and clear access-mode indicators;
 - accessible keyboard, screen-reader, focus, contrast, loading, empty, and error states;
@@ -85,50 +88,11 @@ fail-closed.
 
 ## <u>AP-BL-002 · Catalogue deployment context indicator</u>
 
-### Problem
-
-The catalogue at `apps-staging.comfforts.com` does not tell a visitor or operator whether it is
-serving a testing deployment from Candidate Source or a staging release candidate deployed from
-Accepted Source on `main`. Both use the same staging hostname, while `apps.comfforts.com` is
-reserved for production. Without an explicit indicator, screenshots, manual checks, and browser
-sessions can be attributed to the wrong release context.
-
-### Proposed behavior
-
-Display one compact, accessible deployment-context label on the catalogue page:
-
-- **Staging — Testing Candidate** for Candidate Source on `apps-staging.comfforts.com`;
-- **Staging — Release Candidate** for Accepted Source from `main` on
-  `apps-staging.comfforts.com`; and
-- **Production** for Accepted Source from `main` on `apps.comfforts.com`.
-
-Derive the label from immutable, deployment-bound Platform Environment and Source Authority
-configuration. Do not infer authority from the hostname, Git checkout, browser state, or an
-operator-supplied display string. Production must fail closed rather than render or serve a
-Candidate Source or non-production context.
-
-### Product and safety boundaries
-
-- The label is informational and grants no source admission, deployment, qualification,
-  registration, routing, or promotion authority.
-- Keep the deployment-context vocabulary closed and validated. Do not display branch names,
-  repository URLs, operator identities, private journal paths, credentials, provider payloads, or
-  other mutable diagnostic data.
-- Render the indicator through the minimal Shared Edge catalogue without changing application
-  routes, admission behavior, catalogue membership, or Registration Generation authority.
-- Preserve the context in accessible text rather than communicating it through color alone.
-- A later feature-rich catalogue may reuse the same deployment-context contract but must not
-  create a second source of truth.
-- Implement this as a separately governed platform-runtime change. It requires a platform
-  redeployment after merge; fixture redeployment is not required solely for the indicator.
-
-### Completion evidence
-
-Deterministic tests must cover all three valid environment/authority combinations, reject every
-invalid production or unknown combination, verify safe escaping and accessible rendering, and
-prove that the label cannot affect routing or admission. Live staging evidence must distinguish a
-Candidate Source testing deployment from an Accepted Source release candidate. Production
-evidence remains subject to its separately approved deployment and cutover authority.
+**Status: Implemented locally as a separate slice of AP-BL-001.** The
+[deployment context slice](plans/work-items/AP-BL-001_shared_edge_catalogue.md#slice-3--deployment-context-indicator-ap-bl-002)
+owns the implementation and acceptance checks. A compact catalogue header label identifies
+Candidate and Accepted Source deployments on the shared staging hostname and identifies
+production under its separately approved boundary.
 
 <a name="ap-bl-003"></a>
 
@@ -522,10 +486,9 @@ remain documented.
 
 ## <u>AP-BL-009 · Operator-reviewed image retention for both registries</u>
 
-**Status: Planned.** The [work-item plan](plans/work-items/AP-BL-009_artifact_registry_retention.md)
-defines the staging rollout, delivery slices, and verification gates.
-Staging cleanup compares fresh registry inventory with source-to-digest bindings
-in the existing deployment records for both repositories.
+**Status: Complete.** Both staging registry previews passed on Accepted Source revision
+`934b2d8`. The [work-item plan](plans/work-items/AP-BL-009_artifact_registry_retention.md)
+records the staging closeout, verified cleanup batches, and limits of the live recovery evidence.
 
 ### Problem
 

@@ -1,19 +1,15 @@
 # AP-BL-009 · Operator-reviewed image retention
 
-Version 0.19 | **Status: Next work item. Staging cleanup implemented in the repository.** Shared Edge
-and fixture previews use deployment-history bindings. Both staging publishers guard source
-tags using existing deployment evidence and verified immutable registry inventory. They share a
-staging lock with workflows that change protected references and a separately approved recovery
-command. The three operator entry points offer typed approval for staging cleanup. Repository
-checks use fake providers. Live staging evidence remains pending.
+Version 0.20 | **Status: Complete.** The [Accepted Source staging closeout](#staging-closeout)
+records the passing preview gate for both registries. The cleanup flow merged with the preview
+and has verified successful staging batches. Live contention and independent crash recovery
+remain separate, approval-gated evidence.
 
-The owner selected `feat/artifact-registry-retention` for all AP-BL-009 implementation and
-documentation changes targeting `main`. Review the checkpoints in order on that branch and obtain
-owner approval before committing each change. The owner selected this work item before the AP-M10
-rehearsal in the delivery queue. [AP-M10](../M10_platform_destruction_and_recovery.md) keeps its own
-entry and evidence requirements.
+The implementation was developed on `feat/artifact-registry-retention` and merged into `main`.
+The owner selected this work item before the AP-M10 rehearsal in the delivery queue.
+[AP-M10](../M10_platform_destruction_and_recovery.md) keeps its own entry and evidence requirements.
 
-- [Backlog scope](../../07_back_log.md#ap-bl-009) and [planned evaluation](../../05_evaluation_strategy.md#ap-eval-bl-009--operator-reviewed-image-retention-preview).
+- [Backlog scope](../../07_back_log.md#ap-bl-009) and [evaluation](../../05_evaluation_strategy.md#ap-eval-bl-009--operator-reviewed-image-retention-preview).
 - Requirements AP-PR-010 and AP-QR-001, AP-QR-003 through AP-QR-009.
 - Decisions [ADR-010](../../adr/010-use-one-interactive-lifecycle-module.md) and
   [ADR-011](../../adr/011-bind-interactive-mutation-to-one-verified-session.md).
@@ -234,6 +230,10 @@ the authoritative directory requires a reviewed handoff before staging mutations
 
 ### One-time staging fixture backfill
 
+On 2026-12-26, the operator imported and reread all 19 reviewed historical bindings from
+the private staging state directory. The backfill populated the source-binding check for
+subsequent fixture retention reviews.
+
 For the owner-approved set of 19 historical fixture digests, recheck the exact source revisions,
 tags and digests against successful Cloud Build output and a fresh immutable Artifact Registry
 inventory. Use the verified staging session, the pinned operator state directory, and the existing
@@ -319,12 +319,12 @@ deletion have their own external-operation gates.
 | Slice | Scope and verification |
 | --- | --- |
 | 1. Deployment-history bindings and guarded publication | Implemented in the repository. Both staging publishers and previews use verified deployment records. Publication requires immutable registry inventory and fails closed for conflicting bindings or a missing previously bound tag. Verify the common history and guard across all authorized publishers before enabling live cleanup under ADR-011. |
-| 2. Shared lock and tag-setting recovery | Implemented in the repository. Both publishers, the staging commands that change protected references, and the cleanup backend share the Cloud Storage lock. Cleanup persists a recovery obligation with injected operations. A separate staging command restores the recorded tag setting. Live verification of permissions, workflow contention, and recovery remains pending. |
+| 2. Shared lock and tag-setting recovery | Implemented in the repository. Both publishers, the staging commands that change protected references, and the cleanup backend share the Cloud Storage lock. Successful staging batches exercised the lock and normal tag-setting restoration. Deterministic tests exercise the separate recovery command. Live contention and independent crash recovery still require separate evidence. |
 | 3. HO-approved cleanup | Implemented in the repository. The standalone and deployment commands use the same typed approvals and exact-digest mutation adapter. Deployment cleanup borrows the enclosing lease and returns it after verified restoration. Deterministic tests cover package selection, revalidation, interrupted cleanup, and blocking further work while recovery is pending. |
 
-Verify staging permissions, workflow contention, and recovery under separately approved live
-runs. The local tests use fake providers and establish repository behavior only.
-Keep native registry cleanup in dry run and production tags immutable.
+Use separately approved live runs for contention and independent crash recovery. The
+[staging closeout](#staging-closeout) records the verified operation and its evidence limits.
+Keep native registry cleanup in dry run where configured and production tags immutable.
 
 ## Ordered slices
 
@@ -334,7 +334,51 @@ Keep native registry cleanup in dry run and production tags immutable.
 | 2. Shared Edge preview | Deliver the reusable retention calculation, approved registry and runtime readbacks, and the platform-deploy review. Cover publication, reuse, resume, and blocked readback with deterministic tests. |
 | 3. Fixture preview | Read the complete fixture suite, protect retained source and recovery bindings, and display the read-only preview in `fixture-deploy`. |
 | 3a. Standalone preview | Add the package selector and reuse deployment's read-only inventory, protection, and review flow outside deployment. |
-| 4. Staging preview evidence | After the preview code merges and the owner approves the staging journeys, record read-only results for both registries. Synchronize the work branch with `main` before updating the operator handoff with verified behavior. |
+| 4. Staging preview evidence | Complete. [Recorded](#staging-closeout) both post-publication previews after merge from Accepted Source. |
+
+## Staging closeout
+
+On 2026-12-26, the retention implementation merged in PR #43 at
+`934b2d8416b9d8a4519d14b48067acf0c89d706a`. Staging deployed and qualified that exact
+Accepted Source revision. The active runtime readback agreed with the recorded deployment.
+Platform qualification evidence
+`sha256:15edf392f0bd070e7ddabf6aa0eca7a406cb6a5b31cc158c79f417d77b5e9620`
+binds to deployment progress
+`sha256:70d2c76449f8ea5e246cbc86170d55251c57bcf72b8fc457d2fdafb2700fe715`.
+Separate multi-attachment fixture qualification
+`sha256:5975bdfa1bf393e71c9d3d734f90769c9973b63aa476f3f58c28ab479c3b4c44`
+binds to the same platform qualification and registration generation 37
+(`sha256:e7ad8e44c95c0031be7b7f05822e600ea7e1a8c8a2c366571e437bf50b93503b`).
+
+The Accepted Source deployment checkpoints verified these exact published or reused images.
+The operator declined both cleanup batches. All four fixture deployments used the same image,
+and their previews covered all five fixture attachment services.
+
+| Staging package | Post-publication image digest | Protected | Recent | Later batch | Held for missing binding | Proposed |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `us-west1-docker.pkg.dev/comfforts-platform-non-prod/app-platform-images/shared-edge` | `sha256:9ee489ff51c9d6dc85aa001c18de91c5d35ed5ebbaf3c587c4537c32907f5486` | 5 | 0 | 15 | 0 | 10 |
+| `us-west1-docker.pkg.dev/comfforts-fixtures-nonprod/app-platform-images/fixture` | `sha256:4f56fb28576f85fccfbbc9cf079f4f86880567effb6943d745c8480e4e09a90e` | 3 | 2 | 0 | 1 | 9 |
+
+The Shared Edge preview was bound to specification
+`sha256:8040bb42cda971f5246e61f4c09570e7d73716d7b8a3c26dd2cd7828cb38c05b`.
+The multi-attachment fixture preview was bound to specification
+`sha256:5e881f60476ec038b6f16fc8fba6a742f25430044d9a7009d1fee381b35ea776`.
+Both reviews kept the current, active, rollback, recovery, and Candidate images indicated by
+readback. Shared Edge also protected qualified releases, and the fixture suite protected
+retained fixture sources. Detailed review and qualification records stay in private operator
+state.
+
+A standalone review of both packages reproduced the proposal counts. Before-and-after
+readbacks matched for image versions, tag bindings, repository settings, and repository IAM.
+Both repositories had immutable tags enabled. Shared Edge's native cleanup was in dry run,
+and the fixture repository had no native cleanup policy.
+
+Separately approved earlier staging batches removed 20 Shared Edge versions across two runs
+and 10 fixture versions in one run. The cleanup records show verified restoration to immutable
+tags. The closeout readback confirmed all 30 digests and their approved source tags remained
+absent. These runs exercise successful cleanup and restoration. Live contention during
+cleanup and independent crash recovery after a partial batch still require separate approval
+and evidence. AP-M10 keeps its own entry and rehearsal requirements.
 
 ## Exit evidence
 

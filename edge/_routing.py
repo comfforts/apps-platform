@@ -1,4 +1,4 @@
-"""Catalogue projection and registered routing for one compiled generation."""
+"""Render catalogue cards and select registered routes from one compiled generation."""
 
 from __future__ import annotations
 
@@ -9,6 +9,20 @@ from typing import Any, Protocol
 from ._attachments import ResolvedAttachment
 
 MAX_PATH_BYTES = 4_096
+CATALOGUE_ADMISSION_COPY = {
+    "public": (
+        "Public",
+        "You can open this app without signing in to the platform.",
+    ),
+    "authenticated": (
+        "Sign-in required",
+        "Sign in with your platform account to open this app.",
+    ),
+    "restricted": (
+        "Members only",
+        "Sign in with your platform account. An active platform membership is required.",
+    ),
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -244,8 +258,21 @@ def route_admission_policy(
     return policies[0] if len(policies) == 1 else None
 
 
-def render_catalogue(configuration: dict[str, Any]) -> bytes:
-    """Render the active catalogue as bounded, escaped HTML."""
+def render_catalogue(
+    configuration: dict[str, Any],
+    *,
+    stylesheet_path: str | None,
+    script_path: str | None,
+    deployment_context_label: str | None,
+) -> bytes:
+    """Render the bound generation's public catalogue as escaped UTF-8 HTML.
+
+    Keep canonical links, summaries, and admission labels in the document
+    without static assets. Render hidden controls for the optional browser
+    enhancement. Omit entries that disagree with the generation's active
+    routes or admission policies. The optional deployment label comes from
+    the validated runtime configuration. No request or session data is used.
+    """
 
     active_routes = _active_application_routes(configuration)
     entries: list[str] = []
@@ -259,17 +286,57 @@ def render_catalogue(configuration: dict[str, Any]) -> bytes:
             != item["admission_mode"]
         ):
             continue
-        route = html.escape(item["route_prefix"], quote=True)
-        title = html.escape(item["title"], quote=True)
-        summary = html.escape(item["summary"], quote=True)
-        admission = html.escape(item["admission_mode"], quote=True)
-        entries.append(
-            f'<li><a href="{route}">{title}</a><p>{summary}</p>'
-            f'<span data-admission="{admission}">{admission}</span></li>'
+        route = html.escape(item["route_prefix"])
+        title = html.escape(item["title"])
+        summary = html.escape(item["summary"])
+        admission = html.escape(item["admission_mode"])
+        label, access_explanation = CATALOGUE_ADMISSION_COPY[item["admission_mode"]]
+        details_id = f'catalogue-details-{html.escape(item["application_id"])}'
+        initials = html.escape(
+            "".join(word[0] for word in item["title"].split()[:2]).upper()
         )
+        entries.append(
+            f'<li class="catalogue-card" data-admission="{admission}">'
+            '<div class="catalogue-card-header">'
+            f'<span class="catalogue-card-mark" aria-hidden="true">{initials}</span>'
+            '<button class="catalogue-toggle" type="button" hidden aria-expanded="false" '
+            f'aria-controls="{details_id}" aria-label="Details for {title}">+</button>'
+            '</div>'
+            f'<h2>{title}</h2><p class="catalogue-summary">{summary}</p>'
+            '<div class="catalogue-card-footer">'
+            f'<span class="catalogue-badge">{label}</span>'
+            f'<p class="catalogue-details" id="{details_id}" hidden>{access_explanation}</p>'
+            f'<a href="{route}" aria-label="Open app — {title}">Open app</a>'
+            "</div></li>"
+        )
+    stylesheet = ""
+    if stylesheet_path is not None:
+        stylesheet = f'<link rel="stylesheet" href="{html.escape(stylesheet_path)}">'
+    script = ""
+    if script_path is not None and entries:
+        script = f'<script type="module" src="{html.escape(script_path)}"></script>'
+    context_label = ""
+    if deployment_context_label is not None:
+        context_label = (
+            '<span class="site-deployment-context">'
+            f'{html.escape(deployment_context_label)}</span>'
+        )
+    count = len(entries)
+    count_text = ""
+    if count:
+        count_label = "1 listed application" if count == 1 else f"{count} listed applications"
+        count_text = f'<p class="catalogue-count">{count_label}</p>'
+        catalogue = f'<ul class="catalogue-grid" role="list">{"".join(entries)}</ul>'
+    else:
+        catalogue = '<p class="catalogue-empty">No applications are listed.</p>'
     return (
-        '<!doctype html><html><head><meta charset="utf-8">'
-        "<title>Comfforts Apps</title></head><body><main>"
-        f"<h1>Applications</h1><ul>{''.join(entries)}</ul>"
-        "</main></body></html>\n"
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f"<title>Comfforts Apps</title>{stylesheet}{script}</head><body>"
+        '<header class="site-header"><div class="catalogue-container site-brand">'
+        '<div class="site-identity"><span class="site-mark" aria-hidden="true"></span>'
+        f'<span>Comfforts Apps</span></div>{context_label}</div></header>'
+        '<main class="catalogue-container catalogue-main">'
+        '<div class="catalogue-heading"><h1>Applications</h1>'
+        f"{count_text}</div>{catalogue}</main></body></html>\n"
     ).encode("utf-8")

@@ -99,13 +99,14 @@ class DeploymentCheckResult:
 
 @dataclass(frozen=True, slots=True)
 class StageContext:
-    """Exact approved scope supplied to one injected stage execution."""
+    """Exact stage inputs, including reviewed or prospective deployment source."""
 
     environment: str
     source_revision: str
     specification_digest: str
     stage: Mapping[str, object]
     inputs: tuple[tuple[str, str], ...]
+    source_authority: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

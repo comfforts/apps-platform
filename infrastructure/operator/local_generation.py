@@ -35,7 +35,7 @@ class ProviderGenerationActivation:
 
 @dataclass(frozen=True, slots=True)
 class ProviderGenerationBinding:
-    """Exact active provider revision and immutable configuration binding."""
+    """Exact provider revision, immutable generation, and its deployed source context."""
 
     environment: str
     revision_name: str
@@ -46,6 +46,7 @@ class ProviderGenerationBinding:
     content_digest: str
     object_name: str
     object_generation: int
+    source_authority: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -4,12 +4,12 @@ Use this runbook to deploy, inspect, qualify, and remove one App Platform enviro
 environment is one isolated staging or production deployment with its own hostname, cloud project,
 state, identity, OAuth client, DNS and TLS resources, application registrations, and evidence.
 
-> **Current staging boundary:** Integration-branch revision
-> `efd0d009490821e7d15bab067d32e6431068c493` passed platform/fixture candidate qualification through
-> `platform-qualify` and separate `fixture-qualify`. Main revision
-> `366c7bfe4a126869a867498acc282da834958ec1` passed platform/fixture release qualification through
-> the same commands. The [live-application staging closeout](../plans/work-items/M9-W12_real_application_staging_adoption.md#staging-closeout-record)
-> records the accepted staging releases. Live-application rollback and restoration, platform
+> **Verified staging release:** Main revision `934b2d8416b9d8a4519d14b48067acf0c89d706a`
+> passed Accepted Source platform and separate multi-attachment fixture qualification at
+> generation 37. The [AP-BL-009 closeout](../plans/work-items/AP-BL-009_artifact_registry_retention.md#staging-closeout)
+> records both staging retention previews. The
+> [live-application staging closeout](../plans/work-items/M9-W12_real_application_staging_adoption.md#staging-closeout-record)
+> records the application release evidence. Live-application rollback and restoration, platform
 > destruction and recovery, and read-only production readiness have separate approvals.
 
 | Environment | Intended hostname | Current operating boundary |

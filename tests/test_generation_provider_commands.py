@@ -73,8 +73,11 @@ class FakeGcloud:
     object_created: bool = False
     revision_created: bool = False
     active: bool = False
+    current_revision_name: str | None = None
     corrupt_revision: bool = False
     active_source_revision: str = SOURCE_REVISION
+    initial_source_authority: str | None = None
+    candidate_source_authority: str | None = None
     active_image_digest: str = "d" * 64
     service_template_image_digest: str = "d" * 64
     candidate_environment: dict[str, str] | None = None
@@ -119,6 +122,7 @@ class FakeGcloud:
         )
         digest = "sha256:" + ("f" * 64) if self.corrupt_revision else GENERATION_DIGEST
         environment = {
+            "APP_PLATFORM_ENVIRONMENT": "staging",
             "APP_PLATFORM_CONFIGURATION_BUCKET": BUCKET,
             "APP_PLATFORM_CONFIGURATION_CONTENT_DIGEST": CONTENT_DIGEST,
             "APP_PLATFORM_CONFIGURATION_OBJECT": object_name,
@@ -141,10 +145,14 @@ class FakeGcloud:
                 self.active_source_revision
             )
             image_digest = self.active_image_digest
+            if self.initial_source_authority is not None:
+                environment["APP_PLATFORM_SOURCE_AUTHORITY"] = self.initial_source_authority
         elif self.candidate_environment is not None:
             environment = dict(self.candidate_environment)
             image_digest = self.candidate_image or image_digest
             service_account = self.candidate_service_account or service_account
+        elif self.candidate_source_authority is not None:
+            environment["APP_PLATFORM_SOURCE_AUTHORITY"] = self.candidate_source_authority
         return _canonical(
             {
                 "metadata": {"name": revision_name},
@@ -182,11 +190,10 @@ class FakeGcloud:
         if arguments[:2] == ("storage", "cat"):
             return ProviderCommandResult(0, self.compiled, b"")
         if arguments[:3] == ("run", "services", "describe"):
-            traffic = (
-                [{"revisionName": self.revision_name, "percent": 100}]
-                if self.active
-                else [{"revisionName": f"{SERVICE}-initial", "percent": 100}]
+            revision_name = self.current_revision_name or (
+                self.revision_name if self.active else f"{SERVICE}-initial"
             )
+            traffic = [{"revisionName": revision_name, "percent": 100}]
             return ProviderCommandResult(0, self._service(traffic), b"")
         if arguments[:3] == ("run", "revisions", "describe"):
             revision_name = arguments[3]
@@ -235,6 +242,10 @@ class FakeGcloud:
             return ProviderCommandResult(0, b"{}", b"")
         if arguments[:3] == ("run", "services", "update-traffic"):
             self.active = True
+            assignment = next(
+                item for item in arguments if item.startswith("--to-revisions=")
+            )
+            self.current_revision_name = assignment.split("=")[1]
             return ProviderCommandResult(0, b"{}", b"")
         return ProviderCommandResult(2, b"", b"unexpected: secret-token")
 
@@ -375,6 +386,8 @@ class GenerationProviderCommandsTest(unittest.TestCase):
         self.assertNotIn("GOOGLE_APPLICATION_CREDENTIALS", dict(upload.environment))
 
     def test_stage_preserves_active_runtime_instead_of_staged_service_template(self) -> None:
+        """Use the active revision's exact image, identity, and deployment context."""
+
         compiled = _canonical(proposal().compiled_configuration)
         active_source = "e" * 40
         active_image = "a" * 64
@@ -382,6 +395,7 @@ class GenerationProviderCommandsTest(unittest.TestCase):
             fake = FakeGcloud(
                 compiled,
                 active_source_revision=active_source,
+                initial_source_authority="accepted",
                 active_image_digest=active_image,
                 service_template_image_digest="d" * 64,
             )
@@ -411,7 +425,55 @@ class GenerationProviderCommandsTest(unittest.TestCase):
             f"APP_PLATFORM_SOURCE_REVISION={active_source}",
             bindings,
         )
+        self.assertIn("APP_PLATFORM_ENVIRONMENT=staging", bindings)
+        self.assertIn("APP_PLATFORM_SOURCE_AUTHORITY=accepted", bindings)
         self.assertNotIn("--update-env-vars=", " ".join(mutation.argv))
+
+    def test_registration_refuses_existing_revision_with_conflicting_context(self) -> None:
+        """Reject a staged revision whose source authority differs from the active edge."""
+
+        compiled = _canonical(proposal().compiled_configuration)
+        with tempfile.TemporaryDirectory() as directory:
+            fake = FakeGcloud(
+                compiled,
+                object_created=True,
+                revision_created=True,
+                initial_source_authority="accepted",
+                candidate_source_authority="candidate",
+            )
+            provider = self._provider(directory, fake)
+            with self.assertRaisesRegex(
+                GenerationProviderError, "GENERATION_REVISION_BINDING_MISMATCH"
+            ):
+                provider.stage(proposal(), compiled)
+
+    def test_rollback_uses_the_context_of_the_exact_retained_revision(self) -> None:
+        """Restore either an accepted context or an unlabelled staging predecessor."""
+
+        compiled = _canonical(proposal().compiled_configuration)
+        for authority in ("accepted", None):
+            with self.subTest(predecessor_source_authority=authority):
+                with tempfile.TemporaryDirectory() as directory:
+                    fake = FakeGcloud(
+                        compiled,
+                        revision_created=True,
+                        active=True,
+                        initial_source_authority=authority,
+                        candidate_source_authority="candidate",
+                    )
+                    provider = self._provider(directory, fake)
+                    predecessor = f"{SERVICE}-initial"
+
+                    self.assertEqual(provider.read_active_binding("staging").source_authority, "candidate")
+                    provider.activate("staging", predecessor, GENERATION_DIGEST, "rollback")
+                    restored = provider.read_active_binding("staging")
+
+                    self.assertEqual(restored.revision_name, predecessor)
+                    self.assertEqual(restored.source_authority, authority)
+                    self.assertFalse(any(
+                        request.argv[1:4] == ("run", "services", "update")
+                        for request in fake.requests
+                    ))
 
     def test_stage_resumes_only_when_existing_object_and_revision_match(self) -> None:
         compiled = _canonical(proposal().compiled_configuration)

@@ -66,7 +66,9 @@ Public and authenticated Version 2 routes do not consult the member directory.
 
 | Path | Behavior |
 | --- | --- |
-| `/` | Render the active application catalogue from the bound generation. |
+| `/` | Render the active application catalogue as server-rendered cards from the bound generation. |
+| `/_platform/catalogue/<content-digest>.css` | Serve the packaged catalogue stylesheet at its exact content-versioned path. |
+| `/_platform/catalogue/<content-digest>.js` | Serve the packaged card interaction at its exact content-versioned path. |
 | `/_platform/login` | Start a bounded Google OIDC authorization-code flow with PKCE. |
 | `/_platform/auth/callback` | Validate the callback and create an opaque server-side Platform Session. |
 | `/_platform/logout` | Delete the current Platform Session and clear its cookie. |
@@ -77,6 +79,26 @@ Public and authenticated Version 2 routes do not consult the member directory.
 
 Unknown reserved paths return `404`. Suspended and retired application routes retain their route
 reservation but return their lifecycle-specific closed response instead of reaching an attachment.
+
+The catalogue lists active applications from the generation's public projection. Cards display
+their name, summary, Admission Mode label, and one canonical **Open app** link. The stylesheet
+uses six columns at widths of `64rem` and above and three below. With the script loaded, a
+details button opens one card at a time. Its panel explains the app's Admission Mode. The
+expanded card spans three columns on desktop with content-driven height and spans two columns
+and two rows on mobile. Escape or the active button collapses the card and returns focus to
+that button. The script operates on the existing markup without requesting catalogue data.
+
+The edge reads the two packaged files once at startup and serves each for GET and HEAD at
+the URL versioned by its SHA-256 content digest. Missing assets leave the catalogue's text and
+links in the HTML. The details buttons remain hidden until the script attaches their controls.
+The HTML uses `Cache-Control: no-store` and a Content Security Policy that allows same-origin
+styles and scripts and blocks base URLs and framing. Both assets are included by the Cloud
+Build source allowlist and the image's existing `COPY edge`.
+
+The catalogue header shows the fixed deployment-context label from the validated live revision.
+Staging distinguishes Candidate Source and Accepted Source, and production accepts only
+Accepted Source. The label remains text in the header for an empty or unstyled catalogue.
+Admission and routing continue to use the bound Registration Generation.
 
 ## Admission and identity delivery
 
@@ -183,7 +205,8 @@ value stops startup with a constant safe error code:
 | Environment variable | Binding |
 | --- | --- |
 | `APP_PLATFORM_SOURCE_REVISION` | Exact repository revision represented by the runtime image. |
-| `APP_PLATFORM_ENVIRONMENT` | Platform environment used to scope member references and runtime state. |
+| `APP_PLATFORM_SOURCE_AUTHORITY` | Exact `candidate` or `accepted` authority from the reviewed deployment. |
+| `APP_PLATFORM_ENVIRONMENT` | Platform environment used to scope member references and runtime state and validate the deployment context. |
 | `APP_PLATFORM_PROJECT_ID` / `APP_PLATFORM_PROJECT_NUMBER` | Exact platform provider project identity. |
 | `APP_PLATFORM_REGION` | Runtime, KMS, and attachment region. |
 | `APP_PLATFORM_ISSUER` | Exact HTTPS platform assertion issuer and external origin. |

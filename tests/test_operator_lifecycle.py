@@ -133,10 +133,14 @@ class FakeExecutor:
 class FakeChecker:
     scripted: list[StageCheck] = field(default_factory=list)
     calls: list[str] = field(default_factory=list)
+    contexts: list[StageContext] = field(default_factory=list)
 
     def check(self, context: StageContext) -> StageCheck:
+        """Record the requested stage and project its fake readback outputs."""
+
         stage_id = str(context.stage["stage_id"])
         self.calls.append(stage_id)
+        self.contexts.append(context)
         if self.scripted:
             return self.scripted.pop(0)
         return StageCheck(
@@ -238,6 +242,7 @@ class OperatorLifecycleTest(unittest.TestCase):
         checker: FakeChecker | None = None,
         check_blockers: tuple[str, ...] = (),
         active_source_reader: FakeActiveSourceReader | None = None,
+        source_authority: str = "accepted",
     ) -> tuple[LifecycleOperator, FakeTerminal]:
         selected_terminal = terminal or FakeTerminal([True])
         selected_blockers = (blocker,) if blocker else ()
@@ -276,6 +281,7 @@ class OperatorLifecycleTest(unittest.TestCase):
             LifecycleOperator(
                 adapters,
                 active_source_reader=active_source_reader,
+                source_authority=source_authority,
             ),
             selected_terminal,
         )
@@ -827,6 +833,52 @@ class OperatorLifecycleTest(unittest.TestCase):
                 "runtime-activation.active-runtime-binding",
             },
         )
+
+    def test_stage_context_carries_candidate_authority_from_deployment_specification(self) -> None:
+        """Keep the reviewed candidate authority even when the commit also matches main."""
+
+        executor = FakeExecutor()
+        checker = FakeChecker()
+        git = FakeGit()
+        branch = "feat/catalogue-context"
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(
+            git,
+            "inspect",
+            return_value=GitSnapshot(
+                repository="comfforts/apps-platform",
+                revision=git.revision,
+                branch=branch,
+                clean=True,
+                main_revision=git.revision,
+                origin_main_revision=git.revision,
+                upstream_branch=f"origin/{branch}",
+                upstream_revision=git.revision,
+                origin_main_ancestor=True,
+            ),
+        ):
+            operator, _ = self._operator(
+                Path(directory),
+                git=git,
+                executor=executor,
+                checker=checker,
+                source_authority="candidate",
+            )
+            self.assertEqual(operator.deploy_check("staging").outcome, "ready")
+            prepared = operator.prepare("staging")
+            assert prepared.specification_digest is not None
+            assert prepared.specification is not None
+            self.assertEqual(prepared.specification["source"]["authority"], "candidate")
+            self.assertEqual(
+                operator.execute("staging", prepared.specification_digest).outcome,
+                "succeeded",
+            )
+
+        for contexts in (checker.contexts, executor.contexts):
+            edge_context = next(
+                context for context in contexts if context.stage["stage_id"] == "shared-edge"
+            )
+            self.assertEqual(edge_context.source_revision, git.revision)
+            self.assertEqual(edge_context.source_authority, "candidate")
 
     def test_status_observes_distinct_checkout_operation_and_runtime_sources(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

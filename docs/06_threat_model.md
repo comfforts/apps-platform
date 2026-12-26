@@ -1,6 +1,6 @@
 # <u>App Platform threat model</u>
 
-Version 1.41 | Status: ADR-015 controls are implemented and Candidate-qualified by AP-M9-W10;
+Version 1.43 | Status: ADR-015 controls are implemented and Candidate-qualified by AP-M9-W10;
 AP-M9-W11 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 multi-attachment contract, every-target
 readback, atomic activation, all-fixture Version 3 compatibility, fourth-fixture repository controls,
@@ -242,6 +242,10 @@ or leak data through the root catalogue.
 small plain-text projection with no HTML, scripts, images, arbitrary links, attachments, allow-list
 members, or secrets. Renderers escape every value for its output context. Registration data never
 becomes an executable provider command.
+
+Derive the catalogue's deployment-context label from the reviewed runtime revision binding.
+Validate the environment, Source Authority, and issuer before rendering one of the fixed public
+labels. Keep operator and provider records out of the response.
 
 **Evidence:** `C` covers valid and invalid vectors, size limits, unknown fields, unsafe characters,
 and deterministic safe projection. `F` covers rendered catalogue behavior. `L` covers deployed
@@ -1039,7 +1043,7 @@ Mode, Identity Delivery, and audience at application scope. Allowing an attachme
 of them would create a new trust boundary and is unavailable without a later accepted decision,
 design, threat update, and evidence gate.
 
-## AP-BL-009 · Planned image-retention controls
+## AP-BL-009 · Staging image-retention controls
 
 Stale inventory, cross-project resolution, or incomplete revision and manifest coverage can make
 a required image appear eligible for removal. The
@@ -1066,8 +1070,10 @@ the prior process and outstanding provider operations have stopped before it cla
 The staging commands that change protected references hold the same lock through provider
 readback and private result publication. Provider writes that time out retain the lock for
 recovery. First-time platform bootstrap creates the lock bucket before foundation can alter
-either the registry posture or a protected runtime reference. Live contention and recovery
-remain part of AP-EVAL-BL-009 staging evidence.
+either the registry posture or a protected runtime reference. The
+[staging closeout](plans/work-items/AP-BL-009_artifact_registry_retention.md#staging-closeout)
+records live preview, successful cleanup, and verified tag restoration. Live contention and
+independent crash recovery remain separately approved evidence.
 
 The first approved cleanup pins the verified operator state directory in the shared lock.
 Later staging writers require the same history scope so a checkout with incomplete records

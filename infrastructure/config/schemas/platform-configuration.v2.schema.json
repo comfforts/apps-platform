@@ -189,6 +189,7 @@
         "tls_enabled"
       ],
       "properties": {
+        "source_authority": {"enum": ["accepted", "candidate"]},
         "edge_image_digest": {"$ref": "#/$defs/imageDigest"},
         "oauth_client_id": {
           "type": "string",

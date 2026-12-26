@@ -55,6 +55,7 @@ def _environment() -> dict[str, str]:
             "projects/comfforts-platform-non-prod/locations/us-west1/keyRings/"
             "app-platform/cryptoKeys/edge-signing/cryptoKeyVersions/1"
         ),
+        "APP_PLATFORM_SOURCE_AUTHORITY": "accepted",
         "APP_PLATFORM_SOURCE_REVISION": "a" * 40,
     }
 
@@ -110,6 +111,8 @@ class LiveRuntimeTest(unittest.TestCase):
         self.assertFalse(logger.propagate)
 
     def test_shared_edge_image_starts_only_the_live_factory_as_nonroot(self) -> None:
+        """Keep the image's startup, source allowlist, and packaged runtime bounded."""
+
         dockerfile = (
             PROJECT_ROOT / "infrastructure/images/shared-edge/Dockerfile"
         ).read_text(encoding="utf-8")
@@ -153,12 +156,14 @@ class LiveRuntimeTest(unittest.TestCase):
             "!contracts/validation.py",
             "!contracts/schemas/**",
             "!edge/*.py",
+            "!edge/catalogue.css",
+            "!edge/catalogue.js",
             "!infrastructure/__init__.py",
             "!infrastructure/member_directory.py",
             "!infrastructure/images/shared-edge/Dockerfile",
             "!infrastructure/images/shared-edge/cloudbuild.yaml",
         ):
-            self.assertIn(allowed, upload_allowlist)
+            self.assertIn(allowed, upload_allowlist.splitlines())
         for prohibited in (".platform-operator", ".git/", ".env", "credentials"):
             self.assertNotIn(f"!{prohibited}", upload_allowlist)
 
@@ -175,6 +180,48 @@ class LiveRuntimeTest(unittest.TestCase):
         self.assertEqual(runtime.source_revision, "a" * 40)
         self.assertEqual(runtime.environment, "staging")
         self.assertEqual(runtime.generation_digest, "sha256:" + "2" * 64)
+
+    def test_settings_accept_only_the_reviewed_deployment_contexts(self) -> None:
+        """Resolve the fixed label from both literals and verify the reviewed issuer."""
+
+        for environment, hostname, authority, label in (
+            ("staging", "apps-staging.comfforts.com", "candidate", "Staging — Testing Candidate"),
+            ("staging", "apps-staging.comfforts.com", "accepted", "Staging — Release Candidate"),
+            ("production", "apps.comfforts.com", "accepted", "Production"),
+        ):
+            with self.subTest(environment=environment, authority=authority):
+                settings = LiveRuntimeSettings.from_environment({
+                    **_environment(),
+                    "APP_PLATFORM_ENVIRONMENT": environment,
+                    "APP_PLATFORM_ISSUER": f"https://{hostname}/_platform",
+                    "APP_PLATFORM_SOURCE_AUTHORITY": authority,
+                })
+                self.assertEqual(settings.source_authority, authority)
+                self.assertEqual(settings.runtime_configuration().deployment_context_label, label)
+
+    def test_settings_reject_missing_unknown_or_conflicting_deployment_context(self) -> None:
+        """Fail before composition for an invalid pair or a mismatched hostname."""
+
+        production = {
+            **_environment(),
+            "APP_PLATFORM_ENVIRONMENT": "production",
+            "APP_PLATFORM_ISSUER": "https://apps.comfforts.com/_platform",
+        }
+        for case, environment in (
+            ("missing authority", {key: value for key, value in production.items()
+                                   if key != "APP_PLATFORM_SOURCE_AUTHORITY"}),
+            ("missing environment", {key: value for key, value in production.items()
+                                     if key != "APP_PLATFORM_ENVIRONMENT"}),
+            ("unknown authority", {**production, "APP_PLATFORM_SOURCE_AUTHORITY": "release"}),
+            ("unknown environment", {**production, "APP_PLATFORM_ENVIRONMENT": "preview"}),
+            ("production candidate", {**production, "APP_PLATFORM_SOURCE_AUTHORITY": "candidate"}),
+            ("staging on production hostname", {**production, "APP_PLATFORM_ENVIRONMENT": "staging"}),
+            ("production on staging hostname", {
+                **production, "APP_PLATFORM_ISSUER": _environment()["APP_PLATFORM_ISSUER"],
+            }),
+        ):
+            with self.subTest(case=case), self.assertRaises(LiveConfigurationError):
+                LiveRuntimeSettings.from_environment(environment)
 
     def test_settings_fail_closed_for_missing_or_cross_project_values(self) -> None:
         cases = []

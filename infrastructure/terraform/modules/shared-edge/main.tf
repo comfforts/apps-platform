@@ -83,6 +83,14 @@ resource "google_cloud_run_v2_service" "edge" {
         value = var.edge_configuration.environment
       }
 
+      dynamic "env" {
+        for_each = var.edge_configuration.source_authority == null ? [] : [var.edge_configuration.source_authority]
+        content {
+          name  = "APP_PLATFORM_SOURCE_AUTHORITY"
+          value = env.value
+        }
+      }
+
       env {
         name  = "APP_PLATFORM_PROJECT_NUMBER"
         value = var.edge_configuration.project_number

@@ -321,7 +321,6 @@ class LocalRetentionReview:
         *,
         subject: str,
         namespace: str,
-        require_image_evidence: bool = False,
         acknowledge: bool = True,
     ) -> RetentionPreview:
         """Review one deployment checkpoint and return its package preview."""
@@ -331,7 +330,7 @@ class LocalRetentionReview:
         except KeyboardInterrupt:
             raise OperatorInterrupted from None
         self.review_batch(
-            request, (RetentionReviewItem(result, subject, namespace),), require_image_evidence=require_image_evidence,
+            request, (RetentionReviewItem(result, subject, namespace),),
             acknowledge=acknowledge or not result.proposed_removals,
         )
         return result
@@ -367,7 +366,6 @@ class LocalRetentionReview:
 
     def review_batch(
         self, request: RetentionRequest, items: Sequence[RetentionReviewItem], *, acknowledge: bool = True,
-        require_image_evidence: bool = False,
     ) -> None:
         """Display all results and record the preview, with optional shared acknowledgement.
 
@@ -388,10 +386,7 @@ class LocalRetentionReview:
                     pass
             for item in items:
                 package_decision = "blocked" if item.preview.blocker else decision
-                self._record(
-                    request, item.preview, package_decision, item.namespace,
-                    require_image_evidence=require_image_evidence,
-                )
+                self._record(request, item.preview, package_decision, item.namespace)
         except KeyboardInterrupt:
             raise OperatorInterrupted from None
 
@@ -431,13 +426,10 @@ class LocalRetentionReview:
 
     def _record(
         self, request: RetentionRequest, preview: RetentionPreview, decision: str, namespace: str,
-        *, require_image_evidence: bool,
     ) -> None:
-        """Save content-addressed preview evidence and verify required fixture image results."""
+        """Save content-addressed preview evidence without authorizing publication or cleanup."""
 
         if preview.blocker == "RETENTION_REQUEST_INVALID":
-            if require_image_evidence:
-                raise ValueError("RETENTION_FIXTURE_IMAGE_EVIDENCE_INVALID")
             return
         current_digest = None
         if request.image_reference is not None:
@@ -445,15 +437,6 @@ class LocalRetentionReview:
                 current_digest = retention_image_digest(preview.package, request.image_reference)
             except ValueError:
                 pass
-        if require_image_evidence and (
-            current_digest is None
-            or request.source_authority not in {"accepted", "candidate"}
-            or not _SOURCE.fullmatch(request.source_revision or "")
-            or not _DIGEST.fullmatch(request.specification_digest or "")
-            or not request.application_id
-            or preview.blocker in {"RETENTION_SOURCE_TAG_MISMATCH", "RETENTION_REGISTRY_SCOPE_MISMATCH"}
-        ):
-            raise ValueError("RETENTION_FIXTURE_IMAGE_EVIDENCE_INVALID")
         evidence = {
             "environment": request.environment,
             "source_authority": request.source_authority,
@@ -485,9 +468,5 @@ class LocalRetentionReview:
         path = f"environments/{request.environment}/retention-previews/{namespace}/{digest}.v1.json"
         try:
             self._filesystem.write_state(path, payload, replace=False)
-            if require_image_evidence and self._filesystem.read_state(path) != payload:
-                raise ValueError("fixture image evidence readback mismatch")
-        except (OSError, ValueError) as error:
-            if require_image_evidence:
-                raise ValueError("RETENTION_FIXTURE_IMAGE_EVIDENCE_WRITE_FAILED") from error
+        except (OSError, ValueError):
             self._terminal.write("Retention preview evidence could not be recorded.")

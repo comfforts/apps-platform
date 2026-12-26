@@ -155,8 +155,9 @@ against the exact `fixture` package. The preview protects the latest private dep
 and current compiled handoff per fixture. It also protects source tags used by the active,
 reviewed predecessor, and pending registration generations and by current Accepted and Candidate
 qualification results. A required handoff, source tag, or attachment must resolve before removal
-proposals can be shown. Private fixture reviews live under
-`environments/staging/retention-previews/fixture/<application-id>/`.
+proposals can be shown. Verified image bindings live under
+`environments/staging/retention-previews/fixture/<application-id>/`. Preview results from
+deployment live in that directory's `reviews/` subdirectory.
 
 ## Operator execution flow
 
@@ -200,8 +201,9 @@ Reuse the existing private deployment evidence for both staging packages. For Sh
 the current progress and retained terminal snapshots with a verified `image-publish` result.
 For fixtures, use the exact post-publication image readback in existing fixture deployment
 review evidence. The fixture handoff request supplies the source revision and target. The
-fixture operator saves and rereads the existing review record before Terraform starts so the
-binding survives a later failure or interruption. Older images whose records lack a verified
+fixture operator saves and rereads the verified binding in the existing deployment evidence
+directory before collecting or displaying the retention preview. The binding survives a later
+failure or interruption in review or Terraform. Older images whose records lack a verified
 digest stay out of the batch.
 
 Cleanup compares fresh Artifact Registry inventory directly with the same protected deployment

@@ -9,12 +9,13 @@ import re
 
 from infrastructure.operator._interfaces import FilesystemAdapter
 from infrastructure.operator.artifact_retention import RegistryImage, RetainedDeploymentImage, retention_image_digest
-from infrastructure.operator.fixture_lifecycle import fixture_runtime_targets
+from infrastructure.operator.fixture_lifecycle import FixtureApplicationDeployRequest, fixture_runtime_targets
 
 
 _SOURCE = re.compile(r"[0-9a-f]{40}")
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 _INVALID_HISTORY = "RETENTION_SOURCE_BINDING_HISTORY_INVALID"
+_FIXTURE_APPLICATIONS = tuple(dict.fromkeys(target.application_id for target in fixture_runtime_targets()))
 
 
 class DeploymentImageBindings:
@@ -83,17 +84,66 @@ class DeploymentImageBindings:
         return None
 
 
-def read_fixture_image_bindings(filesystem: FilesystemAdapter, package: str) -> DeploymentImageBindings:
-    """Read verified image outputs already recorded by fixture deployment reviews.
+def record_fixture_image_binding(
+    filesystem: FilesystemAdapter, package: str, request: FixtureApplicationDeployRequest,
+    specification_digest: str,
+) -> None:
+    """Persist exact image readback from a fixture deployment before reviewing retention.
 
-    Standalone previews live outside the exact fixture application directories.
-    The binding history uses existing content-addressed deployment review evidence
-    and requires its exact staging package, application, source, and image fields.
+    The deployment supplies a verified immutable reference while holding its staging
+    lease. Reuse its existing private evidence directory and verify each write by
+    reading it back. Invalid evidence and history conflicts fail before any write.
+    """
+
+    if (
+        request.environment != "staging"
+        or request.application_id not in _FIXTURE_APPLICATIONS
+        or request.source_authority not in {"accepted", "candidate"}
+        or not _SOURCE.fullmatch(request.source_revision)
+        or request.image.source_revision != request.source_revision
+        or not _DIGEST.fullmatch(specification_digest)
+    ):
+        raise ValueError("RETENTION_FIXTURE_IMAGE_EVIDENCE_INVALID")
+    try:
+        digest = retention_image_digest(package, request.image.reference)
+    except ValueError as error:
+        raise ValueError("RETENTION_FIXTURE_IMAGE_EVIDENCE_INVALID") from error
+
+    evidence = {
+        "application_id": request.application_id,
+        "environment": request.environment,
+        "image_digest": digest,
+        "package": package,
+        "source_authority": request.source_authority,
+        "source_revision": request.source_revision,
+        "specification_digest": specification_digest,
+    }
+    payload = json.dumps(evidence, sort_keys=True, separators=(",", ":")).encode() + b"\n"
+    record_digest = hashlib.sha256(payload).hexdigest()
+    path = f"environments/staging/retention-previews/fixture/{request.application_id}/{record_digest}.v1.json"
+    try:
+        bindings = read_fixture_image_bindings(filesystem, package)
+    except OSError as error:
+        raise ValueError(_INVALID_HISTORY) from error
+    bindings.verify_publication(request.source_revision, request.image.reference)
+    try:
+        filesystem.write_state(path, payload, replace=False)
+        if filesystem.read_state(path) != payload:
+            raise ValueError("fixture image evidence readback mismatch")
+    except (OSError, ValueError) as error:
+        raise ValueError("RETENTION_FIXTURE_IMAGE_EVIDENCE_WRITE_FAILED") from error
+
+
+def read_fixture_image_bindings(filesystem: FilesystemAdapter, package: str) -> DeploymentImageBindings:
+    """Read verified image outputs recorded by current and earlier fixture deployments.
+
+    Read only direct content-addressed evidence in each fixture's directory.
+    Standalone previews and the per-deployment preview details cannot supply a
+    binding. Earlier combined deployment records remain valid history.
     """
 
     records = []
-    applications = dict.fromkeys(target.application_id for target in fixture_runtime_targets())
-    for application in applications:
+    for application in _FIXTURE_APPLICATIONS:
         directory = f"environments/staging/retention-previews/fixture/{application}"
         for path in filesystem.list_state(directory, suffix=".v1.json"):
             payload = filesystem.read_state(path)

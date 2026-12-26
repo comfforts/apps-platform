@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from contracts.lifecycle import canonical_lifecycle_bytes, lifecycle_digest
+from infrastructure.operator._interfaces import OperatorInterrupted
 from infrastructure.operator.artifact_registry import ArtifactRegistryInventory
 from infrastructure.operator.artifact_retention import ImageCleanupResult, ProtectionReason, RegistryImage, RetentionRequest
 from infrastructure.operator.cloud_run_retention import RetentionRevision, RetentionService, RetentionTraffic
@@ -343,14 +344,18 @@ class LocalFixtureArtifactRetentionTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             state = _State(directory)
             state.publish_generation(1, ())
-            state.review.review(_request(1), _digest(99))
-            files = tuple(Path(directory).glob("environments/staging/retention-previews/fixture/fixture-public/*.json"))
+            request = _request(1)
+            state.review.review(request, _digest(99))
+            root = Path(directory) / "environments/staging/retention-previews/fixture/fixture-public"
+            files = tuple(root.glob("*.json"))
             self.assertEqual(len(files), 1)
             recorded = json.loads(files[0].read_bytes())
             self.assertEqual(recorded["source_authority"], "candidate")
             self.assertEqual(recorded["application_id"], "fixture-public")
-            self.assertEqual(recorded["decision"], "skipped")
+            self.assertEqual(recorded["source_revision"], request.source_revision)
             self.assertEqual(recorded["specification_digest"], _digest(99))
+            review = json.loads(next((root / "reviews").glob("*.json")).read_bytes())
+            self.assertEqual(review["decision"], "skipped")
             self.assertEqual(state.terminal.prompts, [""])
 
     def test_fixture_preview_reads_preserved_publication_and_keeps_unbound_images(self) -> None:
@@ -375,6 +380,20 @@ class LocalFixtureArtifactRetentionTests(unittest.TestCase):
             path = next(Path(directory).glob("environments/staging/retention-previews/fixture/fixture-public/*.json"))
             path.write_bytes(path.read_bytes() + b" ")
             self.assertEqual(state.review.preview_package("staging").blocker, "RETENTION_SOURCE_BINDING_HISTORY_INVALID")
+
+    def test_fixture_binding_survives_interruption_before_the_preview(self) -> None:
+        """Preserve a verified source even when the deployment cannot review retention."""
+
+        with TemporaryDirectory() as directory:
+            state = _State(directory, use_deployment_bindings=True)
+            request = _request(1)
+            with patch.object(state.review, "preview", side_effect=KeyboardInterrupt):
+                with self.assertRaises(OperatorInterrupted):
+                    state.review.review(request, _digest(99))
+            bindings = state.read_bindings()
+            bindings.verify_publication(request.source_revision, request.image.reference)
+            with self.assertRaisesRegex(ValueError, "^IMAGE_SOURCE_BINDING_TAG_MISSING$"):
+                bindings.verify_publication(request.source_revision, None)
 
     def test_required_fixture_image_evidence_fails_closed_before_apply(self) -> None:
         """Return a fixture blocker if the existing deployment evidence cannot be saved."""

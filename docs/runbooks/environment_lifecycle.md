@@ -471,12 +471,13 @@ permanent retirement; it cannot be reversed.
 
 ## Deploy the staging fixtures
 
-Staging `fixture-deploy` reviews the dedicated `fixture` package after image verification and
-before Terraform planning. It checks all five attachment services,
+Staging `fixture-deploy` saves and rereads its verified source revision and exact image digest
+before reviewing the dedicated `fixture` package or planning Terraform. It checks all five attachment services,
 including `web` and `api`, and keeps the source tags required by retained handoffs, qualification,
 and reviewed recovery. For an eligible batch, the same typed cleanup approvals apply. Press
-Enter to decline. Fixture Terraform waits if the registry still needs recovery. Review records are
-private under `environments/staging/retention-previews/fixture/<application-id>/`. See the
+Enter to decline. Fixture Terraform waits if the registry still needs recovery. Bindings are
+private under `environments/staging/retention-previews/fixture/<application-id>/`, alongside the
+`reviews/` subdirectory for preview results. See the
 [AP-BL-009 fixture slice](../plans/work-items/AP-BL-009_artifact_registry_retention.md#ordered-slices).
 
 The synthetic fixtures exercise the same bundle and registration path as real applications:

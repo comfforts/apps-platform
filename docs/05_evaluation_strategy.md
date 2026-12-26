@@ -2061,7 +2061,8 @@ with the proposed image. Verify that each affected image is retained while other
 images can fill the batch. Confirm that publishing consults the same records after a deletion
 and rejects a different digest. Exercise a known tag whose registry entry is absent, a matching
 existing tag, first publication, and an unexpectedly mutable repository. Verify that fixture
-deployment saves and rereads the exact image evidence before Terraform.
+deployment saves and rereads the exact image evidence before collecting retention preview data
+or running Terraform. An interruption before the preview must leave that binding readable.
 
 Repository checks exercise a shared backend generation across both packages, rejecting
 concurrent acquisition, stale approval, and writes by a superseded holder. Test independent

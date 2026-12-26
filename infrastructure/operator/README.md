@@ -51,7 +51,8 @@ Both staging previews compare registry inventory with existing deployment record
 excess images with missing or conflicting source bindings. The publishers verify immutable
 registry inventory before building and reject a conflicting source tag or an absent tag with
 a prior binding. Shared Edge reads its closed publication stage. Fixture deployment saves its
-verified image in the existing private review evidence before Terraform.
+verified binding in the existing private fixture evidence directory before collecting a preview
+or running Terraform. It keeps the fixture preview results in the `reviews/` subdirectory.
 
 Both publishers acquire a generation-checked lock in the staging Platform State bucket. The
 staging commands that change protected references hold the same lease through readback and

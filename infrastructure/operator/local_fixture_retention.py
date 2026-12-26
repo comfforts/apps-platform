@@ -20,7 +20,7 @@ from infrastructure.operator.artifact_retention import (
     retention_image_digest,
 )
 from infrastructure.operator.deployment_provider import FixtureRuntimeReadback, GcloudDeploymentProvider
-from infrastructure.operator.deployment_image_bindings import DeploymentImageBindings
+from infrastructure.operator.deployment_image_bindings import DeploymentImageBindings, record_fixture_image_binding
 from infrastructure.operator.fixture_lifecycle import FixtureApplicationDeployRequest, FixtureCommandError, fixture_runtime_targets
 from infrastructure.operator.fixture_qualification import FixtureQualificationTarget
 from infrastructure.operator.integration import ApplicationProjectConnection, ApplicationProjectConnectionReader
@@ -413,8 +413,14 @@ class LocalFixtureArtifactRetention:
             return blocked_retention_preview(package, error)
 
     def review(self, request: FixtureApplicationDeployRequest, specification_digest: str) -> None:
-        """Persist fixture image evidence, then offer the approved cleanup before Terraform."""
+        """Record verified image readback, then review and optionally clean up before Terraform."""
 
+        package = self._provider.fixture_image_package
+        namespace = f"fixture/{request.application_id}"
+        try:
+            record_fixture_image_binding(self._filesystem, package, request, specification_digest)
+        except ValueError as error:
+            raise FixtureCommandError(str(error)) from error
         review = RetentionRequest(
             request.environment, request.source_authority, request.source_revision,
             specification_digest, request.image.reference, request.application_id,
@@ -422,17 +428,18 @@ class LocalFixtureArtifactRetention:
         def read_preview() -> RetentionPreview:
             return self.preview(request)
 
-        try:
-            preview = self._reviewer.review(
-                review, read_preview, subject="Fixture suite", acknowledge=self._cleanup is None,
-                namespace=f"fixture/{request.application_id}", require_image_evidence=True,
-            )
-        except ValueError as error:
-            raise FixtureCommandError(str(error)) from error
+        preview = self._reviewer.review(
+            review, read_preview, subject="Fixture suite", acknowledge=self._cleanup is None,
+            namespace=f"{namespace}/reviews",
+        )
+        if preview.blocker in {
+            "RETENTION_REQUEST_INVALID", "RETENTION_SOURCE_TAG_MISMATCH", "RETENTION_REGISTRY_SCOPE_MISMATCH",
+        }:
+            raise FixtureCommandError("RETENTION_FIXTURE_IMAGE_EVIDENCE_INVALID")
         if self._cleanup is not None and not preview.blocker and preview.proposed_removals:
             result = self._reviewer.execute_cleanup(
-                review, RetentionReviewItem(preview, "Fixture suite", f"fixture/{request.application_id}"),
-                self._cleanup(read_preview), self._provider.fixture_image_package,
+                review, RetentionReviewItem(preview, "Fixture suite", namespace),
+                self._cleanup(read_preview), package,
             ).cleanup
             if result is not None and result.recovery_required:
                 raise FixtureCommandError(result.blocker or "RETENTION_CLEANUP_RESTORATION_PENDING")

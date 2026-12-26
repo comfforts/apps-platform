@@ -1,6 +1,6 @@
 # <u>App Platform evaluation strategy</u>
 
-Version 0.48 | Status: AP-M9-W10 Version 2 Candidate Source qualification complete; AP-M9-W11
+Version 0.49 | Status: AP-M9-W10 Version 2 Candidate Source qualification complete; AP-M9-W11
 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 Version 3 contract validation and atomic
 multi-target operator projection plus the fourth fixture application and separate qualifier are
@@ -2059,12 +2059,16 @@ and rejects a different digest. Exercise a known tag whose registry entry is abs
 existing tag, first publication, and an unexpectedly mutable repository. Verify that fixture
 deployment saves and rereads the exact image evidence before Terraform.
 
-Before live cleanup, verify that the shared guard blocks publication and protected-reference
-changes during the window and while restoration is pending. Demonstrate independent crash
-recovery after a partial batch. Verify that recovery restores only the starting tag immutability
-setting and that deleted digests and tags remain absent. Any later deletion requires fresh
-review and HO approval. Repository checks with injected providers do not establish these
-live properties.
+Repository checks exercise a shared backend generation across both packages, rejecting
+concurrent acquisition, stale approval, and writes by a superseded holder. Test independent
+settings-only recovery with no approval, a lost restore response, and failed restore readback.
+Verify that abandoned publication recovery releases the verified lock without writing settings.
+
+Before live cleanup, verify the staging bucket and repository permissions and that the shared
+guard blocks publication and protected-reference changes during the window and while restoration
+is pending. Demonstrate independent crash recovery after a partial batch. Verify that recovery
+restores only the starting tag immutability setting and that deleted digests and tags remain
+absent. Any later deletion requires fresh review and HO approval.
 
 After the implementation merges and the owner approves the staging journeys, verify each
 registry after publication or reuse and exact digest readback. Record the deployment and source

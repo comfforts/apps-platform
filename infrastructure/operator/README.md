@@ -53,6 +53,12 @@ registry inventory before building and reject a conflicting source tag or an abs
 a prior binding. Shared Edge reads its closed publication stage. Fixture deployment saves its
 verified image in the existing private review evidence before Terraform.
 
+Both publishers acquire a generation-checked lock in the staging Platform State bucket. The
+guarded cleanup backend can record a restoration obligation on the same lock.
+`platform-image-retention-recover` uses a fresh verified session and generation-bound typed
+approval to restore immutable tags for an abandoned operation. It exposes no image deletion
+interface.
+
 The standalone composition can exercise `retention_cleanup.py` with an injected guarded
 backend. It asks for typed approval for the exact batch and, for an immutable repository, a
 separate temporary-disable approval. It rechecks protections and source bindings before

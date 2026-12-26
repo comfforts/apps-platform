@@ -1,6 +1,6 @@
 # <u>App Platform threat model</u>
 
-Version 1.38 | Status: ADR-015 controls are implemented and Candidate-qualified by AP-M9-W10;
+Version 1.39 | Status: ADR-015 controls are implemented and Candidate-qualified by AP-M9-W10;
 AP-M9-W11 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 multi-attachment contract, every-target
 readback, atomic activation, all-fixture Version 3 compatibility, fourth-fixture repository controls,
@@ -1058,6 +1058,12 @@ Serialize the approved batch with concurrent publication and protection changes,
 restoration obligation before the toggle, and block further work until readback verifies the
 starting setting is restored. Independent crash recovery is scoped to that setting. Images and
 tags already deleted stay deleted. Production retains immutable tags.
+
+The shared lock uses the private staging Platform State bucket and conditional object
+generations. A stale confirmation or a lost lock cannot authorize a new write. Lock ownership
+does not expire by time. The independent recovery command requires the operator to confirm that
+the prior process and outstanding provider operations have stopped before it claims the lock.
+Live cleanup also requires protected-reference writers to participate in the same lock.
 
 ## <u>Remaining implementation and security decisions</u>
 

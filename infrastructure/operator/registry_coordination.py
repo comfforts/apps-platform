@@ -1,0 +1,219 @@
+"""Coordinate staging image operations and recover an abandoned tag setting."""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
+import re
+from typing import Iterator, Protocol
+from uuid import uuid4
+
+from infrastructure.operator._interfaces import OperatorInterrupted, OperatorTerminal
+
+
+_OPERATIONS = frozenset({"publish", "protected-change", "cleanup"})
+
+
+class RegistryCoordinationError(RuntimeError):
+    """Carry a stable coordination blocker without provider or operator data."""
+
+
+@dataclass(frozen=True)
+class RegistryLock:
+    """The shared staging lock and its optional duty to re-enable immutable tags."""
+
+    owner: str | None = None
+    operation: str | None = None
+    package: str | None = None
+    restore_immutability: bool = False
+
+
+@dataclass(frozen=True)
+class LockSnapshot:
+    """One provider generation of the lock. Generation zero is an absent object."""
+
+    generation: int
+    lock: RegistryLock
+
+
+class RegistryLockStore(Protocol):
+    """Provide a shared authoritative read and an atomic conditional replacement."""
+
+    def read(self) -> LockSnapshot:
+        """Read the closed staging record or raise a coordination error."""
+
+    def replace(self, generation: int, lock: RegistryLock) -> LockSnapshot:
+        """Replace only the expected generation and return the new generation."""
+
+
+class RegistryRecoverySettings(Protocol):
+    """Expose only repository tag-setting readback and restoration."""
+
+    def read_immutability(self, package: str) -> bool:
+        """Read the verified staging package's repository setting."""
+
+    def enable_immutability(self, package: str) -> None:
+        """Restore immutable tags for the verified staging package."""
+
+
+@dataclass(frozen=True)
+class RegistryRecoveryResult:
+    """The scoped outcome of a read-only, declined, or approved recovery."""
+
+    outcome: str
+    package: str | None = None
+    blocker: str | None = None
+    immutable_tags: bool | None = None
+
+
+class RegistryLease:
+    """Hold one generation-fenced staging lock until safe release."""
+
+    def __init__(self, store: RegistryLockStore, snapshot: LockSnapshot) -> None:
+        """Bind the acquired lock generation and default to release after ordinary errors."""
+
+        self._store = store
+        self._snapshot = snapshot
+        self._keep_on_failure = False
+
+    def require_owner(self) -> None:
+        """Verify ownership immediately before a provider side effect."""
+
+        if self._store.read() != self._snapshot:
+            raise RegistryCoordinationError("RETENTION_LOCK_OWNERSHIP_LOST")
+
+    def keep_on_failure(self) -> None:
+        """Leave an uncertain provider operation for independently confirmed recovery."""
+
+        self._keep_on_failure = True
+
+    def require_restoration(self) -> None:
+        """Verify that recovery is armed and the caller still owns the shared lock."""
+
+        if not self._snapshot.lock.restore_immutability:
+            raise RegistryCoordinationError("RETENTION_LOCK_RECOVERY_STATE_INVALID")
+        self.require_owner()
+
+    def arm_restoration(self) -> None:
+        """Persist the obligation under the held cleanup lock before disabling immutability."""
+
+        lock = self._snapshot.lock
+        if lock.operation != "cleanup" or lock.package is None or lock.restore_immutability:
+            raise RegistryCoordinationError("RETENTION_LOCK_RECOVERY_STATE_INVALID")
+        self.keep_on_failure()
+        self._snapshot = self._store.replace(self._snapshot.generation, replace(lock, restore_immutability=True))
+
+    def finish_restoration(self, observed: bool) -> None:
+        """Clear the obligation only after an authoritative immutable setting readback."""
+
+        lock = self._snapshot.lock
+        if observed is not True or not lock.restore_immutability:
+            raise RegistryCoordinationError("RETENTION_LOCK_RESTORATION_UNVERIFIED")
+        self._snapshot = self._store.replace(self._snapshot.generation, replace(lock, restore_immutability=False))
+        self._keep_on_failure = False
+
+    def release(self, *, failed: bool = False) -> None:
+        """Release only this lock generation when no recovery obligation remains."""
+
+        if self._snapshot.lock.restore_immutability or (failed and self._keep_on_failure):
+            return
+        self._snapshot = self._store.replace(self._snapshot.generation, RegistryLock())
+
+
+class StagingRegistryCoordinator:
+    """Serialize both staging registries through one non-expiring lock."""
+
+    def __init__(self, store: RegistryLockStore, packages: tuple[str, str]) -> None:
+        """Use the fixed platform package and the verified fixture package as the closed scope."""
+
+        self._store = store
+        self._packages = frozenset(packages)
+
+    def _read(self) -> LockSnapshot:
+        """Fail closed on a malformed record or one outside the two staging packages."""
+
+        snapshot = self._store.read()
+        if type(snapshot.generation) is not int or snapshot.generation < 0:
+            raise RegistryCoordinationError("RETENTION_LOCK_RECORD_INVALID")
+        lock = snapshot.lock
+        valid = lock == RegistryLock() or (
+            snapshot.generation > 0
+            and isinstance(lock.owner, str)
+            and re.fullmatch(r"[0-9a-f]{32}", lock.owner) is not None
+            and lock.operation in _OPERATIONS | {"recover"}
+            and lock.package in self._packages
+            and type(lock.restore_immutability) is bool
+            and (not lock.restore_immutability or lock.operation in {"cleanup", "recover"})
+        )
+        if not valid:
+            raise RegistryCoordinationError("RETENTION_LOCK_RECORD_INVALID")
+        return snapshot
+
+    @contextmanager
+    def acquire(self, operation: str, package: str) -> Iterator[RegistryLease]:
+        """Acquire an idle lock, rejecting active work or pending restoration for either package."""
+
+        if package not in self._packages or operation not in _OPERATIONS:
+            raise RegistryCoordinationError("RETENTION_LOCK_SCOPE_INVALID")
+        current = self._read()
+        if current.lock.owner is not None:
+            code = "RETENTION_LOCK_RESTORATION_PENDING" if current.lock.restore_immutability else "RETENTION_LOCK_BUSY"
+            raise RegistryCoordinationError(code)
+        acquired = self._store.replace(current.generation, RegistryLock(uuid4().hex, operation, package))
+        lease = RegistryLease(self._store, acquired)
+        try:
+            yield lease
+        except BaseException:
+            lease.release(failed=True)
+            raise
+        else:
+            lease.release()
+
+    def recover(self, terminal: OperatorTerminal, settings: RegistryRecoverySettings) -> RegistryRecoveryResult:
+        """Recover a stopped operation with typed approval bound to the observed generation.
+
+        An operator verifies the previous client and any submitted provider work have
+        stopped before confirming. Recovery only enables immutable tags when an
+        obligation was recorded. It never opens a cleanup or publication session.
+        """
+
+        package = None
+        try:
+            current = self._read()
+            previous = current.lock
+            if previous.owner is None:
+                return RegistryRecoveryResult("idle")
+            package = previous.package
+            assert package is not None
+            approval = f"recover staging registry lock {current.generation}"
+            action = "Restore immutable tags and release" if previous.restore_immutability else "Release"
+            terminal.write(
+                f"{action} the abandoned {previous.operation} lock for {package}.\n"
+                "Verify the original operator and any submitted provider operations have stopped.\n"
+                f"Type {approval}"
+            )
+            try:
+                if not terminal.confirm_exact("", approval):
+                    return RegistryRecoveryResult("declined", package)
+            except EOFError:
+                return RegistryRecoveryResult("declined", package)
+            claimed = self._store.replace(current.generation, replace(previous, owner=uuid4().hex, operation="recover"))
+            lease = RegistryLease(self._store, claimed)
+            observed = None
+            if previous.restore_immutability:
+                lease.require_owner()
+                if settings.read_immutability(package) is not True:
+                    lease.require_owner()
+                    try:
+                        settings.enable_immutability(package)
+                    except RegistryCoordinationError:
+                        # A lost response may follow a successful update. Verify independently.
+                        pass
+                observed = settings.read_immutability(package)
+                lease.finish_restoration(observed)
+            lease.release()
+            return RegistryRecoveryResult("recovered", package, immutable_tags=observed)
+        except RegistryCoordinationError as error:
+            return RegistryRecoveryResult("blocked", package, str(error))
+        except (KeyboardInterrupt, OperatorInterrupted):
+            return RegistryRecoveryResult("blocked", package, "RETENTION_LOCK_RECOVERY_INTERRUPTED")

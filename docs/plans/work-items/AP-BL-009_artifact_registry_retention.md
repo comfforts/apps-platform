@@ -1,10 +1,10 @@
 # AP-BL-009 · Operator-reviewed image retention
 
-Version 0.16 | **Status: Next work item. Staging cleanup in repository development.** Shared Edge
+Version 0.17 | **Status: Next work item. Staging cleanup in repository development.** Shared Edge
 and fixture previews use deployment-history bindings. Both staging publishers guard source
-tags using existing deployment evidence and verified immutable registry inventory. The
-standalone cleanup sequence is exercised with a guarded provider fake. Live cleanup and
-staging evidence remain planned.
+tags using existing deployment evidence and verified immutable registry inventory. They share a
+staging lock with a separately approved recovery command. The cleanup sequence uses injected
+operations in repository tests. Live deletion and staging evidence remain planned.
 
 The owner selected `feat/artifact-registry-retention` for all AP-BL-009 implementation and
 documentation changes targeting `main`. Review the checkpoints in order on that branch and obtain
@@ -77,6 +77,7 @@ records agree that it has no deployment to protect.
 | `make platform-deploy ENVIRONMENT=staging SOURCE_AUTHORITY=<accepted-or-candidate>` | Implemented preview for `shared-edge` after image publication or verified reuse, before the next provider mutation. |
 | `make fixture-deploy ENVIRONMENT=staging SOURCE_AUTHORITY=<accepted-or-candidate> APPLICATION_ID=<fixture> INTEGRATION_BUNDLE=<path>` | Implemented preview for `fixture` after image readback, before planning the fixture's Application State. Use the command's normal fixture-project inputs. |
 | `make platform-image-retention ENVIRONMENT=staging` | Review both staging packages in one verified operator session. Set `RETENTION_PACKAGE=shared-edge` or `RETENTION_PACKAGE=fixture` to review one. |
+| `make platform-image-retention-recover ENVIRONMENT=staging` | Read the shared lock and request exact approval to recover an abandoned operation. Restore and verify immutable tags when the lock records a restoration obligation. |
 | `make platform-deploy-check ENVIRONMENT=staging` | Keep the existing readiness rehearsal. The preview hook belongs to the deploy path once a digest has been verified. |
 | `make operator-check` and `make check` | Run deterministic retention and operator-flow checks with injected readback fakes. |
 
@@ -91,6 +92,7 @@ exits with status 2 if either package is blocked. The rollout grants preview aut
 | `infrastructure/operator/artifact_retention.py` | Calculate one package preview from normalized registry inventory and protection facts. Own ranking, manifest closure, overflow, and classification. Keep this calculation deterministic. |
 | `infrastructure/operator/artifact_registry.py` | Read and normalize paginated Artifact Registry inventory and tag bindings. Verify repository ownership and policy around the read. |
 | `infrastructure/operator/deployment_image_bindings.py` | Validate existing fixture image evidence and index exact source-to-digest mappings from both Source Authorities. Apply the same binding checks to publication and removal proposals. |
+| `infrastructure/operator/registry_coordination.py` and `registry_lock_storage.py` | Serialize both staging publishers and the guarded cleanup backend through a generation-checked object in the Platform State bucket. Record a restoration obligation before a toggle and provide a settings-only recovery path. |
 | `infrastructure/operator/retention_cleanup.py` | Bind two typed approvals to the selected staging package and execute one exact batch under a guarded repository session. Verify deletion and restoration, and signal when restoration is pending. |
 | `infrastructure/operator/cloud_run_retention.py` | Verify exact staging service readback and normalize traffic, revision identity, and resolved digests. |
 | `infrastructure/operator/local_artifact_retention.py` | Coordinate the read-only provider and lifecycle reads, validate exact package and source bindings, check consistency, and display the result through the existing operator terminal. Keep provider response parsing and local record details behind this interface. |
@@ -224,6 +226,13 @@ enforced.
 
 ### Approved batch and recovery
 
+Use one shared lock for both registries under the reserved
+`operator/registry-retention/coordination.v1.json` object in the existing staging Platform State
+bucket. The backend verifies the bucket owner and privacy controls. Cloud Storage generation
+preconditions fence acquisition, journal updates, recovery claims, and release. A lock has no
+automatic expiry. Keep a lock after an uncertain build or setting update until a fresh operator
+session verifies and authorizes recovery. [Cloud Storage request preconditions](https://docs.cloud.google.com/storage/docs/request-preconditions)
+
 1. Read the selected repository's starting tag setting, exact image digests and tags, and current
    protection records. Filter out images with missing or conflicting bindings. Show the exact
    remaining batch for typed HO deletion approval. If the reviewed repository has immutable
@@ -249,6 +258,13 @@ enforced.
 5. Record the verified deletion outcome by digest and the final repository setting. After a
    crash, any further deletion starts with fresh inventory and fresh HO approval.
 
+The recovery command shows the affected package and requires typed confirmation tied to the
+record's observed generation. Before confirming, the HO verifies that the original operator
+process and any submitted Cloud Build or repository request have stopped. A changed record
+requires fresh approval. An abandoned publication can release its lock with no settings write.
+An abandoned cleanup with an armed obligation restores immutable tags, verifies the result, and
+then releases the lock. Recovery constructs no image deletion operations.
+
 ## Staging cleanup implementation slices
 
 The owner approved starting repository implementation for Shared Edge and fixture staging only.
@@ -258,13 +274,13 @@ deletion have their own external-operation gates.
 | Slice | Scope and verification |
 | --- | --- |
 | 1. Deployment-history bindings and guarded publication | Implemented in the repository. Both staging publishers and previews use verified deployment records. Publication requires immutable registry inventory and fails closed for conflicting bindings or a missing previously bound tag. Verify the common history and guard across all authorized publishers before enabling live cleanup under ADR-011. |
-| 2. Temporary tag setting and recovery | Repository sequence implemented against a guarded provider fake. The execution sequence arms recovery before toggling, verifies the disable and restore writes, and attempts restoration after failure or interruption. The shared guard, independent settings-only crash recovery, and live settings adapter are pending. |
+| 2. Shared lock and tag-setting recovery | Implemented in the repository. Both publishers use the Cloud Storage coordination lock. The cleanup backend uses the same lock and persists a recovery obligation with injected operations. The separate staging recovery command restores the recorded tag setting. Live verification of permissions and recovery remains pending. |
 | 3. HO-approved cleanup | The standalone execution sequence binds typed approval to the exact batch and requires a second approval to disable immutability. Deterministic checks cover both package selections, revalidation and source-binding checks, exact deletion readback, and deferring the next repository while restoration is pending. The live mutation adapter and post-publication execution hook are pending. |
 
 The live standalone and deployment commands continue to offer preview acknowledgement. Live
 cleanup requires the same protected history across all authorized publishing and cleanup
-sessions, a guard shared with operations that change protected references, and independently
-authorized recovery of the repository setting.
+sessions. Before arming live cleanup, enroll operations that change protected references in
+the same lock and validate recovery against the real staging registry permissions.
 Keep native registry cleanup in dry run and production tags immutable.
 
 ## Ordered slices

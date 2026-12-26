@@ -165,8 +165,10 @@ def _repository(
     resources: tuple[str, ...],
     labels: Mapping[str, str],
     require_cleanup_dry_run: bool,
-) -> str:
-    """Validate staging repository ownership and policy and return its update marker."""
+    *,
+    require_immutable: bool = True,
+) -> tuple[str, bool]:
+    """Validate staging repository ownership and return its update marker and tag setting."""
 
     repository = _get(client, resources[0], {})
     if repository.get("name") not in resources or repository.get("format") != "DOCKER":
@@ -176,18 +178,64 @@ def _repository(
         observed_labels.get(key) != value for key, value in labels.items()
     ):
         raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_OWNER_MISMATCH")
-    config = repository.get("dockerConfig")
+    config = repository.get("dockerConfig", {})
+    immutable = config.get("immutableTags", False) if isinstance(config, dict) else None
     if (
         repository.get("mode") != "STANDARD_REPOSITORY"
-        or not isinstance(config, dict)
-        or config.get("immutableTags") is not True
+        or type(immutable) is not bool
+        or (require_immutable and not immutable)
         or (require_cleanup_dry_run and repository.get("cleanupPolicyDryRun") is not True)
     ):
         raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_POLICY_MISMATCH")
     marker = repository.get("updateTime")
     if not isinstance(marker, str) or _TIMESTAMP.fullmatch(marker) is None:
         raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_RESPONSE_INVALID")
-    return marker
+    return marker, immutable
+
+
+def _repository_resources(
+    package: str, project_number: str,
+) -> tuple[re.Match[str], tuple[str, str]]:
+    """Derive the two valid names for the same scoped repository."""
+
+    match = _PACKAGE.fullmatch(package)
+    if match is None or re.fullmatch(r"[1-9][0-9]*", project_number) is None:
+        raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_SCOPE_MISMATCH")
+    location, project, repository, _ = match.groups()
+    base = f"locations/{location}/repositories/{repository}"
+    return match, (f"projects/{project}/{base}", f"projects/{project_number}/{base}")
+
+
+def read_registry_tag_immutability(
+    client: httpx.Client, package: str, project_number: str, labels: Mapping[str, str],
+    *, require_cleanup_dry_run: bool,
+) -> bool:
+    """Read the tag setting by exact repository identity even if it is currently mutable."""
+
+    _, resources = _repository_resources(package, project_number)
+    _, immutable = _repository(client, resources, labels, require_cleanup_dry_run, require_immutable=False)
+    return immutable
+
+
+def restore_registry_tag_immutability(
+    client: httpx.Client, package: str, project_number: str, labels: Mapping[str, str],
+    *, require_cleanup_dry_run: bool,
+) -> None:
+    """Set only immutableTags to true for the verified staging repository."""
+
+    _, resources = _repository_resources(package, project_number)
+    _repository(client, resources, labels, require_cleanup_dry_run, require_immutable=False)
+    try:
+        with client.stream(
+            "PATCH", f"{_API}/{resources[0]}",
+            params={"updateMask": "dockerConfig.immutableTags"},
+            json={"name": resources[0], "dockerConfig": {"immutableTags": True}},
+            follow_redirects=False,
+        ) as response:
+            if response.status_code != 200:
+                raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_RESTORE_FAILED")
+    except httpx.HTTPError as error:
+        raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_RESTORE_FAILED") from error
 
 
 def read_artifact_registry_inventory(
@@ -197,6 +245,7 @@ def read_artifact_registry_inventory(
     project_number: str,
     labels: Mapping[str, str],
     require_cleanup_dry_run: bool,
+    allow_empty: bool = False,
 ) -> ArtifactRegistryInventory:
     """Read complete inventory and tag bindings for one verified Docker package.
 
@@ -207,14 +256,9 @@ def read_artifact_registry_inventory(
     listing. Any inconsistent or incomplete response raises a least-data blocker.
     """
 
-    match = _PACKAGE.fullmatch(package)
-    if match is None or re.fullmatch(r"[1-9][0-9]*", project_number) is None:
-        raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_SCOPE_MISMATCH")
+    match, resources = _repository_resources(package, project_number)
     location, project, repository, image_name = match.groups()
     projects = (project, project_number)
-    resources = tuple(
-        f"projects/{ref}/locations/{location}/repositories/{repository}" for ref in projects
-    )
     uri_prefixes = tuple(f"{location}-docker.pkg.dev/{ref}/{repository}/" for ref in projects)
     image_prefixes = tuple(f"{ref}/dockerImages/" for ref in resources)
     package_paths = tuple(f"{ref}/packages/{image_name}" for ref in resources)
@@ -235,7 +279,11 @@ def read_artifact_registry_inventory(
             if images.setdefault(digest, normalized) != normalized:
                 raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_IMAGE_CONFLICT")
     if not images:
-        raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_PACKAGE_MISSING")
+        if not allow_empty:
+            raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_PACKAGE_MISSING")
+        if _repository(client, resources, labels, require_cleanup_dry_run) != marker:
+            raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_POLICY_CHANGED")
+        return ArtifactRegistryInventory(package, (), immutable_tags=True)
     if {child for image in images.values() for child in image.manifests} - images.keys():
         raise ArtifactRegistryReadbackError("RETENTION_REGISTRY_MANIFEST_MISSING")
 

@@ -133,6 +133,24 @@ the retained binding before building. `IMAGE_SOURCE_BINDING_TAG_MISSING` means d
 history records a digest for the source tag and the tag is absent from the registry. The
 operator stops before Cloud Build in that case.
 
+### Recover an abandoned registry operation
+
+```bash
+make platform-image-retention-recover ENVIRONMENT=staging
+```
+
+Use this command when either staging registry reports `RETENTION_LOCK_BUSY` or
+`RETENTION_LOCK_RESTORATION_PENDING` after an interrupted run. First verify that the original
+operator process has stopped and that any Cloud Build or Artifact Registry request it submitted
+has reached a terminal state. Use the verified staging Cloud SDK session and the same private
+operator state directory, which supplies the fixture project connection if needed.
+
+The command shows the recorded package and asks for typed approval tied to the current lock
+generation. It restores and verifies immutable tags when the record contains a restoration
+obligation. An abandoned publication needs only a lock release once its submitted build has
+stopped. Images already removed remain removed. If readback cannot verify restoration, the lock
+stays held for both registries.
+
 ## Check readiness without preparing intent
 
 Run preflight when you want to find and resolve prerequisites before a deployment session:

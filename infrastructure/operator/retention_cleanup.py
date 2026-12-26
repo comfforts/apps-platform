@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from contextlib import AbstractContextManager
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, replace
 import hashlib
 import json
@@ -17,6 +18,7 @@ from infrastructure.operator.artifact_retention import (
     RetentionRequest,
     retention_image_digest,
 )
+from infrastructure.operator.registry_coordination import RegistryCoordinationError, RegistryLease, StagingRegistryCoordinator
 
 
 _TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")
@@ -57,8 +59,8 @@ _INTERRUPTIONS = (KeyboardInterrupt, OperatorInterrupted)
 _CLEANUP_FAILURES = (CleanupBackendError, *_INTERRUPTIONS)
 
 
-class CleanupSession(Protocol):
-    """Read and mutate only the approved package and its exact staging repository."""
+class CleanupOperations(Protocol):
+    """Read protected facts and perform bounded operations on the selected package."""
 
     def read_preview(self) -> RetentionPreview:
         """Recalculate the batch from fresh complete inventory, tags, and protections."""
@@ -67,10 +69,7 @@ class CleanupSession(Protocol):
         """Return a verified repository setting or raise a cleanup backend error."""
 
     def verify_source_bindings(self, batch: CleanupBatch) -> None:
-        """Require durable write-once bindings for every approved source tag."""
-
-    def arm_restoration(self) -> None:
-        """Persist the starting setting and arm independently authorized crash recovery."""
+        """Verify the deployment-history bindings for the approved versions."""
 
     def set_immutability(self, enabled: bool) -> None:
         """Update just the scoped repository setting, including after uncertain writes."""
@@ -80,6 +79,13 @@ class CleanupSession(Protocol):
 
     def version_exists(self, digest: str) -> bool:
         """Read the exact version, returning false only on authoritative absence."""
+
+
+class CleanupSession(CleanupOperations, Protocol):
+    """Add shared lock and restoration obligations to the approved cleanup operations."""
+
+    def arm_restoration(self) -> None:
+        """Persist the starting setting and arm independently authorized crash recovery."""
 
     def finish_restoration(self) -> None:
         """Clear the crash recovery obligation after the starting setting is verified."""
@@ -95,6 +101,82 @@ class CleanupBackend(Protocol):
         the full session. An unresolved restoration must keep these operations
         blocked after session exit, including after a crash or lost connection.
         """
+
+
+class CoordinatedCleanupBackend:
+    """Pair an approved cleanup session with the same remote lock used by publishers."""
+
+    def __init__(
+        self, coordinator: StagingRegistryCoordinator,
+        open_operations: Callable[[CleanupBatch], AbstractContextManager[CleanupOperations]],
+    ) -> None:
+        """Use injected scoped operations under the shared staging lock."""
+
+        self._coordinator = coordinator
+        self._open_operations = open_operations
+
+    @contextmanager
+    def acquire(self, batch: CleanupBatch) -> Iterator[CleanupSession]:
+        """Claim the staging lock before opening operations and keep any pending restoration."""
+
+        try:
+            with self._coordinator.acquire("cleanup", batch.package) as lease:
+                with self._open_operations(batch) as operations:
+                    yield _CoordinatedCleanupSession(batch, lease, operations)
+        except RegistryCoordinationError as error:
+            raise CleanupBackendError(str(error)) from error
+
+
+class _CoordinatedCleanupSession:
+    """Fence every cleanup write and keep restoration in the shared lock record."""
+
+    def __init__(self, batch: CleanupBatch, lease: RegistryLease, operations: CleanupOperations) -> None:
+        """Bind exact approved digests, the current lock owner, and scoped operations."""
+
+        self._digests = frozenset(target.digest for target in batch.targets)
+        self._initially_immutable = batch.initially_immutable
+        self._lease = lease
+        self.read_preview = operations.read_preview
+        self.verify_source_bindings = operations.verify_source_bindings
+        self.read_immutability = operations.read_immutability
+        self.version_exists = operations.version_exists
+        self._operations = operations
+
+    def arm_restoration(self) -> None:
+        """Persist recovery before any tag-setting mutation."""
+
+        if self._initially_immutable is not True or self.read_immutability() is not True:
+            raise CleanupBackendError("RETENTION_LOCK_RECOVERY_STATE_INVALID")
+        self._guard(self._lease.arm_restoration)
+
+    def set_immutability(self, enabled: bool) -> None:
+        """Update tag immutability only while the recovery obligation is owned."""
+
+        self._guard(self._lease.require_restoration)
+        self._operations.set_immutability(enabled)
+
+    def delete_version(self, digest: str) -> None:
+        """Delegate an approved digest only while the cleanup lock is still owned."""
+
+        if digest not in self._digests:
+            raise CleanupBackendError("RETENTION_CLEANUP_DIGEST_UNAPPROVED")
+        self._guard(self._lease.require_owner)
+        self._operations.delete_version(digest)
+
+    def finish_restoration(self) -> None:
+        """Close the shared obligation after rereading the restored repository."""
+
+        observed = self.read_immutability()
+        self._guard(lambda: self._lease.finish_restoration(observed))
+
+    @staticmethod
+    def _guard(operation: Callable[[], None]) -> None:
+        """Translate shared coordination failures into the cleanup boundary."""
+
+        try:
+            operation()
+        except RegistryCoordinationError as error:
+            raise CleanupBackendError(str(error)) from error
 
 
 def _batch(preview: RetentionPreview, package: str) -> CleanupBatch:

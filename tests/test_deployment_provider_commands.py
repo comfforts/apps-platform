@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 import json
 from pathlib import Path
@@ -23,6 +24,7 @@ from infrastructure.operator.provider_commands import (
     ProviderCommandRequest,
     ProviderCommandResult,
 )
+from infrastructure.operator.registry_coordination import RegistryCoordinationError
 from tests.environment import FIXTURES_PROJECT_ID
 
 
@@ -205,6 +207,7 @@ class DeploymentProviderCommandsTest(unittest.TestCase):
         *,
         records: tuple[RetainedDeploymentImage, ...] = (),
         private_state_root: Path | None = None,
+        registry_coordinator=None,
     ) -> GcloudDeploymentProvider:
         """Bind closed fake SDK commands, inventory, and deployment evidence."""
 
@@ -223,11 +226,12 @@ class DeploymentProviderCommandsTest(unittest.TestCase):
             private_state_root=private_state_root,
             image_bindings=lambda package: DeploymentImageBindings(package, records),
             fixture_connection=Mock(),
+            registry_coordinator=registry_coordinator or Mock(acquire=Mock(side_effect=lambda *_: nullcontext(Mock()))),
         )
-        provider.read_shared_edge_registry = Mock(side_effect=lambda: self._inventory(
+        provider.read_shared_edge_registry = Mock(side_effect=lambda **_: self._inventory(
             provider.shared_edge_image_package, "e" * 40, fake.image_built,
         ))
-        provider.read_fixture_registry = Mock(side_effect=lambda connection: self._inventory(
+        provider.read_fixture_registry = Mock(side_effect=lambda connection, **_: self._inventory(
             provider.fixture_image_package, "f" * 40, fake.image_built,
         ))
         return provider
@@ -647,6 +651,24 @@ class DeploymentProviderCommandsTest(unittest.TestCase):
                 publish = provider.publish_shared_edge_image if kind == "shared-edge" else provider.publish_fixture_image
                 self.assertEqual(publish(source), reference)
                 self.assertEqual(fake.requests, [])
+
+    def test_pending_restoration_blocks_both_staging_publishers_before_registry_readback(self) -> None:
+        """Require both publishers to acquire the same staging coordination boundary."""
+
+        with tempfile.TemporaryDirectory() as directory:
+            fake = FakeGcloud(initial_generation("d" * 40).contents)
+            lock = Mock(acquire=Mock(side_effect=RegistryCoordinationError("RETENTION_LOCK_RESTORATION_PENDING")))
+            provider = self._provider(directory, fake, registry_coordinator=lock)
+            for publish, package in (
+                (provider.publish_shared_edge_image, provider.shared_edge_image_package),
+                (provider.publish_fixture_image, provider.fixture_image_package),
+            ):
+                with self.assertRaisesRegex(DeploymentProviderError, "^RETENTION_LOCK_RESTORATION_PENDING$"):
+                    publish("e" * 40)
+                lock.acquire.assert_called_with("publish", package)
+            provider.read_shared_edge_registry.assert_not_called()
+            provider.read_fixture_registry.assert_not_called()
+            self.assertEqual(fake.requests, [])
 
     def test_fixture_build_failure_persists_private_diagnostics(self) -> None:
         generation = initial_generation("d" * 40)

@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     from infrastructure.operator.deployment_provider import GcloudDeploymentProvider
     from infrastructure.operator.integration import ApplicationProjectConnection
     from infrastructure.operator.local_deployment import OperatorSessionFacts
+    from infrastructure.operator.registry_coordination import RegistryRecoveryResult
     from infrastructure.operator.retention_cleanup import StagingImageRetentionCleanup
 
 
@@ -1171,6 +1172,33 @@ def review_local_image_retention(
         previews[name] = replace(preview, cleanup=cleanup)
         terminal.write(f"Image cleanup for {preview.package} · {cleanup.blocker or cleanup.outcome}")
     return previews
+
+
+def recover_local_image_retention(
+    project_root: Path, state_root: Path, environment: str,
+) -> RegistryRecoveryResult:
+    """Use a new verified staging session to restore only an abandoned registry setting."""
+
+    from infrastructure.operator.local_project_connections import LocalProjectConnectionStore
+    from infrastructure.operator.registry_coordination import RegistryRecoveryResult
+
+    if environment != "staging":
+        return RegistryRecoveryResult("blocked", blocker="RETENTION_ENVIRONMENT_UNSUPPORTED")
+    terminal = ConsoleTerminal()
+    project_root = project_root.resolve()
+    try:
+        verified = _verified_staging_image_session(state_root, terminal)
+        fixture_project = fixtures_project_id()
+        connections = LocalProjectConnectionStore(LocalFilesystem(project_root, verified.state_root))
+        provider = _verified_image_provider(
+            project_root, verified, fixture_project,
+            fixture_connection=lambda: connections.read_connection(environment, fixture_project),
+        )
+        return provider.registry_coordination().recover(terminal, provider)
+    except RuntimeError as error:
+        return RegistryRecoveryResult("blocked", blocker=str(error))
+    except (OSError, ValueError):
+        return RegistryRecoveryResult("blocked", blocker="RETENTION_LOCK_RECOVERY_SESSION_FAILED")
 
 
 def build_local_member_lifecycle(

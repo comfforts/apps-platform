@@ -47,6 +47,7 @@ from infrastructure.operator.local import (
     build_local_operator,
     build_local_project_lifecycle,
     build_local_qualification,
+    recover_local_image_retention,
     review_local_image_retention,
 )
 from infrastructure.operator.local_handoffs import LocalApplicationHandoffs
@@ -54,6 +55,7 @@ from infrastructure.operator.local_generation_status import LocalGenerationStatu
 from infrastructure.operator.output import print_result as _print
 from infrastructure.operator.member_lifecycle import PlatformMemberLifecycle
 from infrastructure.operator.qualification import QualificationLifecycle
+from infrastructure.operator.registry_coordination import RegistryRecoveryResult
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -99,6 +101,7 @@ def _parser() -> argparse.ArgumentParser:
             "deploy",
             "deploy-check",
             "image-retention",
+            "image-retention-recover",
             "detach",
             "outputs",
             "preflight",
@@ -455,7 +458,7 @@ def _trace_invocation(
     print(f"  operation: {arguments.operation}", file=sys.stderr)
     print(f"  environment: {arguments.environment}", file=sys.stderr)
     print(f"  state directory: {arguments.state_directory}", file=sys.stderr)
-    if arguments.operation == "image-retention":
+    if arguments.operation in {"image-retention", "image-retention-recover"}:
         packages = arguments.retention_package or ", ".join(RETENTION_PACKAGES)
         print(f"  retention packages: {packages}", file=sys.stderr)
     else:
@@ -504,6 +507,7 @@ def _main(
     retention_review: Callable[
         [Path, Path, str, str | None], dict[str, RetentionPreview]
     ] = review_local_image_retention,
+    retention_recovery: Callable[[Path, Path, str], RegistryRecoveryResult] = recover_local_image_retention,
     application_integration_check_factory: Callable[
         [Path, str], ApplicationIntegrationCheck
     ] = _default_application_integration_check_factory,
@@ -573,6 +577,17 @@ def _main(
             result = _retention_preview_report(previews[package])
         _print({"environment": arguments.environment, **result})
         return 2 if blockers else 0
+
+    if arguments.operation == "image-retention-recover":
+        recovery = retention_recovery(PROJECT_ROOT, arguments.state_directory, arguments.environment)
+        _print({
+            "blockers": [recovery.blocker] if recovery.blocker else [],
+            "environment": arguments.environment,
+            "outcome": recovery.outcome,
+            "package": recovery.package,
+            "final_immutable_tags": recovery.immutable_tags,
+        })
+        return 2 if recovery.blocker else 0
 
     if arguments.operation in {
         "cancel",
@@ -1642,6 +1657,7 @@ def main(
     retention_review: Callable[
         [Path, Path, str, str | None], dict[str, RetentionPreview]
     ] = review_local_image_retention,
+    retention_recovery: Callable[[Path, Path, str], RegistryRecoveryResult] = recover_local_image_retention,
     application_integration_check_factory: Callable[
         [Path, str], ApplicationIntegrationCheck
     ] = _default_application_integration_check_factory,
@@ -1679,6 +1695,7 @@ def main(
             preflight_factory=preflight_factory,
             deployment_check_factory=deployment_check_factory,
             retention_review=retention_review,
+            retention_recovery=retention_recovery,
             application_integration_check_factory=application_integration_check_factory,
             application_handoff_factory=application_handoff_factory,
             integration_factory=integration_factory,
@@ -1707,7 +1724,7 @@ def main(
             "operation": operation,
             "outcome": "failed",
         }
-        if operation != "image-retention":
+        if operation not in {"image-retention", "image-retention-recover"}:
             report["source_authority"] = _option_value(arguments, "--source-authority", "accepted")
         _print(report)
         return 2

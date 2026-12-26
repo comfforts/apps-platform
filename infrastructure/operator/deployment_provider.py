@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 import json
 from pathlib import Path
 import re
 import stat
 import subprocess
-from typing import TYPE_CHECKING, Any, Callable, Protocol
+from typing import TYPE_CHECKING, Any, Callable, Iterator, Protocol
 
 import httpx
 
@@ -16,6 +17,8 @@ from infrastructure.operator.artifact_registry import (
     ArtifactRegistryInventory,
     ArtifactRegistryReadbackError,
     read_artifact_registry_inventory,
+    read_registry_tag_immutability,
+    restore_registry_tag_immutability,
 )
 from infrastructure.operator.cloud_run_retention import (
     RetentionRevision,
@@ -41,6 +44,8 @@ from infrastructure.operator.provider_commands import (
     ProviderCommandRequest,
     ProviderCommandResult,
 )
+from infrastructure.operator.registry_coordination import RegistryCoordinationError, RegistryLease, StagingRegistryCoordinator
+from infrastructure.operator.registry_lock_storage import GcsRegistryLockStore
 
 if TYPE_CHECKING:
     from infrastructure.operator.integration import ApplicationProjectConnection
@@ -272,6 +277,7 @@ class GcloudDeploymentProvider:
         session: OperatorSessionFacts | None = None,
         image_bindings: Callable[[str], DeploymentImageBindings] | None = None,
         fixture_connection: Callable[[], ApplicationProjectConnection] | None = None,
+        registry_coordinator: StagingRegistryCoordinator | None = None,
     ) -> None:
         """Bind verified session facts and the deployment history required for image writes."""
 
@@ -282,6 +288,7 @@ class GcloudDeploymentProvider:
         self._session = session
         self._image_bindings = image_bindings
         self._fixture_connection = fixture_connection
+        self._registry_coordinator = registry_coordinator
         if (
             _PROJECT_ID_PATTERN.fullmatch(fixture_project_id) is None
             or fixture_project_id == _PROJECT_ID
@@ -628,7 +635,7 @@ class GcloudDeploymentProvider:
                 region=_REGION, service="app-platform-edge",
             )
 
-    def read_shared_edge_registry(self) -> ArtifactRegistryInventory:
+    def read_shared_edge_registry(self, *, allow_empty: bool = False) -> ArtifactRegistryInventory:
         """Read the staging Shared Edge package through the fixed Artifact Registry REST API."""
 
         return self._read_retention_registry(
@@ -636,10 +643,12 @@ class GcloudDeploymentProvider:
             _PROJECT_NUMBER,
             {"environment": "staging", "managed_by": "terraform", "state_owner": "platform"},
             require_cleanup_dry_run=True,
+            allow_empty=allow_empty,
         )
 
     def _read_retention_registry(
-        self, package: str, project_number: str, labels: dict[str, str], *, require_cleanup_dry_run: bool
+        self, package: str, project_number: str, labels: dict[str, str], *, require_cleanup_dry_run: bool,
+        allow_empty: bool,
     ) -> ArtifactRegistryInventory:
         """Read a verified package and translate failures to the deployment provider boundary."""
 
@@ -651,6 +660,7 @@ class GcloudDeploymentProvider:
                     project_number=project_number,
                     labels=labels,
                     require_cleanup_dry_run=require_cleanup_dry_run,
+                    allow_empty=allow_empty,
                 )
             except ArtifactRegistryReadbackError as error:
                 raise DeploymentProviderError(str(error)) from None
@@ -673,7 +683,9 @@ class GcloudDeploymentProvider:
         ):
             raise DeploymentProviderError("RETENTION_FIXTURE_CONNECTION_MISMATCH")
 
-    def read_fixture_registry(self, connection: ApplicationProjectConnection) -> ArtifactRegistryInventory:
+    def read_fixture_registry(
+        self, connection: ApplicationProjectConnection, *, allow_empty: bool = False,
+    ) -> ArtifactRegistryInventory:
         """Read the shared fixture package with its bootstrap-managed repository posture."""
 
         self._require_fixture_retention_connection(connection)
@@ -682,6 +694,7 @@ class GcloudDeploymentProvider:
             connection.project_number,
             {"environment": "qualification", "state_owner": "application"},
             require_cleanup_dry_run=False,
+            allow_empty=allow_empty,
         )
 
     @property
@@ -778,12 +791,73 @@ class GcloudDeploymentProvider:
         self._verify_image_binding(package, revision, reference)
         return reference
 
+    def registry_coordination(self) -> StagingRegistryCoordinator:
+        """Share a single CAS lock between both publishers and independent recovery."""
+
+        if self._registry_coordinator is not None:
+            return self._registry_coordinator
+        store = GcsRegistryLockStore(self._retention_http_client, _BOOTSTRAP_BUCKET, _PROJECT_NUMBER, _REGION)
+        return StagingRegistryCoordinator(store, (self.shared_edge_image_package, self.fixture_image_package))
+
+    def _recovery_repository(self, package: str) -> tuple[str, dict[str, str], bool]:
+        """Bind settings recovery to one of the two verified staging repositories."""
+
+        if package == self.shared_edge_image_package:
+            return _PROJECT_NUMBER, {"environment": "staging", "managed_by": "terraform", "state_owner": "platform"}, True
+        if package == self.fixture_image_package and self._fixture_connection is not None:
+            connection = self._fixture_connection()
+            self._require_fixture_retention_connection(connection)
+            return connection.project_number, {"environment": "qualification", "state_owner": "application"}, False
+        raise RegistryCoordinationError("RETENTION_LOCK_SCOPE_INVALID")
+
+    def read_immutability(self, package: str) -> bool:
+        """Verify the selected staging repository and read its tag setting for recovery."""
+
+        try:
+            project, labels, dry_run = self._recovery_repository(package)
+            with self._retention_http_client() as client:
+                return read_registry_tag_immutability(
+                    client, package, project, labels, require_cleanup_dry_run=dry_run,
+                )
+        except (OSError, ValueError, ArtifactRegistryReadbackError, DeploymentProviderError) as error:
+            raise RegistryCoordinationError("RETENTION_LOCK_SETTINGS_READBACK_FAILED") from error
+
+    def enable_immutability(self, package: str) -> None:
+        """Restore only the exact staging repository's immutable tag setting."""
+
+        try:
+            project, labels, dry_run = self._recovery_repository(package)
+            with self._retention_http_client() as client:
+                restore_registry_tag_immutability(
+                    client, package, project, labels, require_cleanup_dry_run=dry_run,
+                )
+        except (OSError, ValueError, ArtifactRegistryReadbackError, DeploymentProviderError) as error:
+            raise RegistryCoordinationError("RETENTION_LOCK_SETTINGS_RESTORE_FAILED") from error
+
+    @contextmanager
+    def _publication_lock(self, package: str) -> Iterator[RegistryLease]:
+        """Hold the staging lock through verified publication and closed readback."""
+
+        try:
+            with self.registry_coordination().acquire("publish", package) as lease:
+                yield lease
+        except RegistryCoordinationError as error:
+            raise DeploymentProviderError(str(error)) from error
+
     def publish_shared_edge_image(self, source_revision: str) -> str:
         """Reuse a verified binding or build a first source tag in the immutable staging registry."""
 
         if self._image_bindings is None:
             raise DeploymentProviderError("IMAGE_SOURCE_BINDING_GUARD_UNAVAILABLE")
-        existing = self._publication_reference(_IMAGE_PACKAGE, source_revision, self.read_shared_edge_registry())
+        with self._publication_lock(_IMAGE_PACKAGE) as lease:
+            return self._publish_shared_edge_image(source_revision, lease)
+
+    def _publish_shared_edge_image(self, source_revision: str, lease: RegistryLease) -> str:
+        """Publish only under an owned lock and preserve it after uncertain build submission."""
+
+        existing = self._publication_reference(
+            _IMAGE_PACKAGE, source_revision, self.read_shared_edge_registry(allow_empty=True),
+        )
         if existing is not None:
             return existing
         config = (
@@ -797,6 +871,8 @@ class GcloudDeploymentProvider:
         ):
             raise DeploymentProviderError("EDGE_IMAGE_BUILD_CONFIG_INVALID")
         tagged_image = f"{_IMAGE_PACKAGE}:source-{source_revision}"
+        lease.require_owner()
+        lease.keep_on_failure()
         self._run_cloud_build(
             "EDGE_IMAGE_BUILD_FAILED",
             "EDGE_IMAGE_BUILD_CONFIG_INVALID",
@@ -821,8 +897,16 @@ class GcloudDeploymentProvider:
             connection = self._fixture_connection()
         except (OSError, ValueError) as error:
             raise DeploymentProviderError("IMAGE_SOURCE_BINDING_FIXTURE_CONNECTION_UNAVAILABLE") from error
+        with self._publication_lock(self._fixture_image_package) as lease:
+            return self._publish_fixture_image(source_revision, lease, connection)
+
+    def _publish_fixture_image(
+        self, source_revision: str, lease: RegistryLease, connection: ApplicationProjectConnection,
+    ) -> str:
+        """Publish the shared fixture image under the staging lock and verify readback."""
+
         existing = self._publication_reference(
-            self._fixture_image_package, source_revision, self.read_fixture_registry(connection),
+            self._fixture_image_package, source_revision, self.read_fixture_registry(connection, allow_empty=True),
         )
         if existing is not None:
             return existing
@@ -837,6 +921,8 @@ class GcloudDeploymentProvider:
         ):
             raise DeploymentProviderError("FIXTURE_IMAGE_BUILD_CONFIG_INVALID")
         tagged_image = f"{self._fixture_image_package}:source-{source_revision}"
+        lease.require_owner()
+        lease.keep_on_failure()
         self._run_cloud_build(
             "FIXTURE_IMAGE_BUILD_FAILED",
             "FIXTURE_IMAGE_BUILD_CONFIG_INVALID",

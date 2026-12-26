@@ -1,13 +1,13 @@
 # App Platform implementation dashboard
 
-Version 0.25
+Version 0.26
 
 ## Current implementation status
 
 - **Next work item:** [AP-BL-009 · Operator-reviewed image retention](work-items/AP-BL-009_artifact_registry_retention.md).
-  Repository code previews retention for both registries. Planned staging cleanup will verify
-  source-to-digest bindings against retained deployment records. Live staging evidence is planned
-  before the AP-M10 rehearsal.
+  Repository code previews both registries, checks deployment-history bindings, and supports
+  shared locking and tag-setting recovery. Live cleanup and staging evidence are planned before
+  the AP-M10 rehearsal.
 - **Completed milestone:** [AP-M9 · Operator-driven environment lifecycle](M9_interactive_platform_lifecycle.md).
   The [AP-M9-W12 staging closeout](work-items/M9-W12_real_application_staging_adoption.md#staging-closeout-record)
   records the Finance Assistant Accepted Source release and generation 35 staging exit. Accent Coach

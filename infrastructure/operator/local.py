@@ -1,8 +1,10 @@
-"""Local, path-bounded filesystem implementation for operator state."""
+"""Compose local lifecycle adapters, including private state and staging image retention."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 import base64
 import hashlib
@@ -41,7 +43,13 @@ from infrastructure.tools.terraform_setup import (
 )
 
 if TYPE_CHECKING:
+    from infrastructure.operator.artifact_retention import ArtifactRetentionCheckpoint, RetentionPreview
+    from infrastructure.operator.deployment_image_bindings import DeploymentImageBindings
+    from infrastructure.operator.deployment_provider import GcloudDeploymentProvider
+    from infrastructure.operator.integration import ApplicationProjectConnection
     from infrastructure.operator.local_deployment import OperatorSessionFacts
+    from infrastructure.operator.registry_coordination import ProtectedReferenceWorkflow, RegistryLease, RegistryRecoveryResult
+    from infrastructure.operator.retention_cleanup import StagingImageRetentionCleanup
 
 
 _OUTPUT_ASSIGNMENT_RE = re.compile(
@@ -677,6 +685,8 @@ def _verified_gcp_session(
     state_root: Path,
     terminal: ConsoleTerminal,
 ) -> _VerifiedGcpSession:
+    """Verify the human Cloud SDK session and ADC for staging using private operator state."""
+
     executable = gcp.executable
     configuration = gcp.cloud_sdk_configuration
     if executable is None or not executable.is_file():
@@ -724,6 +734,69 @@ def _verified_gcp_session(
     )
 
 
+def _verified_image_provider(
+    project_root: Path, verified: _VerifiedGcpSession, fixture_project: str,
+    *,
+    image_bindings: Callable[[str], DeploymentImageBindings] | None = None,
+    fixture_connection: Callable[[], ApplicationProjectConnection] | None = None,
+) -> GcloudDeploymentProvider:
+    """Bind staging readback and, when a history reader is supplied, image publication."""
+
+    from infrastructure.operator.deployment_provider import ClosedDeploymentGcloudRunner, GcloudDeploymentProvider
+
+    return GcloudDeploymentProvider(
+        executable=verified.executable,
+        cloud_sdk_configuration=verified.configuration,
+        working_root=project_root,
+        runner=ClosedDeploymentGcloudRunner(
+            verified.executable, project_root, verified.configuration, session=verified.facts,
+        ),
+        fixture_project_id=fixture_project,
+        private_state_root=verified.state_root,
+        session=verified.facts,
+        image_bindings=image_bindings,
+        fixture_connection=fixture_connection,
+    )
+
+
+def _verified_staging_image_session(state_root: Path, terminal: ConsoleTerminal) -> _VerifiedGcpSession:
+    """Open the verified staging Cloud SDK session for standalone image readback."""
+
+    executable_name = shutil.which("gcloud")
+    configured = os.environ.get("CLOUDSDK_CONFIG")
+    configuration = Path(configured).expanduser() if configured else Path.home() / ".config" / "gcloud"
+    return _verified_gcp_session(
+        ProfileGcp(Path(executable_name).resolve() if executable_name else None, configuration.resolve()),
+        state_root,
+        terminal,
+    )
+
+
+def protect_local_registry_references(
+    project_root: Path, state_root: Path, package: str, deferred: bool,
+) -> AbstractContextManager[ProtectedReferenceWorkflow]:
+    """Bind protected staging workflows to the same verified lock as image publication."""
+
+    from infrastructure.operator.registry_coordination import RegistryCoordinationError, protect_reference_workflow
+
+    @contextmanager
+    def acquire() -> Iterator[RegistryLease]:
+        """Verify the operator session at the first stage that needs its shared lease."""
+
+        try:
+            verified = _verified_staging_image_session(state_root, ConsoleTerminal())
+            provider = _verified_image_provider(project_root.resolve(), verified, fixtures_project_id())
+        except RuntimeError as error:
+            raise RegistryCoordinationError(str(error)) from error
+        except (OSError, ValueError) as error:
+            raise RegistryCoordinationError("RETENTION_LOCK_WORKFLOW_UNAVAILABLE") from error
+        packages = {"shared-edge": provider.shared_edge_image_package, "fixture": provider.fixture_image_package}
+        with provider.registry_coordination().acquire("protected-change", packages[package]) as lease:
+            yield lease
+
+    return protect_reference_workflow(acquire, deferred=deferred)
+
+
 @dataclass(frozen=True, slots=True)
 class SystemClock:
     def now(self) -> str:
@@ -763,6 +836,7 @@ class SystemConsolePageLauncher:
 class _DeploymentExecutorResult:
     executor: StageExecutor | None
     blockers: tuple[str, ...] = ()
+    artifact_retention: ArtifactRetentionCheckpoint | None = None
 
 
 def _local_deployment_executor(
@@ -781,12 +855,15 @@ def _local_deployment_executor(
     )
     from infrastructure.operator.deployment import DeploymentExecutor
     from infrastructure.operator.deployment_dns import ClosedDigRunner, DigDnsReadback
+    from infrastructure.operator.deployment_image_bindings import DeploymentImageBindings
     from infrastructure.operator.deployment_provider import (
         ClosedDeploymentGcloudRunner,
         GcloudDeploymentProvider,
     )
     from infrastructure.operator.local_deployment import DeploymentConfigurationRenderer
     from infrastructure.operator.local_deployment_commands import LocalDeploymentCommands
+    from infrastructure.operator.local_artifact_retention import LocalArtifactRetention
+    from infrastructure.operator.local_registry_cleanup import build_registry_cleanup
 
     gcloud = gcp.executable
     configuration = gcp.cloud_sdk_configuration
@@ -825,6 +902,12 @@ def _local_deployment_executor(
     except (OSError, ValueError):
         return _DeploymentExecutorResult(None, ("OPERATOR_STATE_DIRECTORY_UNAVAILABLE",))
 
+    def read_edge_image_bindings(package: str) -> DeploymentImageBindings:
+        """Reuse the validated staging deployment history without constructing a write executor."""
+
+        history = build_local_operator(project_root, resolved_state, arm_executor=False)
+        return DeploymentImageBindings(package, history.read_image_publication_history("staging"))
+
     try:
         terraform_runner = ClosedSubprocessRunner((TERRAFORM,), working_root)
         terraform = TerraformCliAdapter(
@@ -854,9 +937,12 @@ def _local_deployment_executor(
                 gcloud,
                 project_root,
                 configuration,
+                session=None if check_only else session,
             ),
             fixture_project_id=fixtures_project_id(),
             private_state_root=resolved_state,
+            session=None if check_only else session,
+            image_bindings=None if check_only else read_edge_image_bindings,
         )
     except (OSError, RuntimeError, ValueError):
         return _DeploymentExecutorResult(
@@ -877,10 +963,8 @@ def _local_deployment_executor(
         LocalRegistrationGenerationControl,
     )
 
-    generation_control = LocalRegistrationGenerationControl(
-        LocalFilesystem(project_root, resolved_state),
-        generation_provider,
-    )
+    filesystem = LocalFilesystem(project_root, resolved_state)
+    generation_control = LocalRegistrationGenerationControl(filesystem, generation_provider)
 
     try:
         dig = Path(dig_name).resolve()
@@ -916,7 +1000,20 @@ def _local_deployment_executor(
                 commands,
                 waiter=SystemWaiter(),
                 checkpoint_page_launcher=SystemConsolePageLauncher(),
-            )
+            ),
+            artifact_retention=None if check_only else LocalArtifactRetention(
+                provider.shared_edge_image_package,
+                lambda: provider.read_shared_edge_registry(require_immutable=False),
+                provider.read_retention_service,
+                generation_provider,
+                generation_control.retention_generation_bindings,
+                filesystem,
+                terminal,
+                read_image_bindings=lambda: read_edge_image_bindings(provider.shared_edge_image_package),
+                cleanup=lambda read_preview: build_registry_cleanup(
+                    provider, read_preview, lambda: read_edge_image_bindings(provider.shared_edge_image_package),
+                ),
+            ),
         )
     except (OSError, RuntimeError, ValueError):
         return _DeploymentExecutorResult(
@@ -991,6 +1088,7 @@ def build_local_operator(
             execution_blockers=execution.blockers,
             checker=checking.executor,  # type: ignore[arg-type]
             check_blockers=checking.blockers,
+            artifact_retention=execution.artifact_retention,
         ),
         source_authority=source_authority,
         active_source_reader=generations if generation_provider is not None else None,
@@ -1012,6 +1110,142 @@ def build_local_deployment_check(
         arm_executor=False,
         arm_checker=True,
     )
+
+
+def review_local_image_retention(
+    project_root: Path, state_root: Path, environment: str, package: str | None = None,
+    *, cleanup_executor: StagingImageRetentionCleanup | None = None,
+) -> dict[str, RetentionPreview]:
+    """Preview both staging packages and execute only individually approved batches."""
+
+    from infrastructure.operator.artifact_retention import (
+        ImageCleanupResult, RETENTION_PACKAGES, RetentionPreview, RetentionRequest,
+    )
+    from infrastructure.operator.deployment_image_bindings import DeploymentImageBindings, read_fixture_image_bindings
+    from infrastructure.operator.local_application_handoff import LocalApplicationHandoffStore
+    from infrastructure.operator.local_artifact_retention import (
+        LocalArtifactRetention,
+        LocalRetentionReview,
+        RetentionReviewItem,
+    )
+    from infrastructure.operator.local_fixture_retention import LocalFixtureArtifactRetention
+    from infrastructure.operator.local_generation import LocalRegistrationGenerationControl
+    from infrastructure.operator.local_handoffs import LocalApplicationHandoffs
+    from infrastructure.operator.local_project_connections import LocalProjectConnectionStore
+    from infrastructure.operator.local_registry_cleanup import build_registry_cleanup
+
+    if package is not None and package not in RETENTION_PACKAGES:
+        return {package: RetentionPreview(package, blocker="RETENTION_PACKAGE_UNSUPPORTED")}
+    packages = RETENTION_PACKAGES if package is None else (package,)
+    if environment != "staging":
+        return {name: RetentionPreview(name, blocker="RETENTION_ENVIRONMENT_UNSUPPORTED") for name in packages}
+    project_root = project_root.resolve()
+
+    terminal = ConsoleTerminal()
+    try:
+        verified = _verified_staging_image_session(state_root, terminal)
+    except RuntimeError as error:
+        return {name: RetentionPreview(name, blocker=str(error)) for name in packages}
+
+    fixture_project = fixtures_project_id()
+    filesystem = LocalFilesystem(project_root, verified.state_root)
+    connections = LocalProjectConnectionStore(filesystem)
+    provider = _verified_image_provider(
+        project_root, verified, fixture_project,
+        fixture_connection=lambda: connections.read_connection(environment, fixture_project),
+    )
+    generation_provider = _local_generation_provider(project_root, verified.state_root)
+    if generation_provider is None:
+        return {name: RetentionPreview(name, blocker="GENERATION_COMMAND_ADAPTER_UNAVAILABLE") for name in packages}
+    generations = LocalRegistrationGenerationControl(filesystem, generation_provider)
+    request = RetentionRequest(environment)
+    items: dict[str, RetentionReviewItem] = {}
+    executors = {}
+    if "shared-edge" in packages:
+        lifecycle = build_local_operator(project_root, verified.state_root, arm_executor=False)
+
+        def edge_bindings() -> DeploymentImageBindings:
+            return DeploymentImageBindings(
+                provider.shared_edge_image_package, lifecycle.read_image_publication_history(environment),
+            )
+
+        def edge_preview() -> RetentionPreview:
+            return retention.preview(request, lambda: lifecycle.read_retention_deployment_history(environment))
+
+        retention = LocalArtifactRetention(
+            provider.shared_edge_image_package,
+            lambda: provider.read_shared_edge_registry(require_immutable=False), provider.read_retention_service,
+            generation_provider, generations.retention_generation_bindings, filesystem, terminal,
+            read_image_bindings=edge_bindings,
+        )
+        preview = edge_preview()
+        items["shared-edge"] = RetentionReviewItem(preview, "Shared Edge", "shared-edge")
+        if preview.proposed_removals:
+            executors["shared-edge"] = cleanup_executor or build_registry_cleanup(provider, edge_preview, edge_bindings)
+    if "fixture" in packages:
+        def fixture_bindings() -> DeploymentImageBindings:
+            return read_fixture_image_bindings(filesystem, provider.fixture_image_package)
+
+        def fixture_preview() -> RetentionPreview:
+            return fixture_retention.preview_package(environment)
+
+        fixture_retention = LocalFixtureArtifactRetention(
+            fixture_project, provider, connections, generations, generation_provider,
+            LocalApplicationHandoffs(filesystem), LocalApplicationHandoffStore(filesystem), filesystem, terminal,
+            read_image_bindings=fixture_bindings,
+            registry=lambda connection: provider.read_fixture_registry(connection, require_immutable=False),
+        )
+        preview = fixture_preview()
+        items["fixture"] = RetentionReviewItem(preview, "Fixture suite", "fixture/package")
+        if preview.proposed_removals:
+            executors["fixture"] = cleanup_executor or build_registry_cleanup(provider, fixture_preview, fixture_bindings)
+
+    reviewer = LocalRetentionReview(filesystem, terminal)
+    reviewer.review_batch(request, tuple(items.values()), acknowledge=not executors)
+    previews = {name: item.preview for name, item in items.items()}
+    expected_packages = {
+        "shared-edge": provider.shared_edge_image_package,
+        "fixture": provider.fixture_image_package,
+    }
+    recovery_pending = False
+    for name, executor in executors.items():
+        preview = previews[name]
+        if recovery_pending:
+            cleanup = ImageCleanupResult("blocked", "RETENTION_CLEANUP_PREVIOUS_RESTORATION_PENDING")
+            previews[name] = replace(preview, cleanup=cleanup)
+            terminal.write(f"Image cleanup for {preview.package} · {cleanup.blocker}")
+        else:
+            previews[name] = reviewer.execute_cleanup(request, items[name], executor, expected_packages[name])
+            cleanup = previews[name].cleanup
+            recovery_pending = cleanup is not None and cleanup.recovery_required
+    return previews
+
+
+def recover_local_image_retention(
+    project_root: Path, state_root: Path, environment: str,
+) -> RegistryRecoveryResult:
+    """Use a new verified staging session to restore only an abandoned registry setting."""
+
+    from infrastructure.operator.local_project_connections import LocalProjectConnectionStore
+    from infrastructure.operator.registry_coordination import RegistryRecoveryResult
+
+    if environment != "staging":
+        return RegistryRecoveryResult("blocked", blocker="RETENTION_ENVIRONMENT_UNSUPPORTED")
+    terminal = ConsoleTerminal()
+    project_root = project_root.resolve()
+    try:
+        verified = _verified_staging_image_session(state_root, terminal)
+        fixture_project = fixtures_project_id()
+        connections = LocalProjectConnectionStore(LocalFilesystem(project_root, verified.state_root))
+        provider = _verified_image_provider(
+            project_root, verified, fixture_project,
+            fixture_connection=lambda: connections.read_connection(environment, fixture_project),
+        )
+        return provider.registry_coordination().recover(terminal, provider)
+    except RuntimeError as error:
+        return RegistryRecoveryResult("blocked", blocker=str(error))
+    except (OSError, ValueError):
+        return RegistryRecoveryResult("blocked", blocker="RETENTION_LOCK_RECOVERY_SESSION_FAILED")
 
 
 def build_local_member_lifecycle(
@@ -1290,10 +1524,7 @@ def build_local_fixture_operator(
         TerraformCliAdapter,
     )
     from infrastructure.operator.deployment import DeploymentExecutor
-    from infrastructure.operator.deployment_provider import (
-        ClosedDeploymentGcloudRunner,
-        GcloudDeploymentProvider,
-    )
+    from infrastructure.operator.deployment_image_bindings import read_fixture_image_bindings
     from infrastructure.operator.fixture_lifecycle import FixtureSuiteLifecycle
     from infrastructure.operator.integration import ApplicationIntegrationLifecycle
     from infrastructure.operator.local_fixture_deployment import (
@@ -1304,6 +1535,8 @@ def build_local_fixture_operator(
         LocalFixtureLifecycleCommands,
         LocalFixtureOperator,
     )
+    from infrastructure.operator.local_fixture_retention import LocalFixtureArtifactRetention
+    from infrastructure.operator.local_registry_cleanup import build_registry_cleanup
     from infrastructure.operator.local_application_handoff import (
         LocalApplicationHandoffStore,
     )
@@ -1339,7 +1572,6 @@ def build_local_fixture_operator(
         state_root,
         terminal,
     )
-    gcloud = verified.executable
     configuration = verified.configuration
     resolved_state = verified.state_root
     fixture_project = fixtures_project_id()
@@ -1356,18 +1588,6 @@ def build_local_fixture_operator(
         ),
         private_state_root=resolved_state,
     )
-    image_provider = GcloudDeploymentProvider(
-        executable=gcloud,
-        cloud_sdk_configuration=configuration,
-        working_root=resolved_project,
-        runner=ClosedDeploymentGcloudRunner(
-            gcloud,
-            resolved_project,
-            configuration,
-        ),
-        fixture_project_id=fixture_project,
-        private_state_root=resolved_state,
-    )
     generation_provider = _local_generation_provider(resolved_project, resolved_state)
     if generation_provider is None:
         raise RuntimeError("GCLOUD_COMMAND_ADAPTER_UNAVAILABLE")
@@ -1382,11 +1602,19 @@ def build_local_fixture_operator(
         generations,
         initial_generation_binder=generations,
     )
+    connections = LocalProjectConnectionStore(filesystem)
+    image_provider = _verified_image_provider(
+        resolved_project, verified, fixture_project,
+        image_bindings=lambda package: read_fixture_image_bindings(filesystem, package),
+        fixture_connection=lambda: connections.read_connection("staging", fixture_project),
+    )
+    handoffs = LocalApplicationHandoffs(filesystem)
+    handoff_store = LocalApplicationHandoffStore(filesystem)
     integration = ApplicationIntegrationLifecycle(
         platform,
         attachment_reader=generation_provider,
         generation_control=generations,
-        project_connections=LocalProjectConnectionStore(filesystem),
+        project_connections=connections,
         terminal=terminal,
     )
     fixture_terraform_commands = LocalFixtureDeploymentCommands(
@@ -1399,14 +1627,25 @@ def build_local_fixture_operator(
         terminal,
         fixture_terraform_commands,  # type: ignore[arg-type]
     )
+    retention = LocalFixtureArtifactRetention(
+        fixture_project, image_provider, connections, generations, generation_provider,
+        handoffs, handoff_store, filesystem, terminal,
+        read_image_bindings=lambda: read_fixture_image_bindings(filesystem, image_provider.fixture_image_package),
+        registry=lambda connection: image_provider.read_fixture_registry(connection, require_immutable=False),
+        cleanup=lambda read_preview: build_registry_cleanup(
+            image_provider, read_preview,
+            lambda: read_fixture_image_bindings(filesystem, image_provider.fixture_image_package),
+        ),
+    )
     lifecycle = FixtureSuiteLifecycle(
         LocalFixtureLifecycleCommands(
             integration,
             image_provider,
             executor,
-            LocalApplicationHandoffs(filesystem),
+            handoffs,
             terminal,
-            LocalApplicationHandoffStore(filesystem),
+            handoff_store,
+            retention_review=retention.review,
         ),
         terminal=terminal,
     )
@@ -1414,7 +1653,7 @@ def build_local_fixture_operator(
         LocalGit(resolved_project),
         platform,
         lifecycle,
-        LocalApplicationHandoffs(filesystem),
+        handoffs,
         source_authority=source_authority,
     )
 

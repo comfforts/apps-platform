@@ -1,6 +1,6 @@
 # <u>App Platform threat model</u>
 
-Version 1.35 | Status: ADR-015 controls are implemented and Candidate-qualified by AP-M9-W10;
+Version 1.41 | Status: ADR-015 controls are implemented and Candidate-qualified by AP-M9-W10;
 AP-M9-W11 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 multi-attachment contract, every-target
 readback, atomic activation, all-fixture Version 3 compatibility, fourth-fixture repository controls,
@@ -1038,6 +1038,42 @@ The initial Version 3 family deliberately keeps project, region, network, owner,
 Mode, Identity Delivery, and audience at application scope. Allowing an attachment to override any
 of them would create a new trust boundary and is unavailable without a later accepted decision,
 design, threat update, and evidence gate.
+
+## AP-BL-009 · Planned image-retention controls
+
+Stale inventory, cross-project resolution, or incomplete revision and manifest coverage can make
+a required image appear eligible for removal. The
+[AP-BL-009 plan](plans/work-items/AP-BL-009_artifact_registry_retention.md) binds readback to the
+verified deployment project, package, and digest and suppresses eligibility when it cannot prove
+the protected set (AP-TM-007, AP-TM-008, and AP-TM-011 through AP-TM-013). The operator review
+records least-data evidence and grants no deletion authority (AP-TM-010 and AP-TM-011). Its
+[evaluation gate](05_evaluation_strategy.md#ap-eval-bl-009--operator-reviewed-image-retention-preview)
+separates deterministic coverage from staging readback.
+
+Before a staging cleanup run can temporarily disable immutability, compare fresh registry
+readback of each approved digest and its source tags with retained deployment records in the
+exact package. Keep images with missing or conflicting bindings out of the batch. Publication
+must enforce the same deployment-history binding after image deletion.
+Serialize the approved batch with concurrent publication and protection changes, record the
+restoration obligation before the toggle, and block further work until readback verifies the
+starting setting is restored. Independent crash recovery is scoped to that setting. Images and
+tags already deleted stay deleted. Production retains immutable tags.
+
+The shared lock uses the private staging Platform State bucket and conditional object
+generations. A stale confirmation or a lost lock cannot authorize a new write. Lock ownership
+does not expire by time. The independent recovery command requires the operator to confirm that
+the prior process and outstanding provider operations have stopped before it claims the lock.
+The staging commands that change protected references hold the same lock through provider
+readback and private result publication. Provider writes that time out retain the lock for
+recovery. First-time platform bootstrap creates the lock bucket before foundation can alter
+either the registry posture or a protected runtime reference. Live contention and recovery
+remain part of AP-EVAL-BL-009 staging evidence.
+
+The first approved cleanup pins the verified operator state directory in the shared lock.
+Later staging writers require the same history scope so a checkout with incomplete records
+cannot recreate a deleted source tag. Each cleanup rechecks the approved digest and tags
+before deletion, polls the scoped provider operation, and verifies absence. An uncertain
+mutation preserves the recovery obligation even if an immediate settings readback looks correct.
 
 ## <u>Remaining implementation and security decisions</u>
 

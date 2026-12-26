@@ -5,10 +5,12 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import re
 from typing import Any, Protocol
 
 from contracts.lifecycle import (
     load_lifecycle_document,
+    validate_lifecycle_material,
     validate_versioned_lifecycle_relationships,
     versioned_lifecycle_digest,
 )
@@ -609,6 +611,72 @@ class LocalFixtureQualificationEvidence:
             f"{result['application_id']}"
         )
 
+    @staticmethod
+    def _status(result: dict[str, Any], result_digest: str) -> dict[str, Any]:
+        """Project one immutable fixture result to its exact source-scoped pointer."""
+
+        outcome = (
+            "candidate-qualified"
+            if result["verdict"] == "qualified"
+            and result["source_authority"] == "candidate"
+            else result["verdict"]
+        )
+        return {
+            "application_id": result["application_id"],
+            "document_kind": "fixture-qualification-status",
+            "environment": result["environment"],
+            "format_version": 1,
+            "outcome": outcome,
+            "platform_qualification_digest": result[
+                "platform_qualification_digest"
+            ],
+            "registration_generation_digest": result[
+                "registration_generation_digest"
+            ],
+            "result_digest": result_digest,
+            "source_authority": result["source_authority"],
+        }
+
+    def read_retention_result(
+        self, environment: str, source_authority: str
+    ) -> tuple[str, dict[str, Any] | None]:
+        """Verify the exact current fixture result. Failed results supply no source pin."""
+
+        if environment != "staging":
+            raise ValueError("RETENTION_FIXTURE_QUALIFICATION_INVALID")
+        scope = {"environment": environment, "application_id": _APPLICATION_ID, "source_authority": source_authority}
+        root = self._root(scope)
+        payload = self._filesystem.read_state(f"{root}/current-status.v1.json")
+        if payload is None:
+            return "", None
+        try:
+            if len(payload) > 8192:
+                raise ValueError
+            status = json.loads(payload)
+            digest = status.get("result_digest") if isinstance(status, dict) else None
+            if not isinstance(digest, str) or re.fullmatch(r"sha256:[0-9a-f]{64}", digest) is None:
+                raise ValueError
+            stored = self._filesystem.read_state(f"{root}/results/{digest[7:]}.v1.json")
+            if stored is None or len(stored) > 262_144:
+                raise ValueError
+            result = json.loads(stored)
+            if (
+                not isinstance(result, dict)
+                or any(result.get(key) != value for key, value in scope.items())
+                or result.get("document_kind") != "fixture-qualification-result"
+                or result.get("format_version") != 1
+                or result.get("verdict") not in ("failed", "qualified")
+                or validate_lifecycle_material(result)
+                or digest != _digest(result)
+                or stored not in {_canonical(result), _canonical(result) + b"\n"}
+                or status != self._status(result, digest)
+                or payload not in {_canonical(status), _canonical(status) + b"\n"}
+            ):
+                raise ValueError
+        except (OSError, ValueError, KeyError, TypeError, RecursionError):
+            raise ValueError("RETENTION_FIXTURE_QUALIFICATION_INVALID") from None
+        return digest, result if result["verdict"] == "qualified" else None
+
     def publish(
         self,
         result: dict[str, Any],
@@ -627,27 +695,7 @@ class LocalFixtureQualificationEvidence:
             raise ValueError("fixture qualification result is invalid")
         root = self._root(result)
         result_path = f"{root}/results/{result_digest[7:]}.v1.json"
-        outcome = (
-            "candidate-qualified"
-            if result["verdict"] == "qualified"
-            and result["source_authority"] == "candidate"
-            else result["verdict"]
-        )
-        status = {
-            "application_id": result["application_id"],
-            "document_kind": "fixture-qualification-status",
-            "environment": result["environment"],
-            "format_version": 1,
-            "outcome": outcome,
-            "platform_qualification_digest": result[
-                "platform_qualification_digest"
-            ],
-            "registration_generation_digest": result[
-                "registration_generation_digest"
-            ],
-            "result_digest": result_digest,
-            "source_authority": result["source_authority"],
-        }
+        status = self._status(result, result_digest)
         status_path = f"{root}/current-status.v1.json"
         result_payload = _canonical(result) + b"\n"
         status_payload = _canonical(status) + b"\n"

@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping, Protocol
+from typing import TYPE_CHECKING, Any, Mapping, Protocol
+
+if TYPE_CHECKING:
+    from infrastructure.operator.artifact_retention import ArtifactRetentionCheckpoint
 
 
 @dataclass(frozen=True, slots=True)
@@ -211,3 +214,4 @@ class OperatorAdapters:
     execution_blockers: tuple[str, ...] = ()
     checker: StageChecker | None = None
     check_blockers: tuple[str, ...] = ()
+    artifact_retention: ArtifactRetentionCheckpoint | None = None

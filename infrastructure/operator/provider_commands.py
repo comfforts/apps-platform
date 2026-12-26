@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import dataclass
 import hashlib
 import json
@@ -9,6 +10,12 @@ from pathlib import Path
 import subprocess
 from typing import Any, Protocol
 
+from infrastructure.operator.cloud_run_retention import (
+    RetentionRevision,
+    RetentionRuntimeError,
+    retention_revision,
+    retention_revision_name,
+)
 from infrastructure.operator.integration import RegistrationGenerationProposal
 from infrastructure.operator.integration import AttachmentTargetReadback
 from infrastructure.operator.integration import ApplicationProjectConnectionReader
@@ -22,6 +29,7 @@ from infrastructure.operator.local_qualification import (
     ProviderQualificationSnapshot,
 )
 from infrastructure.operator.qualification import ComponentRevision
+from infrastructure.operator.registry_coordination import protected_reference_effect
 
 
 _ALLOWED_ENVIRONMENT = {
@@ -128,16 +136,23 @@ class ClosedGcloudRunner:
                 raise ValueError("provider input exceeds the approved bound")
 
     def run(self, request: ProviderCommandRequest) -> ProviderCommandResult:
+        """Run a closed provider command, fencing configuration and runtime mutations."""
+
         self.validate(request)
-        completed = subprocess.run(
-            list(request.argv),
-            cwd=request.cwd,
-            env=dict(request.environment),
-            input=request.stdin,
-            check=False,
-            capture_output=True,
-            timeout=request.timeout_seconds,
-        )
+        mutating = request.argv[1:3] == ("storage", "cp") or request.argv[1:4] in {
+            ("run", "services", "update"),
+            ("run", "services", "update-traffic"),
+        }
+        with protected_reference_effect() if mutating else nullcontext():
+            completed = subprocess.run(
+                list(request.argv),
+                cwd=request.cwd,
+                env=dict(request.environment),
+                input=request.stdin,
+                check=False,
+                capture_output=True,
+                timeout=request.timeout_seconds,
+            )
         return ProviderCommandResult(
             completed.returncode,
             completed.stdout,
@@ -343,6 +358,8 @@ class GcloudGenerationProvider(GenerationProvider):
         self,
         revision_name: str,
     ) -> dict[str, Any] | None:
+        """Read a named revision in the provider project and region, without mutation."""
+
         result = self._try_common(
             "run",
             "revisions",
@@ -748,6 +765,19 @@ class GcloudGenerationProvider(GenerationProvider):
         if environment != "staging":
             raise GenerationProviderError("GENERATION_ENVIRONMENT_UNAVAILABLE")
         return self._try_describe_named_service(self._service_name) is not None
+
+    def read_retention_revision(self, environment: str, name: str, package: str) -> RetentionRevision:
+        """Resolve a named Shared Edge revision's actual image in the staging provider."""
+
+        if environment != "staging":
+            raise RetentionRuntimeError("RETENTION_RUNTIME_ENVIRONMENT_INVALID")
+        retention_revision_name(name, self._service_name)
+        revision = self._describe_revision(name)
+        if revision is None:
+            raise RetentionRuntimeError("RETENTION_RUNTIME_REVISION_MISSING")
+        return retention_revision(
+            revision, name, self._service_name, (self._project_id, self._project_number), package
+        )
 
     @staticmethod
     def _service_assertion_audience(service: dict[str, Any]) -> str | None:

@@ -9,12 +9,15 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from contracts.lifecycle import canonical_lifecycle_bytes, lifecycle_digest
 from infrastructure.operator import (
+    GitSnapshot,
     LifecycleOperator,
     OperatorAdapters,
     OperatorInterrupted,
     StageContext,
 )
+from infrastructure.operator.artifact_retention import ArtifactRetentionCheckpoint, ImageCleanupResult, RetentionPreview
 from infrastructure.operator.deployment import (
     ActionProposal,
     CheckpointVerification,
@@ -27,12 +30,15 @@ from infrastructure.operator.deployment import (
     TerraformReadback,
 )
 from infrastructure.operator.local import LocalFilesystem
+from infrastructure.operator.registry_coordination import RegistryCoordinationError, RegistryLock, StagingRegistryCoordinator
+from tests.test_registry_coordination import _EDGE, _FIXTURE, _MemoryStore
 from tests.test_operator_lifecycle import (
     FakeDiscovery,
     FakeGit,
     FakeTerraform,
     FixedClock,
 )
+from tests.test_source_authority import candidate as candidate_source_snapshot
 
 
 SOURCE_REVISION = "4" * 40
@@ -138,6 +144,7 @@ class FakeCommands:
     plan_errors: list[str | DeploymentCommandError] = field(default_factory=list)
     recovered_taints: list[str] = field(default_factory=list)
     readback_error: str | None = None
+    published_image_digest: str = "sha256:" + "a" * 64
 
     def create_terraform_plan(
         self,
@@ -325,7 +332,7 @@ class FakeCommands:
             )
         return StageReadback(
             matched=True,
-            outputs=(("shared-edge-image-digest", "sha256:" + "a" * 64),),
+            outputs=(("shared-edge-image-digest", self.published_image_digest),),
         )
 
     def prepare_manual_checkpoint(self, context: StageContext) -> ManualCheckpoint:
@@ -452,7 +459,11 @@ class PlatformDeploymentTest(unittest.TestCase):
         executor: DeploymentExecutor,
         *,
         git: FakeGit | None = None,
+        artifact_retention: ArtifactRetentionCheckpoint | None = None,
+        source_authority: str = "accepted",
     ) -> LifecycleOperator:
+        """Build the complete deployment state machine using injected deterministic adapters."""
+
         return LifecycleOperator(
             OperatorAdapters(
                 git=git or FakeGit(),
@@ -480,7 +491,9 @@ class PlatformDeploymentTest(unittest.TestCase):
                 filesystem=LocalFilesystem(PROJECT_ROOT, state_root),
                 clock=FixedClock(),
                 executor=executor,
-            )
+                artifact_retention=artifact_retention,
+            ),
+            source_authority=source_authority,
         )
 
     def test_exact_private_plan_is_policy_checked_confirmed_applied_and_read_back(
@@ -1006,10 +1019,12 @@ class PlatformDeploymentTest(unittest.TestCase):
         )
 
     def test_oauth_checkpoint_displays_exact_values_pauses_and_never_receives_a_secret(self) -> None:
+        """Declining reuse opens the three existing setup checkpoints in order."""
+
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "work"
             root.mkdir(mode=0o700)
-            terminal = FakeTerminal()
+            terminal = FakeTerminal(approvals=[False])
             commands = FakeCommands(root)
             launcher = FakeCheckpointPageLauncher()
             executor = DeploymentExecutor(
@@ -1028,6 +1043,10 @@ class PlatformDeploymentTest(unittest.TestCase):
 
         self.assertEqual(result.outcome, "succeeded")
         self.assertEqual(result.manual_acknowledgement, "operator-attested")
+        self.assertEqual(
+            terminal.confirmations,
+            [("Reuse the existing OAuth branding, Web client, and Secret Manager version? [y/N] ", "yes")],
+        )
         self.assertEqual(len(terminal.pauses), 3)
         self.assertIn("step 1 of 3", terminal.pauses[0])
         self.assertIn("step 2 of 3", terminal.pauses[1])
@@ -1070,6 +1089,39 @@ class PlatformDeploymentTest(unittest.TestCase):
             (("oauth-client-id", "verified-client-id.apps.googleusercontent.com"),),
         )
         self.assertEqual(len(commands.manual_verifications), 1)
+
+    def test_oauth_reuse_skips_setup_pages_and_still_checks_readback(self) -> None:
+        """Reuse closes only after normal OAuth readback, without browser or setup pauses."""
+
+        for outcome in ("succeeded", "failed"):
+            with self.subTest(outcome=outcome), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory) / "work"
+                root.mkdir(mode=0o700)
+                terminal = FakeTerminal(approvals=[True])
+                commands = FakeCommands(root, checkpoint_outcomes=[outcome])
+                launcher = FakeCheckpointPageLauncher()
+                executor = DeploymentExecutor(
+                    root, terminal, commands, checkpoint_page_launcher=launcher,
+                )
+                context = _context("oauth-configuration", ("oauth-client-id", "oauth-secret-version"))
+
+                result = executor.execute(context)
+
+                self.assertEqual(result.outcome, outcome)
+                self.assertEqual(launcher.opened, [])
+                self.assertEqual(terminal.pauses, [])
+                self.assertEqual(
+                    terminal.questions,
+                    ["Paste the existing OAuth client ID (never the client secret): "],
+                )
+                self.assertEqual(
+                    commands.manual_verifications,
+                    [(context, 1, (("oauth-client-id", "verified-client-id.apps.googleusercontent.com"),))],
+                )
+                if outcome == "succeeded":
+                    self.assertEqual(result.manual_acknowledgement, "operator-attested")
+                else:
+                    self.assertEqual(result.blockers, ("CHECKPOINT_READBACK_MISMATCH",))
 
     def test_dns_checkpoint_polls_authoritative_and_recursive_readback_with_a_bound(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -1278,7 +1330,7 @@ class PlatformDeploymentTest(unittest.TestCase):
             working_root.mkdir(mode=0o700)
             state_root = base / "state"
             terminal = FakeTerminal(
-                approvals=[True] * 9,
+                approvals=[True] * 6 + [False] + [True] * 3,
             )
             commands = FakeCommands(working_root)
             executor = DeploymentExecutor(
@@ -1343,6 +1395,223 @@ class PlatformDeploymentTest(unittest.TestCase):
         self.assertIn("apps-staging.comfforts.com", transcript)
         self.assertNotIn("oauth_client_secret", transcript)
 
+    def test_first_platform_deploy_acquires_the_lock_between_bootstrap_and_foundation(self) -> None:
+        """Bootstrap can create the bucket, but protected stages need its shared lease."""
+
+        for pending in (False, True):
+            with self.subTest(pending=pending), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                store = _MemoryStore()
+                coordinator = StagingRegistryCoordinator(store, (_EDGE, _FIXTURE))
+                if pending:
+                    with coordinator.acquire("cleanup", _FIXTURE) as lease:
+                        lease.arm_restoration()
+
+                observed = []
+
+                class Commands(FakeCommands):
+                    """Record which lease was present for each fake Terraform apply."""
+
+                    def apply_terraform_plan(self, request, plan):
+                        observed.append((request.phase, store.read().lock.operation))
+                        super().apply_terraform_plan(request, plan)
+
+                work = root / "work"
+                terminal = FakeTerminal(approvals=[True] * 10)
+                executor, _, _ = self._executor(work, terminal=terminal, commands=Commands(work))
+                operator = self._lifecycle_operator(root / "state", terminal, executor)
+                prepared = operator.prepare("staging")
+                assert prepared.specification_digest is not None
+                with coordinator.protect_workflow(_EDGE, deferred=True):
+                    if pending:
+                        with self.assertRaisesRegex(RegistryCoordinationError, "^RETENTION_LOCK_RESTORATION_PENDING$"):
+                            operator.execute("staging", prepared.specification_digest)
+                        self.assertEqual([phase for phase, _ in observed], ["bootstrap"])
+                    else:
+                        self.assertEqual(operator.execute("staging", prepared.specification_digest).outcome, "succeeded")
+                        self.assertEqual(observed[0], ("bootstrap", None))
+                        self.assertTrue(all(operation == "protected-change" for _, operation in observed[1:]))
+                        self.assertEqual(store.read().lock.operation, "protected-change")
+                if not pending:
+                    self.assertEqual(store.read().lock, RegistryLock())
+
+    def test_platform_deploy_stops_after_publication_when_registry_recovery_is_pending(self) -> None:
+        """Keep the image checkpoint resumable and skip every later provider mutation."""
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            terminal = FakeTerminal(approvals=[True] * 9)
+            executor, _, commands = self._executor(root / "work", terminal=terminal)
+
+            class Checkpoint:
+                def review(self, request, read_history):
+                    self_request = read_history()
+                    assert self_request.progress_digest is not None and request.image_reference is not None
+                    return RetentionPreview(
+                        request.image_reference.split("@")[0],
+                        cleanup=ImageCleanupResult("restoration-pending", "RETENTION_CLEANUP_RESTORATION_PENDING"),
+                    )
+
+            operator = self._lifecycle_operator(root / "state", terminal, executor, artifact_retention=Checkpoint())
+            prepared = operator.prepare("staging")
+            self.assertIsNotNone(prepared.specification_digest)
+            result = operator.execute("staging", prepared.specification_digest)
+        self.assertEqual(result.outcome, "blocked")
+        self.assertEqual(result.blockers, ("RETENTION_CLEANUP_RESTORATION_PENDING",))
+        self.assertEqual([context.stage["stage_id"] for context in commands.action_readbacks][-1], "image-publish")
+        self.assertEqual(result.progress["active_stage"], "generation-publish")
+
+    def test_retention_checkpoint_runs_after_closed_image_on_deploy_resume_and_reuse(self) -> None:
+        """Interrupt before generation publication, then review again without publishing twice."""
+
+        observed = []
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            working_root = root / "work"
+            terminal = FakeTerminal(approvals=[True] * 10)
+            executor, _, commands = self._executor(working_root, terminal=terminal)
+
+            class Checkpoint:
+                """Observe persisted image-stage ordering and interrupt the first review."""
+
+                def review(self, request, read_history):
+                    """Verify the persisted closed image and record read-only call ordering."""
+
+                    path = root / "state/environments/staging/current-progress.v1.json"
+                    progress = json.loads(path.read_bytes())
+                    completed = tuple(item["stage_id"] for item in progress["completed"])
+                    observed.append((request, completed, read_history(), len(commands.executed_actions)))
+                    if len(observed) == 1:
+                        raise OperatorInterrupted
+
+            operator = self._lifecycle_operator(root / "state", terminal, executor, artifact_retention=Checkpoint())
+            prepared = operator.prepare("staging")
+            self.assertIsNotNone(prepared.specification_digest)
+            interrupted = operator.execute("staging", prepared.specification_digest)
+            standalone = operator.read_retention_deployment_history("staging")
+            publication = operator.read_image_publication_history("staging")
+            resumed = operator.execute("staging", prepared.specification_digest)
+            unchanged = operator.execute("staging", prepared.specification_digest)
+
+        self.assertEqual((interrupted.outcome, resumed.outcome, unchanged.outcome), ("interrupted", "succeeded", "unchanged"))
+        self.assertEqual(resumed.progress_digest, unchanged.progress_digest)
+        self.assertEqual(len(observed), 3)
+        self.assertEqual(observed[0][0], observed[1][0])
+        self.assertEqual(observed[1][0], observed[2][0])
+        self.assertEqual(observed[0][1][-1], "image-publish")
+        self.assertIsNotNone(standalone.in_flight_image)
+        self.assertEqual(publication, (standalone.in_flight_image,))
+        self.assertEqual(standalone.in_flight_image.image_reference, observed[0][0].image_reference)
+        self.assertEqual(standalone.progress_digest, observed[0][2].progress_digest)
+        self.assertEqual(observed[1][1], observed[0][1])
+        self.assertFalse(observed[1][2].runtime_expected)
+        self.assertTrue(observed[2][2].runtime_expected)
+        self.assertEqual(observed[0][3], observed[1][3])
+        self.assertEqual([context.stage["stage_id"] for context in commands.action_readbacks].count("image-publish"), 1)
+
+    def test_terminal_candidate_history_does_not_pin_images_for_recovery(self) -> None:
+        """A completed Candidate counts as prior runtime, while recovery follows Accepted Source."""
+
+        class CandidateGit(FakeGit):
+            """Provide the admitted staging Candidate fixture."""
+
+            def inspect(self) -> GitSnapshot:
+                """Return a clean Candidate revision distinct from main."""
+
+                return candidate_source_snapshot()
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            state = root / "state"
+            candidate_terminal = FakeTerminal(approvals=[True] * 10)
+            candidate_executor, _, _ = self._executor(root / "candidate", terminal=candidate_terminal)
+            candidate = self._lifecycle_operator(
+                state, candidate_terminal, candidate_executor, git=CandidateGit(), source_authority="candidate",
+            )
+            prepared = candidate.prepare("staging")
+            self.assertIsNotNone(prepared.specification_digest)
+            self.assertEqual(candidate.execute("staging", prepared.specification_digest).outcome, "succeeded")
+            candidate_history = candidate.read_retention_deployment_history("staging")
+            candidate_publications = candidate.read_image_publication_history("staging")
+            self.assertTrue(candidate_history.runtime_expected)
+            self.assertIsNone(candidate_history.recovery_image)
+            self.assertIsNone(candidate_history.in_flight_image)
+
+            accepted_terminal = FakeTerminal(approvals=[True] * 10)
+            accepted_executor, _, _ = self._executor(root / "accepted", terminal=accepted_terminal)
+            main = candidate_source_snapshot().main_revision
+            accepted = self._lifecycle_operator(
+                state, accepted_terminal, accepted_executor, git=FakeGit(revision=main),
+            )
+            prepared = accepted.prepare("staging")
+            self.assertIsNotNone(prepared.specification_digest)
+            self.assertEqual(accepted.execute("staging", prepared.specification_digest).outcome, "succeeded")
+            history = accepted.read_retention_deployment_history("staging")
+            self.assertTrue(history.runtime_expected)
+            self.assertIsNotNone(history.recovery_image)
+            self.assertEqual(history.recovery_image.source_authority, "accepted")
+            self.assertEqual(history.recovery_image.source_revision, main)
+            self.assertEqual(len(candidate_publications), 1)
+            self.assertEqual(candidate_publications[0].source_authority, "candidate")
+            self.assertEqual(
+                accepted.read_image_publication_history("staging"),
+                (history.recovery_image, candidate_publications[0]),
+            )
+
+    def test_retention_keeps_two_distinct_qualified_accepted_releases(self) -> None:
+        """Match archived qualification to successful deployments before selecting two digests."""
+
+        vector = PROJECT_ROOT / "contracts/lifecycle/test-vectors/valid/qualification-evidence.staging.synthetic.v1.json"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            state = root / "state"
+            filesystem = LocalFilesystem(PROJECT_ROOT, state)
+            for order, (revision, image, qualification) in enumerate((
+                ("a" * 40, "sha256:" + "1" * 64, "passing"),
+                ("b" * 40, "sha256:" + "2" * 64, "passing"),
+                ("c" * 40, "sha256:" + "2" * 64, "passing"),
+                ("d" * 40, "sha256:" + "3" * 64, "different-progress"),
+                ("e" * 40, "sha256:" + "4" * 64, "unqualified"),
+            ), start=1):
+                terminal = FakeTerminal(approvals=[True] * 10)
+                work = root / f"work-{order}"
+                commands = FakeCommands(work, published_image_digest=image)
+                executor, _, _ = self._executor(work, terminal=terminal, commands=commands)
+                operator = self._lifecycle_operator(state, terminal, executor, git=FakeGit(revision=revision))
+                prepared = operator.prepare("staging")
+                assert prepared.specification_digest is not None and prepared.specification is not None
+                deployed = operator.execute("staging", prepared.specification_digest)
+                self.assertEqual(deployed.outcome, "succeeded")
+                final = state / f"environments/staging/progress/{prepared.specification_digest[7:]}.final.v1.json"
+                os.utime(final, (order, order))
+                if qualification == "unqualified":
+                    continue
+
+                evidence = json.loads(vector.read_bytes())
+                evidence.update(
+                    source_revision=revision,
+                    profile_digest=prepared.specification["profile_digest"],
+                    specification_digest=prepared.specification_digest,
+                    deployment_progress_digest=deployed.progress_digest if qualification == "passing" else "sha256:" + "0" * 64,
+                )
+                for component in evidence["component_revisions"]:
+                    if component["name"] == "shared-edge-image":
+                        component["digest"] = image
+                evidence_digest = lifecycle_digest(evidence, "qualification-evidence")
+                filesystem.write_state(
+                    f"environments/staging/qualification/evidence/{evidence_digest[7:]}.v1.json",
+                    canonical_lifecycle_bytes(evidence, "qualification-evidence") + b"\n",
+                    replace=False,
+                )
+
+            history = operator.read_retention_deployment_history("staging")
+            self.assertEqual(
+                [(release.source_revision, release.image_reference) for release in history.qualified_release_images],
+                [("c" * 40, "sha256:" + "2" * 64), ("a" * 40, "sha256:" + "1" * 64)],
+            )
+            self.assertIsNotNone(history.recovery_image)
+            self.assertEqual(history.recovery_image.source_revision, "e" * 40)
+
     def test_interruption_resumes_without_repeating_any_closed_mutation(self) -> None:
         @dataclass
         class InterruptOnceTerminal(FakeTerminal):
@@ -1359,7 +1628,7 @@ class PlatformDeploymentTest(unittest.TestCase):
             working_root = base / "work"
             working_root.mkdir(mode=0o700)
             terminal = InterruptOnceTerminal(
-                approvals=[True] * 9,
+                approvals=[True] * 6 + [False, False] + [True] * 3,
             )
             commands = FakeCommands(working_root)
             executor = DeploymentExecutor(

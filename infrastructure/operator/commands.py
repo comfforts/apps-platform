@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import dataclass
 import json
 from pathlib import Path
@@ -17,6 +18,7 @@ from infrastructure.operator.deployment import (
     TerraformPlanArtifact,
 )
 from infrastructure.operator.diagnostics import capture_private_command_failure
+from infrastructure.operator.registry_coordination import protected_reference_effect
 
 
 _ALLOWED_ENVIRONMENT = {
@@ -748,21 +750,24 @@ class TerraformCliAdapter:
         terraform_root: Path,
         saved_plan: Path,
     ) -> None:
+        """Apply the exact approved plan and fence protected provider writes."""
+
         root = self._bounded(terraform_root, file_required=False)
         if not root.is_dir():
             raise ValueError("Terraform root is not a directory")
         plan = self._bounded(saved_plan, file_required=True)
-        applied = self._runner.run(
-            self._request(
-                root,
-                self._environment(),
-                "apply",
-                "-input=false",
-                "-auto-approve",
-                "-no-color",
-                str(plan),
+        with nullcontext() if request.phase == "bootstrap" else protected_reference_effect():
+            applied = self._runner.run(
+                self._request(
+                    root,
+                    self._environment(),
+                    "apply",
+                    "-input=false",
+                    "-auto-approve",
+                    "-no-color",
+                    str(plan),
+                )
             )
-        )
         if applied.returncode != 0:
             raise self._apply_failure(request, applied)
 

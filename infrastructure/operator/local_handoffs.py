@@ -232,6 +232,8 @@ class LocalApplicationHandoffs:
         application_id: str,
         maximum_generation: int,
     ) -> ApplicationHandoffRecord | None:
+        """Read the newest retained handoff usable by the selected fixture generation."""
+
         if (
             environment != "staging"
             or _APPLICATION_ID.fullmatch(application_id) is None
@@ -261,6 +263,16 @@ class LocalApplicationHandoffs:
         ):
             raise ValueError("ambiguous application handoff history")
         return latest
+
+    def contains_fixture_revision(
+        self, environment: str, revision: FixtureRevision, maximum_generation: int
+    ) -> bool:
+        """Check an exact qualification binding against retained accepted handoffs."""
+
+        return any(
+            record.registration_generation <= maximum_generation and record.fixture_revision == revision
+            for record in self._records(environment, revision.application_id)
+        )
 
 
 __all__ = (

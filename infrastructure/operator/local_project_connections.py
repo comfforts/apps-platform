@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 import json
 import os
 from pathlib import Path
@@ -26,6 +27,7 @@ from infrastructure.operator.project_connections import (
     SUBNETWORK_REFERENCE,
     canonical_connection_bytes,
 )
+from infrastructure.operator.registry_coordination import protected_reference_effect
 
 
 _PROJECT_ID = re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]")
@@ -200,16 +202,24 @@ class GcloudApplicationProjectProvider:
 
         environment = dict(os.environ)
         environment["CLOUDSDK_CONFIG"] = str(self._configuration)
-        completed = subprocess.run(
-            [str(self._executable), *arguments],
-            cwd=self._working_root,
-            env=environment,
-            check=False,
-            capture_output=True,
-            text=True,
-            stdin=subprocess.DEVNULL,
-            timeout=120,
+        reference_writes = (
+            ("artifacts", "repositories", "update"),
+            ("compute", "shared-vpc", "associated-projects", "add"),
+            ("projects", "add-iam-policy-binding"),
+            ("compute", "networks", "subnets", "add-iam-policy-binding"),
         )
+        mutating_reference = any(arguments[: len(prefix)] == prefix for prefix in reference_writes)
+        with protected_reference_effect() if mutating_reference else nullcontext():
+            completed = subprocess.run(
+                [str(self._executable), *arguments],
+                cwd=self._working_root,
+                env=environment,
+                check=False,
+                capture_output=True,
+                text=True,
+                stdin=subprocess.DEVNULL,
+                timeout=120,
+            )
         if check and completed.returncode != 0:
             raise ProjectCommandError(
                 self._command_failure_code(arguments, completed.stderr),
@@ -485,6 +495,8 @@ class GcloudApplicationProjectProvider:
         )
 
     def bootstrap_fixture_project(self, project_id: str) -> None:
+        """Create an immutable repository or coordinate any repair of an existing repository."""
+
         if project_id != self._fixture_project_id:
             raise ProjectCommandError("FIXTURE_PROJECT_ID_MISMATCH", ())
         platform = self._json("projects", "describe", PLATFORM_PROJECT_ID)
@@ -589,14 +601,15 @@ class GcloudApplicationProjectProvider:
                     "managed_by=apps-platform-operator,state_owner=application"
                 ),
             )
-        if self._json(
+        repository = self._json(
             "artifacts",
             "repositories",
             "describe",
             FIXTURE_ARTIFACT_REPOSITORY,
             f"--location={REGION}",
             f"--project={project_id}",
-        ) is None:
+        )
+        if repository is None:
             self._run(
                 "artifacts",
                 "repositories",
@@ -609,16 +622,17 @@ class GcloudApplicationProjectProvider:
                 "--immutable-tags",
                 "--labels=environment=qualification,state_owner=application",
             )
-        self._run(
-            "artifacts",
-            "repositories",
-            "update",
-            FIXTURE_ARTIFACT_REPOSITORY,
-            f"--location={REGION}",
-            f"--project={project_id}",
-            "--immutable-tags",
-            "--update-labels=environment=qualification,state_owner=application",
-        )
+        elif not self._repository_ready(repository, project_id):
+            self._run(
+                "artifacts",
+                "repositories",
+                "update",
+                FIXTURE_ARTIFACT_REPOSITORY,
+                f"--location={REGION}",
+                f"--project={project_id}",
+                "--immutable-tags",
+                "--update-labels=environment=qualification,state_owner=application",
+            )
 
     def connect_project(self, project_id: str, project_number: str) -> None:
         """Attach one application project and grant its Cloud Run service agent.

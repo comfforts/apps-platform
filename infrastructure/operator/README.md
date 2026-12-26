@@ -15,6 +15,66 @@ injected Git, GitHub, GCP, Terraform, DNS, terminal, filesystem, and clock bound
 uses an immutable `StageContext` and an injected `DeploymentExecutor`, so deterministic command
 fakes and the non-fake command boundary exercise the same orchestration interface.
 
+The internal artifact retention calculator classifies one normalized registry package at a time.
+It retains protected digests first, fills the five-version target by upload time, and keeps
+required manifests outside the version count. Each run proposes up to ten of the oldest excess
+versions per package and retains any additional versions for a later batch. The Shared Edge
+registry reader uses the verified Cloud SDK account to read the staging package through Artifact
+Registry's paginated API. It checks repository policy, complete tag bindings, and manifest coverage.
+Staging `platform-deploy` reviews
+the Shared Edge package after its image stage closes. The operator rechecks Cloud Run traffic,
+resolved revision images, retained predecessor bindings, and current deployment, qualification, and
+Accepted recovery bindings before displaying proposals. The two newest distinct Shared Edge
+digests with matching successful Accepted deployment and qualification records also stay protected.
+Terminal Candidate history corroborates
+prior runtime presence. The shared formatter lists the full registry once and shows image labels,
+upload times, and tags newest first within each retention group. A blocked preview leaves the deployment's own checks in
+charge. Operator review evidence is private and has no approval effect on provider actions.
+`make operator-check` verifies this flow without cloud access.
+
+The fixture retention readback uses the dedicated fixture project's verified connection. It reads
+the immutable `fixture` package and the service, traffic, and resolved revision images for all
+five fixture attachments. `fixture-deploy` correlates these reads with retained handoff,
+qualification, and recovery records before showing the optional preview. Incomplete or changed
+coverage suppresses removal proposals. Review occurs before Terraform planning and writes only
+private review evidence.
+
+`platform-image-retention` runs both package previews outside deployment and groups outcomes by
+package. Set `RETENTION_PACKAGE=shared-edge` or `RETENTION_PACKAGE=fixture` to review one. The command
+uses one verified staging Cloud SDK session to read existing protection bindings, including
+Shared Edge progress and the fixture project's reviewed active generation. The checkout and
+`SOURCE_AUTHORITY` do not control standalone admission.
+The command offers one acknowledgement after displaying all selected packages, writes a private
+review record per package, and requires no Terraform executor.
+
+Both staging previews compare registry inventory with existing deployment records and retain
+excess images with missing or conflicting source bindings. The publishers verify immutable
+registry inventory before building and reject a conflicting source tag or an absent tag with
+a prior binding. Shared Edge reads its closed publication stage. Fixture deployment saves its
+verified binding in the existing private fixture evidence directory before collecting a preview
+or running Terraform. It keeps the fixture preview results in the `reviews/` subdirectory.
+The same fixture binding reader includes the one-time approved historical evidence in
+`retention-previews/fixture/publications/`. It validates references to existing fixture
+preparations and reads publication evidence for the historical images without preparation records.
+
+Both publishers acquire a generation-checked lock in the staging Platform State bucket. The
+staging commands that change protected references hold the same lease through readback and
+record publication. Nested image publication reuses that lease. The guarded cleanup backend can
+record a restoration obligation on the same lock.
+`platform-image-retention-recover` uses a fresh verified session and generation-bound typed
+approval to restore immutable tags for an abandoned operation. It exposes no image deletion
+interface.
+
+Standalone and deployment retention reviews use `local_registry_cleanup.py` and the same
+approval flow in `retention_cleanup.py`. An initial yes/no prompt precedes typed approval for
+the exact batch and, for an immutable repository, separate temporary-disable approval.
+Each phrase appears in quotes
+on its own line. The operator names the repository when re-enabling tag immutability. The
+shared lease protects batch revalidation, version deletion, and restoration. A deployment
+borrows its held lease through the cleanup checkpoint. The first approved batch pins the same private operator
+state directory for later staging writes. An uncertain registry mutation keeps the lease
+for the settings-only recovery command.
+
 ## Implemented commands
 
 The W9 deployed evidence describes the Version 1 predecessor operation. Repository consumers emit
@@ -34,6 +94,8 @@ make platform-prepare ENVIRONMENT=staging
 make platform-status ENVIRONMENT=staging
 make platform-generation-status ENVIRONMENT=staging
 make platform-deploy ENVIRONMENT=staging
+make platform-image-retention ENVIRONMENT=staging
+make platform-image-retention ENVIRONMENT=staging RETENTION_PACKAGE=fixture
 make fixture-project-bootstrap \
   ENVIRONMENT=staging \
   FIXTURES_PROJECT_ID=comfforts-fixtures-nonprod \
@@ -315,9 +377,10 @@ confirmation, application of the same bound artifact, and provider/state readbac
 use the same reviewed confirmation model. The operator module derives the four backend buckets,
 foundation names, notification email, empty initial Registration Generation, and phase variable
 files from committed profile, verified session, and prior stage outputs; the human maintains no
-Terraform variable manifest. OAuth and DNS display exact non-secret instructions,
-wait for Enter in the same process, and then use provider-verified or explicitly operator-attested
-readback with bounded DNS/TLS polling.
+Terraform variable manifest. OAuth offers reuse before opening its three console pages. Approved
+reuse keeps the operator's OAuth client ID attestation and the enabled Secret Manager version
+readback in the same process. Declining reuse shows the numbered setup steps and waits for Enter
+after each. DNS uses provider readback with bounded DNS/TLS polling.
 
 Outputs generates one canonical application-scoped bundle beneath the private operator directory
 without exposing a secret or another application's values. It defaults to V2 compatibility and

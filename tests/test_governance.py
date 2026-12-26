@@ -1185,6 +1185,10 @@ class ProjectAuthorityTest(unittest.TestCase):
         overview = (
             PROJECT_ROOT / "docs/04_implementation_plan.md"
         ).read_text(encoding="utf-8")
+        retention_plan = "work-items/AP-BL-009_artifact_registry_retention.md"
+        retention = (PROJECT_ROOT / "docs/plans" / retention_plan).read_text(encoding="utf-8")
+        backlog = (PROJECT_ROOT / "docs/07_back_log.md").read_text(encoding="utf-8")
+        evaluation = (PROJECT_ROOT / "docs/05_evaluation_strategy.md").read_text(encoding="utf-8")
         docs_router = (PROJECT_ROOT / "docs/README.md").read_text(encoding="utf-8")
 
         self.assertRegex(index, r"(?m)^Version \d+\.\d+$")
@@ -1211,13 +1215,22 @@ class ProjectAuthorityTest(unittest.TestCase):
         self.assertNotIn("### AP-M9-W13", m9)
         self.assertNotIn("### AP-M9-W14", m9)
         self.assertIn("AP-M9-W11 Accepted Source staging", m9)
-        for page in (overview, index):
+        for page, plan_path in ((overview, f"plans/{retention_plan}"), (index, retention_plan)):
             status = page.split("## Current implementation status\n", 1)[1]
             status = status.split("\n## ", 1)[0]
+            self.assertLess(
+                status.index("**Next work item:** [AP-BL-009"),
+                status.index("**Next planned milestone:** [AP-M10"),
+            )
+            self.assertIn(f"]({plan_path})", status)
             self.assertIn("**Completed milestone:** [AP-M9", status)
-            self.assertIn("**Next planned milestone:** [AP-M10", status)
             self.assertIn("generation 35", status)
             self.assertIn("rollback and restoration", status)
+        self.assertIn("**Status: Next work item.", retention)
+        retention_item = backlog.split('<a name="ap-bl-009"></a>', 1)[1]
+        retention_gate = evaluation.split("## AP-EVAL-BL-009", 1)[1].split("\n## ", 1)[0]
+        for authority in (retention_item, retention_gate):
+            self.assertIn(f"](plans/{retention_plan})", authority)
         self.assertIn("(plans/README.md)", overview)
         self.assertIn("plans/M9_interactive_platform_lifecycle.md", overview)
         self.assertIn("plans/work-items/M9-W12_real_application_staging_adoption.md", overview)

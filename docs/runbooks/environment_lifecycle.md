@@ -83,6 +83,101 @@ readable provider facts and reuses that specification when every binding remains
 it performs preparation itself. You do not need to run `platform-prepare` first or copy a digest
 between commands.
 
+### Review Shared Edge image retention during deployment
+
+Staging `platform-deploy` shows a read-only review of `app-platform-images/shared-edge` after
+image publication or verified reuse. It keeps the exact digests needed by serving traffic, tagged
+revisions, pending runtime changes, the reviewed predecessor, current passing qualification, and
+Accepted recovery. The `qualified-release` reason identifies the two newest distinct Shared Edge
+digests with successful Accepted deployments and matching passing qualification. Candidate images
+referenced only by terminal deployment records enter the normal
+five-version ranking. The preview reports how many of the latest five versions are kept and how
+many older versions need protection. It shows the full registry path once. Image rows show
+`package@digest`, UTC upload time, and tags, newest first within each group. The headings identify why images
+are kept and which proposed removals immutable tags block.
+
+Each preview proposes up to ten of the oldest excess versions per package. Additional excess
+versions appear under `Retained (later removal batch)`. Repeating a preview against the same inventory
+and protection records shows the same batch. The batch advances as registry readback confirms
+earlier removals.
+
+With an eligible batch, the command offers typed cleanup approval before the next provider
+mutation. Press Enter to decline. When there is no eligible batch, answer `y` to acknowledge
+the preview or press Enter to skip it. An incomplete or changed readback shows a blocker and no
+removal proposals. Resuming or repeating an unchanged deployment reviews fresh provider data
+without rebuilding the image. Private preview records live under
+`environments/staging/retention-previews/shared-edge/` in the selected operator state directory.
+See the [AP-BL-009 plan](../plans/work-items/AP-BL-009_artifact_registry_retention.md) for the
+verification scope.
+
+### Review or clean up images on demand
+
+```bash
+make platform-image-retention ENVIRONMENT=staging
+make platform-image-retention ENVIRONMENT=staging RETENTION_PACKAGE=fixture
+```
+
+The first command reviews both packages and groups the results under `shared-edge` and `fixture`.
+The second reviews only the package shared by the fixture suite. Use the same private operator
+state directory and verified staging Cloud SDK session as
+deployment. The standalone commands work from any checkout and use existing deployment records
+to establish image protection. The fixture review uses the existing dedicated project connection.
+
+The command uses the same protection checks and approvals as both deployment commands. It
+displays every selected package before asking for approval. For each eligible batch, it asks
+`Proceed with recommended digests removal [y/N]`. Answer `y` to see the typed deletion phrase
+bound to the exact digests and tags. Press Enter at the initial prompt to decline the batch.
+If the repository has immutable tags
+enabled, it then asks for a second typed approval to disable them temporarily. Each phrase
+appears in quotes on its own line. Enter the text inside the quotes, or press Enter to
+leave that batch untouched. When there are no eligible batches, one optional
+acknowledgement covers the completed previews.
+
+After approval, the operator rechecks the batch under the shared lock, deletes up to ten exact
+versions, waits for provider completion, and verifies the versions and their approved tags are
+absent. The operator names the repository when re-enabling immutability and verifies the
+original tag setting before continuing. If recovery is required, it
+stops before the next repository or deployment stage. The standalone result exits with status
+2 for a blocker. Verified deletion outcomes live in the private
+`environments/staging/retention-cleanup/` directory.
+
+The first approved batch pins the existing operator state directory on its host as the
+authoritative staging history. Continue to use that directory for staging publication and
+cleanup. `RETENTION_LOCK_HISTORY_SCOPE_MISMATCH` blocks a different or replaced directory from
+using an incomplete history. Preserve the deployment records when backing it up.
+
+Excess images with missing, conflicting, or mismatched deployment-record bindings appear under
+a `Retained` heading with the reason. Deployments verify immutable registry inventory and check
+the retained binding before building. `IMAGE_SOURCE_BINDING_TAG_MISSING` means deployment
+history records a digest for the source tag and the tag is absent from the registry. The
+operator stops before Cloud Build in that case.
+
+### Shared lock for staging workflows
+
+Staging deployment, qualification, registration changes, destruction, and fixture handoff and
+project changes use the same lock as image cleanup. A held lock can block either package. When a
+workflow reports `RETENTION_LOCK_BUSY`, let the active operator run finish before retrying. The
+first platform deployment creates the lock bucket during bootstrap and acquires the lock before
+foundation. Normal read-only readiness, status, and retention previews remain available.
+
+### Recover an abandoned registry operation
+
+```bash
+make platform-image-retention-recover ENVIRONMENT=staging
+```
+
+Use this command when either staging registry reports `RETENTION_LOCK_BUSY` or
+`RETENTION_LOCK_RESTORATION_PENDING` after an interrupted run. First verify that the original
+operator process has stopped and that any provider work it submitted has reached a terminal
+state. Use the verified staging Cloud SDK session and the same private
+operator state directory, which supplies the fixture project connection if needed.
+
+The command shows the recorded package and a quoted approval phrase tied to the current lock
+generation. It restores and verifies immutable tags when the record contains a restoration
+obligation. An abandoned publication or protected workflow without a restoration obligation
+needs only a lock release once its submitted provider work has stopped. Images already removed
+remain removed. If readback cannot verify restoration, the lock stays held for both registries.
+
 ## Check readiness without preparing intent
 
 Run preflight when you want to find and resolve prerequisites before a deployment session:
@@ -215,15 +310,17 @@ same source still cannot authorize preparation or deployment. Authentication, pr
 tool, DNS, and discovery failures remain blocking. Development preflight writes no lifecycle state
 and has no executor, Terraform-plan, provider-mutation, bundle, evidence, or qualification path.
 
-Each manual checkpoint first prints a pretty machine-readable record and then a numbered
-natural-language procedure. Follow the numbered procedure; the JSON record is supporting evidence,
-not the operator instruction by itself. OAuth is divided into three focused reviews: application
-branding, the Web client, and its Secret Manager version. Each review may leave an exact existing
-configuration unchanged or make only the displayed correction. The command prints and attempts to open
-the exact allow-listed Google Cloud console page for each step, pauses after each one, and asks for
-only the OAuth client ID after the client review. The Secret Manager step names the existing target
-and requires exactly one enabled version before readback. The script never asks for the OAuth
-client secret in the terminal.
+Each manual checkpoint first prints a machine-readable record. The OAuth checkpoint then asks
+whether to reuse the existing branding, Web client, and Secret Manager version. Choose reuse
+if the existing configuration matches the displayed values and the enabled secret version
+belongs to that Web client. On approval, enter the existing OAuth client ID in the terminal.
+The command skips all three console pages and checks that exactly one version is enabled in
+the displayed Secret Manager target.
+
+Press Enter or answer `n` to follow the three numbered console reviews for branding, the Web
+client, and its Secret Manager version. The command attempts to open each allow-listed console
+page, pauses after each step, and asks for the client ID after the client review. In either
+path, enter the client ID in the terminal and keep the client secret in Secret Manager.
 
 Before showing the DNS procedure, the command uses `dig` to compare the displayed address at every
 authoritative name server and the two approved recursive resolvers, and checks the authoritative
@@ -377,6 +474,15 @@ application from routing while reserving its identifier and route. Use `platform
 permanent retirement; it cannot be reversed.
 
 ## Deploy the staging fixtures
+
+Staging `fixture-deploy` saves and rereads its verified source revision and exact image digest
+before reviewing the dedicated `fixture` package or planning Terraform. It checks all five attachment services,
+including `web` and `api`, and keeps the source tags required by retained handoffs, qualification,
+and reviewed recovery. For an eligible batch, the same typed cleanup approvals apply. Press
+Enter to decline. Fixture Terraform waits if the registry still needs recovery. Bindings are
+private under `environments/staging/retention-previews/fixture/<application-id>/`, alongside the
+`reviews/` subdirectory for preview results. See the
+[AP-BL-009 fixture slice](../plans/work-items/AP-BL-009_artifact_registry_retention.md#ordered-slices).
 
 The synthetic fixtures exercise the same bundle and registration path as real applications:
 

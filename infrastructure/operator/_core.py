@@ -13,6 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 import json
+import re
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
@@ -32,7 +33,17 @@ from infrastructure.operator._interfaces import (
     StageExecution,
     StatusResult,
 )
-from infrastructure.operator.qualification import accepted_qualification_status
+from infrastructure.operator.qualification import (
+    QualifiedReleaseImage,
+    accepted_qualification_status,
+    read_qualified_release_images,
+)
+from infrastructure.operator.registry_coordination import require_protected_reference_lock
+from infrastructure.operator.artifact_retention import (
+    RetainedDeploymentImage,
+    RetentionDeploymentHistory,
+    RetentionRequest,
+)
 from infrastructure.operator.source_authority import (
     source_authority_blockers,
     validate_source_authority,
@@ -50,6 +61,8 @@ _PROFILE_PATHS = {
 _CURRENT_SPECIFICATION_VERSION = 2
 _CURRENT_WORKFLOW = "platform-deploy-v2"
 _HISTORICAL_WORKFLOW = "platform-deploy-v1"
+_RETENTION_IMAGE_OUTPUT = ("image-publish", "shared-edge-image-digest")
+_RETAINED_QUALIFIED_RELEASES = 2
 
 
 def _canonical_bytes(value: object) -> bytes:
@@ -727,6 +740,8 @@ class LifecycleOperator:
         environment: str,
         digest: str,
     ) -> dict[str, Any]:
+        """Read one private specification and verify its shape and exact digest."""
+
         base = (
             f"{self._state_directory(environment)}/specifications/"
             f"{digest[7:]}"
@@ -825,6 +840,8 @@ class LifecycleOperator:
         )
 
     def _load_progress(self, environment: str) -> dict[str, Any] | None:
+        """Read and validate current private progress against its stored workflow."""
+
         value = self._read_json_state(self._progress_path(environment))
         if value is None:
             return None
@@ -1290,6 +1307,8 @@ class LifecycleOperator:
     def _closed_outputs(
         progress: dict[str, Any],
     ) -> tuple[set[str], dict[tuple[str, str], str]]:
+        """Index the validated closed stages and their immutable outputs in memory."""
+
         closed: set[str] = set()
         outputs: dict[tuple[str, str], str] = {}
         for completed in progress["completed"]:
@@ -1298,6 +1317,138 @@ class LifecycleOperator:
             for output in completed["outputs"]:
                 outputs[(stage_id, str(output["name"]))] = str(output["value"])
         return closed, outputs
+
+    def _retained_terminal_deployments(
+        self, environment: str
+    ) -> tuple[tuple[dict[str, Any], dict[str, Any]], ...]:
+        """Load each terminal progress snapshot with its verified deployment specification."""
+
+        directory = f"{self._state_directory(environment)}/progress"
+        retained = []
+        for path in self._adapters.filesystem.list_state(directory, suffix=".final.v1.json"):
+            value = self._read_json_state(path)
+            if value is None:
+                raise ValueError("retained deployment record is missing")
+            digest = value.get("specification_digest")
+            if (
+                not isinstance(digest, str)
+                or re.fullmatch(r"sha256:[0-9a-f]{64}", digest) is None
+                or path != self._terminal_progress_path(environment, digest)
+            ):
+                raise ValueError("retained deployment record binding mismatch")
+            specification = self._load_specification(environment, digest)
+            progress = self._normalize_progress(value, environment)
+            if (
+                progress is None
+                or not self._valid_progress(progress, environment, specification["workflow"])
+                or validate_lifecycle_material(progress)
+                or progress["status"] not in _REPLACEABLE_PROGRESS
+                or progress["source_revision"] != specification["source"]["revision"]
+            ):
+                raise ValueError("retained deployment record is invalid")
+            retained.append((progress, specification))
+        return tuple(retained)
+
+    def read_image_publication_history(self, environment: str) -> tuple[RetainedDeploymentImage, ...]:
+        """Read closed image stages from current and retained Shared Edge deployments.
+
+        A closed publication remains evidence when a later stage fails or when
+        it was run from Candidate Source. First publication may have empty history.
+        """
+
+        current = self._load_progress(environment)
+        deployments = self._retained_terminal_deployments(environment)
+        if current is not None:
+            specification = self._load_specification(environment, current["specification_digest"])
+            if current["source_revision"] != specification["source"]["revision"]:
+                raise ValueError("current deployment record binding mismatch")
+            deployments = ((current, specification), *deployments)
+        records = set()
+        for progress, specification in deployments:
+            _, outputs = self._closed_outputs(progress)
+            image = outputs.get(_RETENTION_IMAGE_OUTPUT)
+            if image is not None:
+                source = specification["source"]
+                records.add(RetainedDeploymentImage(source["authority"], source["revision"], image))
+        return tuple(sorted(records))
+
+    def read_retention_deployment_history(
+        self, environment: str, progress_digest: str | None = None
+    ) -> RetentionDeploymentHistory:
+        """Read Accepted recovery and qualified release images plus prior runtime presence.
+
+        Bind a deployment review to its closed progress snapshot. For a standalone
+        review, include the in-flight image binding and progress digest so changes
+        are detected between reads. Terminal Candidate records only corroborate
+        runtime presence. Keep the two newest distinct images whose successful
+        Accepted deployments match passing qualification evidence.
+        """
+
+        current = self._load_progress(environment)
+        if current is None:
+            raise ValueError("RETENTION_DEPLOYMENT_PROGRESS_UNAVAILABLE")
+        current_digest = _digest(current)
+        if progress_digest is not None and current_digest != progress_digest:
+            raise ValueError("RETENTION_READBACK_CHANGED")
+        closed, current_outputs = self._closed_outputs(current)
+        current_image = current_outputs.get(_RETENTION_IMAGE_OUTPUT)
+        in_flight = None
+        if progress_digest is None and current_image is not None and current["status"] not in _REPLACEABLE_PROGRESS:
+            specification = self._load_specification(environment, current["specification_digest"])
+            source = specification["source"]
+            if current["source_revision"] != source["revision"]:
+                raise ValueError("RETENTION_DEPLOYMENT_SOURCE_MISMATCH")
+            in_flight = RetainedDeploymentImage(source["authority"], source["revision"], current_image)
+        runtime_expected = "shared-edge" in closed
+        recovery_image = None
+        qualified = read_qualified_release_images(self._adapters.filesystem, environment)
+        qualified_images: dict[str, RetainedDeploymentImage] = {}
+        for progress, specification in self._retained_terminal_deployments(environment):
+            closed, outputs = self._closed_outputs(progress)
+            runtime_expected = runtime_expected or "shared-edge" in closed
+            image = outputs.get(_RETENTION_IMAGE_OUTPUT)
+            if image is None or specification["source"]["authority"] != "accepted" or progress["status"] != "succeeded":
+                continue
+            binding = RetainedDeploymentImage("accepted", progress["source_revision"], image)
+            if recovery_image is None:
+                recovery_image = binding
+            if len(qualified_images) < _RETAINED_QUALIFIED_RELEASES:
+                image_digest = image.rsplit("@", 1)[-1]
+                release = QualifiedReleaseImage(
+                    binding.source_revision, specification["profile_digest"], progress["specification_digest"],
+                    _digest(progress), image_digest,
+                )
+                if release in qualified:
+                    qualified_images.setdefault(image_digest, binding)
+        return RetentionDeploymentHistory(
+            recovery_image, runtime_expected, current_digest, in_flight, tuple(qualified_images.values()),
+        )
+
+    def _review_artifact_retention(
+        self, environment: str, progress: dict[str, Any], image: str | None
+    ) -> ExecutionResult | None:
+        """Review a closed staging image and stop the workflow while recovery is required."""
+
+        checkpoint = self._adapters.artifact_retention
+        if checkpoint is None or environment != "staging" or image is None:
+            return None
+        digest = _digest(progress)
+        try:
+            preview = checkpoint.review(
+                RetentionRequest(
+                    environment, self._source_authority, progress["source_revision"],
+                    progress["specification_digest"], image,
+                ),
+                lambda: self.read_retention_deployment_history(environment, digest),
+            )
+        except OperatorInterrupted:
+            return ExecutionResult("interrupted", progress, digest, self.status(environment))
+        if preview is not None and preview.cleanup is not None and preview.cleanup.recovery_required:
+            return ExecutionResult(
+                "blocked", progress, digest, self.status(environment),
+                (preview.cleanup.blocker or "RETENTION_CLEANUP_RESTORATION_PENDING",),
+            )
+        return None
 
     def _latest_successful_outputs(
         self,
@@ -1558,7 +1709,13 @@ class LifecycleOperator:
         environment: str,
         specification_digest: str,
     ) -> ExecutionResult:
-        """Execute or resume the fixed workflow for the approved preparation."""
+        """Execute or resume the approved fixed workflow with a post-image preview.
+
+        Staging CLI execution can bootstrap its lock bucket before holding the
+        protected-reference lease through foundation, runtime, and progress writes.
+        A closed image can be reviewed again on resume or unchanged execution.
+        Review does not add a deployment stage or confer mutation authority.
+        """
 
         _, profile_digest = self._load_profile(environment)
         try:
@@ -1611,6 +1768,9 @@ class LifecycleOperator:
             progress = self._load_progress(environment)
         except ValueError:
             return self._blocked_execution(environment, ("PROGRESS_READBACK_FAILED",))
+        if progress is not None and "bootstrap" in self._closed_outputs(progress)[0]:
+            if require_protected_reference_lock() and self._load_progress(environment) != progress:
+                return self._blocked_execution(environment, ("RETENTION_LOCK_PROGRESS_CHANGED",))
         if progress is None or (
             progress["specification_digest"] != specification_digest
             and progress["status"] in _REPLACEABLE_PROGRESS
@@ -1620,6 +1780,10 @@ class LifecycleOperator:
         elif progress["specification_digest"] != specification_digest:
             return self._blocked_execution(environment, ("ACTIVE_OPERATION_CONFLICT",))
         elif progress["status"] == "succeeded":
+            _, outputs = self._closed_outputs(progress)
+            stopped = self._review_artifact_retention(environment, progress, outputs.get(_RETENTION_IMAGE_OUTPUT))
+            if stopped is not None:
+                return stopped
             return ExecutionResult(
                 "unchanged", progress, _digest(progress), self.status(environment)
             )
@@ -1648,12 +1812,18 @@ class LifecycleOperator:
 
         assert self._adapters.executor is not None
         closed, outputs = self._closed_outputs(progress)
+        stopped = self._review_artifact_retention(environment, progress, outputs.get(_RETENTION_IMAGE_OUTPUT))
+        if stopped is not None:
+            return stopped
         announced_operator_stages: set[int] = set()
         for index, stage_template in enumerate(_DEPLOYMENT_STAGES):
             stage = dict(stage_template)
             stage_id = str(stage["stage_id"])
             if stage_id in closed:
                 continue
+            if stage_id not in {"preflight", "bootstrap-services", "bootstrap"}:
+                if require_protected_reference_lock() and self._load_progress(environment) != progress:
+                    return self._blocked_execution(environment, ("RETENTION_LOCK_PROGRESS_CHANGED",))
             operator_stage, operator_title = _OPERATOR_STAGE_PRESENTATION[stage_id]
             if operator_stage not in announced_operator_stages:
                 self._adapters.terminal.write(
@@ -1758,6 +1928,10 @@ class LifecycleOperator:
             closed.add(stage_id)
             for name, value in result.outputs:
                 outputs[(stage_id, name)] = value
+            if stage_id == _RETENTION_IMAGE_OUTPUT[0]:
+                stopped = self._review_artifact_retention(environment, progress, outputs.get(_RETENTION_IMAGE_OUTPUT))
+                if stopped is not None:
+                    return stopped
 
         return ExecutionResult(
             "succeeded", progress, progress_digest, self.status(environment)
@@ -2153,7 +2327,7 @@ class LifecycleOperator:
         return PrepareResult("prepared", True, True, specification, digest, ())
 
     def cancel(self, environment: str) -> _CancellationResult:
-        """Close one private active deployment without any external operation."""
+        """Close one private active deployment, serializing progress that can protect an image."""
 
         self._load_profile(environment)
         try:
@@ -2179,6 +2353,14 @@ class LifecycleOperator:
                 _digest(progress),
                 (),
             )
+
+        if "bootstrap" in self._closed_outputs(progress)[0]:
+            if require_protected_reference_lock() and (
+                self._load_progress(environment) != progress
+                or self._current_specification_digest(environment) != current_digest
+            ):
+                blockers = ("RETENTION_LOCK_PROGRESS_CHANGED",)
+                return _CancellationResult("blocked", progress, _digest(progress), blockers)
 
         specification_digest = str(progress["specification_digest"])
         if current_digest != specification_digest:

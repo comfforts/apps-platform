@@ -1,6 +1,6 @@
 # <u>App Platform evaluation strategy</u>
 
-Version 0.43 | Status: AP-M9-W10 Version 2 Candidate Source qualification complete; AP-M9-W11
+Version 0.51 | Status: AP-M9-W10 Version 2 Candidate Source qualification complete; AP-M9-W11
 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 Version 3 contract validation and atomic
 multi-target operator projection plus the fourth fixture application and separate qualifier are
@@ -11,7 +11,8 @@ and handoff-compiler checks. Integration-branch revision
 `366c7bfe4a126869a867498acc282da834958ec1` passed platform/fixture release qualification through
 the same commands. AP-EVAL-M9-10 is complete at the recorded Finance Assistant staging release and
 generation 35 exit readback. AP-EVAL-M10-01 owns live-application rollback and restoration and
-destructive recovery. AP-EVAL-M11-01 owns read-only production readiness.
+destructive recovery. AP-EVAL-M11-01 owns read-only production readiness. AP-EVAL-BL-009 is planned
+for the two staging image-retention previews.
 
 This document preserves AP-EVAL-M3 through AP-EVAL-M7 and the historical unexecuted AP-EVAL-M8 and
 standalone AP-EVAL-M9 proposals. The active AP-EVAL-M9 definition owns the operator-driven
@@ -1760,6 +1761,9 @@ identifier and redirect configuration, Secret Manager version metadata, Shared E
 reserved address, exact Squarespace instruction, authoritative and recursive DNS, certificate
 readiness, labels, budgets, retention, and provider/state inventories. Prove the wizard remained
 active across manual checkpoints, never received the OAuth secret, and stopped on every mismatch.
+Deterministic OAuth checks exercise the reuse decision before opening console pages. Approved
+reuse skips the pages and setup pauses, still checks the client ID and enabled Secret Manager
+version, and stops on failed readback. Declining reuse runs the three console reviews.
 
 #### AP-EVAL-M9-06 · Application bundles, attachments, and registration lifecycle
 
@@ -2019,6 +2023,81 @@ journey, qualified the Version 2 member directory, and restored the reviewed mem
 then repeated the platform and fixture journey from Accepted Source at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`. W12 owns one real-application staging release and
 the AP-M9 exit. The two later gates remain planned.
+
+## AP-EVAL-BL-009 · Operator-reviewed image retention preview
+
+The [AP-BL-009 work-item plan](plans/work-items/AP-BL-009_artifact_registry_retention.md) owns
+the planned preview and the two staging deployment journeys. Use deterministic provider fakes
+through both deploy entry points to verify package isolation, post-readback ordering, the
+five-version target and protected overflow, complete fixture attachment coverage, rollback and
+candidate digest protection, and fail-closed inventory and reference validation. Exercise
+acknowledged, skipped, and blocked previews. Verify that the preview adapter performs only reads.
+Verify the ten-version proposal cap per package and protect manifests of deferred versions. Use
+successive inventories to prove the next batch is recalculated after the first batch leaves.
+Verify that terminal Shared Edge Candidate history contributes to runtime presence while current
+deployment, qualification, and Accepted recovery still supply image protections.
+Verify that the two newest distinct Shared Edge images from successful Accepted deployments with
+matching passing qualification are protected, including when newer deployments lack matching
+qualification or reuse a digest.
+Exercise the standalone entry point with both its unfiltered package review and its closed
+single-package selector. Verify that a package blocker preserves the other package's result,
+the command verifies one staging session without source admission, and no deployment executor
+is armed. Verify one acknowledgement prompt when there are no eligible batches and a private
+decision per package.
+
+Exercise the default standalone cleanup composition and both deployment checkpoints with fake
+provider operations.
+Verify the initial yes/no prompt comes before either typed approval. A decline must stop the
+batch before the typed prompt or lock acquisition. Verify separate typed approval for the
+exact deletion batch and for temporarily disabling an immutable repository. Exercise both
+staging packages and starting settings, stale batches,
+source-binding checks, exact absence readback, partial deletion, interruption, an uncertain
+setting update response, and unverified restoration. Verify that the second staging repository
+cannot open until the first is restored, and that production rejects cleanup. Verify version
+deletion polls the exact provider operation and checks the approved tags for absence. Within
+both deployment workflows, verify cleanup borrows the deployment lease and hands it back after
+verified restoration. Verify an uncertain operation blocks the next mutation.
+
+For both staging packages, verify that the proposed batch compares fresh registry readback
+directly with retained deployment records to prove exact source-to-digest bindings.
+Exercise a missing record for a tagged or untagged image, conflicting digests for the same
+package and source, and a record whose digest disagrees
+with the proposed image. Verify that each affected image is retained while other eligible
+images can fill the batch. Confirm that publishing consults the same records after a deletion
+and rejects a different digest. Exercise a known tag whose registry entry is absent, a matching
+existing tag, first publication, and an unexpectedly mutable repository. Verify that fixture
+deployment saves and rereads the exact image evidence before collecting retention preview data
+or running Terraform. An interruption before the preview must leave that binding readable.
+For the one-time fixture backfill, verify that an approved preparation reference and a verified
+publication-only record enter the same binding reader. Verify an idempotent import, rejection
+of a conflicting build digest before the write, and later preview and publication decisions.
+
+Repository checks exercise a shared backend generation across both packages, rejecting
+concurrent acquisition, stale approval, and writes by a superseded holder. Test independent
+settings-only recovery with no approval, a lost restore response, and failed restore readback.
+Verify that abandoned publication recovery releases the verified lock without writing settings.
+
+Through the staging operator entry points, verify that a held cleanup lock prevents deployment
+changes, registration, detachment, retirement, qualification, runtime destruction, and writes
+to the handoff and connection records used by retention. Verify that qualification evidence
+and its current pointer are persisted before release. Test the first platform bootstrap before
+the lock bucket exists, acquisition before foundation, a resumed deployment with closed
+bootstrap, and publication nested under the same lease. Verify that a timed-out provider write
+leaves the lease held and that read-only operator paths remain available.
+
+Before live cleanup, verify the staging bucket and repository permissions and that the shared
+guard blocks publication and protected-reference changes during the window and while restoration
+is pending. Check that both registries share the pinned deployment history and that a different
+operator state directory cannot publish or clean up after enrollment. Demonstrate independent
+crash recovery after a partial batch. Verify that recovery
+restores only the starting tag immutability setting and that deleted digests and tags remain
+absent. Any later deletion requires fresh review and HO approval.
+
+After the implementation merges and the owner approves the staging journeys, verify each
+registry after publication or reuse and exact digest readback. Record the deployment and source
+references, exact package, retention counts and protection coverage, HO review outcome, and
+unchanged registry contents and policy across the preview. Apply the private evidence boundary.
+This gate proves the preview for the observed staging deployments.
 
 ## AP-EVAL-M10 · Platform destruction and recovery gate
 

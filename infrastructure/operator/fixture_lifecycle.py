@@ -10,7 +10,7 @@ from contracts.lifecycle import (
     validate_lifecycle_document,
     validate_versioned_lifecycle_document,
 )
-from infrastructure.operator._interfaces import OperatorTerminal
+from infrastructure.operator._interfaces import OperatorInterrupted, OperatorTerminal
 
 
 _REVISION = re.compile(r"^[0-9a-f]{40}$")
@@ -77,6 +77,32 @@ _FIXTURE_BY_ID = {item.application_id: item for item in _FIXTURES}
 
 
 @dataclass(frozen=True, slots=True)
+class FixtureRuntimeTarget:
+    """One closed attachment service in the dedicated fixture project."""
+
+    application_id: str
+    attachment_id: str
+    service_name: str
+    allowed_environments: tuple[str, ...]
+
+
+def fixture_runtime_targets() -> tuple[FixtureRuntimeTarget, ...]:
+    """Return every fixture service, including both services of the multi-attachment fixture."""
+
+    targets = []
+    for fixture in _FIXTURES:
+        multiple = bool(fixture.additional_attachment_ids)
+        for attachment in (fixture.root_attachment_id, *fixture.additional_attachment_ids):
+            targets.append(FixtureRuntimeTarget(
+                application_id=fixture.application_id,
+                attachment_id=attachment,
+                service_name=f"{fixture.application_id}-{attachment}" if multiple else fixture.application_id,
+                allowed_environments=("staging", "qualification") if multiple else ("qualification",),
+            ))
+    return tuple(targets)
+
+
+@dataclass(frozen=True, slots=True)
 class FixtureDeployRequest:
     """Exact fixture deployment request including the reviewed catalogue choice."""
 
@@ -118,6 +144,7 @@ class FixtureApplicationDeployRequest:
     source_revision: str
     image: FixtureImageReadback
     integration_bundle: dict[str, Any]
+    source_authority: str = "accepted"
 
 
 @dataclass(frozen=True, slots=True)
@@ -403,7 +430,7 @@ class FixtureSuiteLifecycle:
 
         The request and integration bundle must match the selected profile before
         image publication or Application State execution. The injected commands then
-        publish/read an immutable image, reconcile one fixture state root, and store
+        publish/read an immutable image, optionally review its retention, reconcile one fixture state root, and store
         the exact Application Handoff Request. Success returns its private path and
         digest without compiling or registering it; validation, provider, image,
         deployment, and readback failures return stable least-data blockers.
@@ -439,6 +466,7 @@ class FixtureSuiteLifecycle:
                     source_revision=request.fixture_source_revision,
                     image=image,
                     integration_bundle=bundle,
+                    source_authority=request.source_authority,
                 )
             )
             matched, deployment_blocker = self._deployment_matches(
@@ -455,6 +483,8 @@ class FixtureSuiteLifecycle:
                     request,
                     "FIXTURE_DEPLOYMENT_READBACK_MISMATCH",
                 )
+        except OperatorInterrupted:
+            return FixtureDeployResult("interrupted", request.application_id, None, None, None)
         except FixtureCommandError as error:
             return self._deploy_blocked(
                 request,

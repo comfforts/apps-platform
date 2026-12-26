@@ -66,8 +66,9 @@ approval to restore immutable tags for an abandoned operation. It exposes no ima
 interface.
 
 Standalone and deployment retention reviews use `local_registry_cleanup.py` and the same
-approval flow in `retention_cleanup.py`. They ask for typed approval for the exact batch and,
-for an immutable repository, separate temporary-disable approval. Each phrase appears in quotes
+approval flow in `retention_cleanup.py`. An initial yes/no prompt precedes typed approval for
+the exact batch and, for an immutable repository, separate temporary-disable approval.
+Each phrase appears in quotes
 on its own line. The operator names the repository when re-enabling tag immutability. The
 shared lease protects batch revalidation, version deletion, and restoration. A deployment
 borrows its held lease through the cleanup checkpoint. The first approved batch pins the same private operator

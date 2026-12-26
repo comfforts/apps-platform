@@ -171,9 +171,11 @@ deployment live in that directory's `reviews/` subdirectory.
    retention result. Recheck the relevant inventory and bindings before displaying proposals. If
    another change invalidates the readback, show a blocked preview. Show a bounded reason when
    the preview is blocked or there are no candidates.
-4. Offer typed approval for the exact eligible deletion batch. If the repository starts with
-   immutable tags, obtain separate typed approval to disable them temporarily. With no eligible
-   batch, offer acknowledgement of the preview. A resumed review uses fresh readback and approvals.
+4. Ask `Proceed with recommended digests removal [y/N]` for each eligible batch. If the
+   operator proceeds, request typed approval for the exact deletion batch. If the repository
+   starts with immutable tags, obtain separate typed approval to disable them temporarily. With
+   no eligible batch, offer acknowledgement of the preview. A resumed review uses fresh
+   readback and approvals.
 5. After a decline or verified restoration, continue when the deployment's prerequisites pass.
    An unresolved recovery obligation stops deployment before the next provider mutation. A
    publication or digest mismatch follows the existing deployment failure handling.
@@ -274,8 +276,9 @@ is held. An interrupted provider write or uncertain build keeps the lock for ind
 ### Deletion and restoration
 
 1. Read the selected repository's starting tag setting, exact image digests and tags, and current
-   protection records. Filter out images with missing or conflicting bindings. Show the exact
-   remaining batch for typed HO deletion approval. If the reviewed repository has immutable
+   protection records. Filter out images with missing or conflicting bindings. If the HO
+   proceeds after the preview, show the exact remaining batch for typed deletion approval.
+   If the reviewed repository has immutable
    tags enabled, ask the HO for separate typed approval to temporarily disable immutability
    for that repository.
 2. Once all required approvals are granted, serialize the batch with publication and other

@@ -238,7 +238,7 @@ def _batch(preview: RetentionPreview, package: str) -> CleanupBatch:
 
 
 class StagingImageRetentionCleanup:
-    """Get two independent approvals when needed, then run one staging batch."""
+    """Confirm interest and obtain exact approvals before executing a staging batch."""
 
     def __init__(self, backend: CleanupBackend) -> None:
         """Use an explicit backend that enforces shared exclusion and crash recovery."""
@@ -255,9 +255,9 @@ class StagingImageRetentionCleanup:
         """Run an approved batch or report a bounded reason before or after a write.
 
         The caller supplies the expected package from the verified staging session.
-        Presentation and approvals precede backend access. Announce restoration
-        when re-enabling immutability. An initially mutable repository requires
-        deletion approval only and keeps its original setting.
+        The operator opts in before seeing exact deletion approval. All approvals
+        precede backend access. Announce restoration when re-enabling immutability.
+        An initially mutable repository keeps its original setting.
         """
 
         if request.environment != "staging":
@@ -277,6 +277,9 @@ class StagingImageRetentionCleanup:
             for target in batch.targets
         ]
         try:
+            terminal.write("Proceed with recommended digests removal [y/N]")
+            if not terminal.confirm(""):
+                return ImageCleanupResult("declined")
             terminal.write("\n".join(["Approve deletion of this exact batch?", *targets, "", f'Type "{batch.approval}"']))
             if not terminal.confirm_exact("", batch.approval):
                 return ImageCleanupResult("declined")

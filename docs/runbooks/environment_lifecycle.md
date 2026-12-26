@@ -124,8 +124,10 @@ deployment. The standalone commands work from any checkout and use existing depl
 to establish image protection. The fixture review uses the existing dedicated project connection.
 
 The command uses the same protection checks and approvals as both deployment commands. It
-displays every selected package before asking for approval. For each eligible batch, it prints a
-typed deletion phrase bound to the exact digests and tags. If the repository has immutable tags
+displays every selected package before asking for approval. For each eligible batch, it asks
+`Proceed with recommended digests removal [y/N]`. Answer `y` to see the typed deletion phrase
+bound to the exact digests and tags. Press Enter at the initial prompt to decline the batch.
+If the repository has immutable tags
 enabled, it then asks for a second typed approval to disable them temporarily. Each phrase
 appears in quotes on its own line. Enter the text inside the quotes, or press Enter to
 leave that batch untouched. When there are no eligible batches, one optional

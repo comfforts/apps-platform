@@ -2044,8 +2044,10 @@ decision per package.
 
 Exercise the default standalone cleanup composition and both deployment checkpoints with fake
 provider operations.
-Verify separate typed approval for the exact deletion batch and for temporarily disabling an
-immutable repository. Exercise both staging packages and starting settings, stale batches,
+Verify the initial yes/no prompt comes before either typed approval. A decline must stop the
+batch before the typed prompt or lock acquisition. Verify separate typed approval for the
+exact deletion batch and for temporarily disabling an immutable repository. Exercise both
+staging packages and starting settings, stale batches,
 source-binding checks, exact absence readback, partial deletion, interruption, an uncertain
 setting update response, and unverified restoration. Verify that the second staging repository
 cannot open until the first is restored, and that production rejects cleanup. Verify version

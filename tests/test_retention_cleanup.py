@@ -46,17 +46,34 @@ def _preview(package=_EDGE, immutable=True):
 
 
 class _Terminal:
-    """Capture displayed text and consume exact approval responses in order."""
+    """Capture displayed text and consume approval responses in order."""
 
     def __init__(self, events, answers):
+        """Use one ordered response stream for the operator's confirmation steps."""
+
         self.events = events
         self.answers = iter(answers)
 
     def write(self, message):
+        """Record output before the corresponding prompt or provider operation."""
+
         self.events.append(("display", message))
 
+    def confirm(self, prompt):
+        """Record the initial choice about reviewing deletion."""
+
+        self.events.append(("proceed", prompt))
+        return self._next_answer()
+
     def confirm_exact(self, prompt, expected):
+        """Record the expected deletion or immutability phrase."""
+
         self.events.append(("prompt", expected))
+        return self._next_answer()
+
+    def _next_answer(self):
+        """Return the next simulated answer or raise the simulated interruption."""
+
         answer = next(self.answers)
         if isinstance(answer, BaseException):
             raise answer
@@ -146,30 +163,35 @@ class RetentionCleanupTest(unittest.TestCase):
         self.first, self.second = (proposal.image.digest for proposal in self.preview.proposed_removals)
 
     def _execute(self, *answers, request=_REQUEST, preview=None, package=_EDGE):
-        """Run the public execution boundary with fake typed confirmations."""
+        """Run the public execution boundary with fake confirmation responses."""
 
         return self.gate.execute(request, preview or self.preview, package, _Terminal(self.events, answers))
 
-    def test_immutable_batch_has_two_approvals_and_verifies_every_write(self):
-        """Acquire the shared guard only after both exact confirmations."""
+    def test_immutable_batch_requires_proceed_and_both_typed_approvals(self):
+        """Acquire the guard after opt-in and both exact confirmations."""
 
-        result = self._execute(True, True)
+        result = self._execute(True, True, True)
         self.assertEqual(result.outcome, "deleted")
         self.assertEqual(result.deleted_digests, (self.first, self.second))
         self.assertIs(result.final_immutable_tags, True)
-        self.assertIn(f"{_EDGE}@{self.first}", self.events[0][1])
-        self.assertIn("source-" + f"{1:040x}", self.events[0][1])
-        deletion_phrase = self.events[1][1]
+        self.assertEqual(self.events[:2], [
+            ("display", "Proceed with recommended digests removal [y/N]"),
+            ("proceed", ""),
+        ])
+        self.assertTrue(self.events[2][1].startswith("Approve deletion of this exact batch?\n"))
+        self.assertIn(f"{_EDGE}@{self.first}", self.events[2][1])
+        self.assertIn("source-" + f"{1:040x}", self.events[2][1])
+        deletion_phrase = self.events[3][1]
         self.assertRegex(deletion_phrase, r"^delete [0-9a-f]{64}$")
-        self.assertTrue(self.events[0][1].endswith(f'\n\nType "{deletion_phrase}"'))
+        self.assertTrue(self.events[2][1].endswith(f'\n\nType "{deletion_phrase}"'))
         repository = _EDGE.rsplit("/", 1)[0]
         disable_phrase = f"disable immutability {repository}"
-        self.assertEqual(self.events[2:4], [
+        self.assertEqual(self.events[4:6], [
             ("display", f'Temporarily disable tag immutability for {repository}?\n\nType "{disable_phrase}"'),
             ("prompt", disable_phrase),
         ])
         bindings = ("verify-bindings", tuple(item.image.tags for item in self.preview.proposed_removals))
-        self.assertEqual(self.events[4:], [
+        self.assertEqual(self.events[6:], [
             ("acquire", _EDGE), ("read", True), ("preview", True), bindings, ("arm-recovery",),
             ("set", False), ("read", False), ("preview", False), bindings,
             ("delete", self.first), ("verify-delete", self.first),
@@ -181,21 +203,25 @@ class RetentionCleanupTest(unittest.TestCase):
     def test_terminal_output_failure_does_not_prevent_restoration(self):
         """Restore and verify the original tag setting even if the status message cannot print."""
 
-        terminal = _Terminal(self.events, (True, True))
-        with patch.object(terminal, "write", side_effect=[None, None, BrokenPipeError()]):
+        terminal = _Terminal(self.events, (True, True, True))
+        with patch.object(terminal, "write", side_effect=[None, None, None, BrokenPipeError()]):
             result = self.gate.execute(_REQUEST, self.preview, _EDGE, terminal)
         self.assertEqual(result.outcome, "deleted")
         self.assertIs(result.final_immutable_tags, True)
         self.assertFalse(self.repo.restoration_pending)
 
     def test_declined_or_interrupted_approval_leaves_backend_closed(self):
-        """Require both confirmations and treat EOF as a declined approval."""
+        """Stop at the first declined or interrupted response."""
 
-        for answers in ((False,), (True, False), (True, EOFError())):
+        for answers, exact_prompts in (
+            ((False,), 0), ((EOFError(),), 0), ((True, False), 1), ((True, EOFError()), 1),
+            ((True, True, False), 2), ((True, True, EOFError()), 2),
+        ):
             with self.subTest(answers=answers):
                 self.events.clear()
                 self.assertEqual(self._execute(*answers).outcome, "declined")
-                self.assertTrue(all(event[0] in {"display", "prompt"} for event in self.events))
+                self.assertEqual(sum(event[0] == "prompt" for event in self.events), exact_prompts)
+                self.assertTrue(all(event[0] in {"display", "proceed", "prompt"} for event in self.events))
 
     def test_production_cross_package_and_oversized_batches_are_blocked(self):
         """Reject unsupported scope and invalid batches before displaying an approval."""
@@ -217,7 +243,7 @@ class RetentionCleanupTest(unittest.TestCase):
         """A batch with an unverified durable source tag cannot open the window."""
 
         self.repo.binding_failure = True
-        result = self._execute(True, True)
+        result = self._execute(True, True, True)
         self.assertEqual(result.blocker, "RETENTION_CLEANUP_RECHECK_FAILED")
         self.assertNotIn(("set", False), self.events)
         self.assertNotIn(("arm-recovery",), self.events)
@@ -226,7 +252,7 @@ class RetentionCleanupTest(unittest.TestCase):
         """An updated protected digest invalidates the exact approved batch."""
 
         self.repo.change_after_disable = True
-        result = self._execute(True, True)
+        result = self._execute(True, True, True)
         self.assertEqual(result.blocker, "RETENTION_CLEANUP_RECHECK_FAILED")
         self.assertEqual(result.deleted_digests, ())
         self.assertEqual(self.events[-4:], [("set", True), ("read", True), ("finish-recovery",), ("close", False)])
@@ -240,7 +266,7 @@ class RetentionCleanupTest(unittest.TestCase):
                 self.repo = _GuardedRepository(self.preview, self.events)
                 self.gate = StagingImageRetentionCleanup(self.repo)
                 setattr(self.repo, attribute, True)
-                result = self._execute(True, True)
+                result = self._execute(True, True, True)
                 self.assertEqual(result.blocker, "RETENTION_CLEANUP_DISABLE_FAILED")
                 self.assertEqual(result.deleted_digests, ())
                 self.assertEqual(self.events[-4:], [("set", True), ("read", True), ("finish-recovery",), ("close", False)])
@@ -257,7 +283,7 @@ class RetentionCleanupTest(unittest.TestCase):
                 self.repo = _GuardedRepository(self.preview, self.events)
                 self.gate = StagingImageRetentionCleanup(self.repo)
                 self.repo.delete_failure = (self.second, error)
-                result = self._execute(True, True)
+                result = self._execute(True, True, True)
                 self.assertEqual(result.blocker, blocker)
                 self.assertEqual(result.deleted_digests, (self.first,))
                 self.assertIs(result.final_immutable_tags, True)
@@ -267,7 +293,7 @@ class RetentionCleanupTest(unittest.TestCase):
         """Report no confirmed deletion if the authoritative read fails."""
 
         self.repo.verification_failure = self.first
-        result = self._execute(True, True)
+        result = self._execute(True, True, True)
         self.assertEqual(result.blocker, "RETENTION_CLEANUP_DELETE_FAILED")
         self.assertEqual(result.deleted_digests, ())
         self.assertNotIn(("delete", self.second), self.events)
@@ -277,7 +303,7 @@ class RetentionCleanupTest(unittest.TestCase):
         """Close recovery only after readback confirms the original setting."""
 
         self.repo.restore_fails = True
-        result = self._execute(True, True)
+        result = self._execute(True, True, True)
         self.assertEqual(result.outcome, "restoration-pending")
         self.assertEqual(result.deleted_digests, (self.first, self.second))
         self.assertIs(result.final_immutable_tags, False)
@@ -287,17 +313,17 @@ class RetentionCleanupTest(unittest.TestCase):
         self.repo = _GuardedRepository(self.preview, self.events)
         self.gate = StagingImageRetentionCleanup(self.repo)
         self.repo.restore_response_lost = True
-        result = self._execute(True, True)
+        result = self._execute(True, True, True)
         self.assertEqual(result.outcome, "deleted")
         self.assertEqual(self.events[-3:], [("read", True), ("finish-recovery",), ("close", False)])
 
     def test_initially_mutable_repository_preserves_its_setting(self):
-        """Use deletion approval only and verify the original mutable posture."""
+        """Require one typed approval and verify the original mutable posture."""
 
         preview = _preview(immutable=False)
         self.repo = _GuardedRepository(preview, self.events)
         self.gate = StagingImageRetentionCleanup(self.repo)
-        result = self._execute(True, preview=preview)
+        result = self._execute(True, True, preview=preview)
         self.assertEqual(result.outcome, "deleted")
         self.assertIs(result.final_immutable_tags, False)
         self.assertEqual(sum(event[0] == "prompt" for event in self.events), 1)
@@ -320,7 +346,7 @@ class RetentionCleanupTest(unittest.TestCase):
                 with (
                     TemporaryDirectory() as directory,
                     patch("infrastructure.operator.local._verified_gcp_session", return_value=Mock(state_root=Path(directory))),
-                    patch("infrastructure.operator.local.ConsoleTerminal", return_value=_Terminal(events, [True] * 4)),
+                    patch("infrastructure.operator.local.ConsoleTerminal", return_value=_Terminal(events, [True] * 6)),
                     patch("infrastructure.operator.local._verified_image_provider", return_value=Mock(
                         shared_edge_image_package=_EDGE, fixture_image_package=_FIXTURE,
                     )),
@@ -347,7 +373,7 @@ class RetentionCleanupTest(unittest.TestCase):
         backend = Mock()
         backend.acquire.side_effect = CleanupBackendError("RETENTION_LOCK_RESTORATION_PENDING")
         result = StagingImageRetentionCleanup(backend).execute(
-            _REQUEST, self.preview, _EDGE, _Terminal(self.events, (True, True)),
+            _REQUEST, self.preview, _EDGE, _Terminal(self.events, (True, True, True)),
         )
         self.assertTrue(result.recovery_required)
         self.assertEqual(result.blocker, "RETENTION_LOCK_RESTORATION_PENDING")
@@ -385,7 +411,7 @@ class RetentionCleanupTest(unittest.TestCase):
         with (
             TemporaryDirectory() as directory,
             patch("infrastructure.operator.local._verified_gcp_session", return_value=Mock(state_root=Path(directory))),
-            patch("infrastructure.operator.local.ConsoleTerminal", return_value=_Terminal(events, [True] * 4)),
+            patch("infrastructure.operator.local.ConsoleTerminal", return_value=_Terminal(events, [True] * 6)),
             patch("infrastructure.operator.local._verified_image_provider", return_value=provider),
             patch("infrastructure.operator.local._local_generation_provider"),
             patch("infrastructure.operator.local.build_local_operator", return_value=lifecycle),
@@ -438,7 +464,7 @@ class RetentionCleanupTest(unittest.TestCase):
         executor = build_registry_cleanup(provider, self.repo.read_preview, lambda: DeploymentImageBindings(_EDGE, records))
         with coordinator.protect_workflow(_EDGE, deferred=False):
             owner = store.read().lock.owner
-            result = executor.execute(_REQUEST, self.preview, _EDGE, _Terminal(self.events, (True, True)))
+            result = executor.execute(_REQUEST, self.preview, _EDGE, _Terminal(self.events, (True, True, True)))
             self.assertEqual(result, ImageCleanupResult("deleted", deleted_digests=(self.first, self.second), final_immutable_tags=True))
             self.assertEqual(store.read().lock.owner, owner)
             self.assertEqual(store.read().lock.operation, "protected-change")

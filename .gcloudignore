@@ -9,6 +9,7 @@
 !edge/
 !edge/*.py
 !edge/catalogue.css
+!edge/catalogue.js
 !fixtures/
 !fixtures/*.py
 !infrastructure/

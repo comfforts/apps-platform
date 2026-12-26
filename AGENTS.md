@@ -70,40 +70,32 @@ documentation. [docs/README.md](docs/README.md) is the canonical router to that 
 
 ## Branch and review workflow
 
-- Start each new approved slice from an updated, clean `main` on a dedicated semantically named
-  branch unless the active plan explicitly defines an atomic multi-slice integration branch. For
-  that bounded exception, create the integration branch from updated clean `main`, create each
-  slice from the latest clean integration branch, and target every slice pull request back to that
+- Start each new approved work-item from an updated, clean `main` on a dedicated semantically named
+  branch unless the active plan explicitly defines an atomic multi work-item integration branch. For
+  that bounded exception, create the integration branch from updated clean `main`, create work branch for each
+  work-item from the latest clean integration branch, and target every work-item pull request back to that
   integration branch.
-- Treat milestones and work packages as planning containers rather than automatic branch or pull-
+- Treat milestones and work-item packages as planning containers rather than automatic branch or pull-
   request boundaries. Decompose a substantial work item into ordered, independently reviewable
-  functional slices; give each slice its own branch and pull request, and merge it before beginning
-  the next slice.
-- Keep an explicitly planned integration branch isolated from `main` until every required slice and
+  functional slices.
+- Keep an explicitly planned integration branch isolated from `main` until every required work-item and
   integration-level gate passes. Freeze an exact qualified integration revision before its
   cumulative pull request to `main`; any later tracked change invalidates that qualification and
   requires the documented gate to run again. Use the active plan for the integration branch name,
-  synchronization rule, ordered slices, and completion evidence.
+  synchronization rule, ordered work-items, and completion evidence.
 - Name branches `<type>/<short-scope>` using the primary change: `docs/` for documentation or
   governance-only work, `feat/` for product behavior, `fix/` for defect correction, `evidence/`
   for qualification evidence, and `chore/` for small maintenance. Use an owner-specified branch
   name when provided; never substitute an author or tool name such as `codex/` for the change type.
 - Keep `<short-scope>` functionality-oriented. Omit milestone and work-package identifiers from
-  branch names; name a `feat/` branch for the behavior that its slice delivers.
-- Keep one bounded slice per pull request. Merge it before starting the next documented slice.
-- Plan each slice for approximately five to eight coherent commits. Treat that range as a scope
+  branch names; name a `feat/` branch for the behavior the work item delivers.
+- Plan each work-item for approximately two to five coherent commit slices. Treat that range as a scope
   signal, not a reason to split one atomic cross-cutting change artificially.
-- Before creating a ninth substantive commit, stop and reassess the slice with the owner. Report
-  completed and remaining work, and propose a follow-up slice when the remainder adds a lifecycle,
-  authority boundary, contract family, or independently reviewable outcome. Newly discovered work
-  does not enter the current slice merely because it was found during implementation.
 - Use small coherent commits that remain independently reviewable. When the owner requests
   commit-by-commit review, leave each change uncommitted until approval.
 - During unmerged development, use amendments or fixup commits and consolidate them before pull-
   request handoff when that makes the history clearer. Preserve owner-approved commit-by-commit
   checkpoints, and never rewrite published history without owner approval.
-- Keep later-slice implementation out of the current branch even when its directories or
-  interfaces are already reserved.
 - Follow the completed and next work in the [implementation dashboard](docs/plans/README.md).
   Use the owning plan for its delivery sequence.
 - Obtain the repository owner's explicit approval before creating a branch or switching branches.

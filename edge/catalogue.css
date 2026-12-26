@@ -123,14 +123,40 @@ body {
     font-weight: 750;
 }
 
+.catalogue-card-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.25rem;
+    margin-block-end: 0.25rem;
+}
+
 .catalogue-card-mark {
     display: grid;
     place-items: center;
     min-inline-size: 2.25rem;
     min-block-size: 2.25rem;
-    margin-block-end: 0.25rem;
     border-radius: 0.75rem;
     font-size: 0.8125rem;
+}
+
+.catalogue-toggle {
+    max-inline-size: 100%;
+    min-block-size: 1.875rem;
+    inline-size: 1.875rem;
+    padding: 0;
+    border: 1px solid #d6deee;
+    border-radius: 0.5rem;
+    background: #f4f6fa;
+    color: #354560;
+    font: inherit;
+    font-weight: 750;
+    cursor: pointer;
+}
+
+.catalogue-toggle:hover {
+    background: #e8edff;
 }
 
 .catalogue-card h2 {
@@ -173,10 +199,44 @@ body {
     text-underline-offset: 0.16em;
 }
 
-.catalogue-card a:focus-visible {
+.catalogue-card :is(a, .catalogue-toggle):focus-visible {
     outline: 2px solid #3338ac;
     outline-offset: 2px;
     border-radius: 0.125rem;
+}
+
+.catalogue-card[data-expanded] {
+    grid-column: span 2;
+    grid-row: span 2;
+    gap: 0.75rem;
+    padding: clamp(0.75rem, 2vw, 1.5rem);
+    border-color: #8a93dc;
+    background: linear-gradient(#f0f1ff, #fff 8rem);
+}
+
+.catalogue-card[data-expanded] h2 {
+    font-size: clamp(1.25rem, 3vw, 2rem);
+}
+
+.catalogue-card[data-expanded] .catalogue-card-footer {
+    justify-content: flex-start;
+    gap: 0.625rem;
+    border-top: 1px solid #dde3ef;
+}
+
+.catalogue-details {
+    flex-basis: 100%;
+    margin: 0;
+    color: #354560;
+    font-size: 0.875rem;
+}
+
+.catalogue-card[data-expanded] a {
+    min-block-size: 2rem;
+    padding-inline: 0.75rem;
+    border-radius: 0.5rem;
+    background: #3338ac;
+    color: #fff;
 }
 
 .catalogue-empty {
@@ -205,5 +265,19 @@ body {
 
     .catalogue-card a {
         font-size: 0.75rem;
+    }
+
+    .catalogue-grid:has(.catalogue-card[data-expanded]) {
+        align-items: start;
+    }
+
+    .catalogue-card[data-expanded] {
+        grid-column: span 3;
+        grid-row: auto;
+        align-self: start;
+    }
+
+    .catalogue-card[data-expanded] .catalogue-summary {
+        font-size: 0.875rem;
     }
 }

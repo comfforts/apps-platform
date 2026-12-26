@@ -1,7 +1,7 @@
 """ASGI construction and request enforcement for the Shared Edge.
 
 The process binds one immutable compiled generation and the packaged catalogue
-stylesheet at startup. It serves platform catalogue, identity, and status
+assets at startup. It serves platform catalogue, identity, and status
 endpoints, selects one registered application route, and forwards admitted HTTP
 or WebSocket requests through injected adapters.
 Version 1 keeps its predecessor embedded-member behavior.  Version 2 applies
@@ -114,8 +114,9 @@ STATUS_PATH = "/_platform/status"
 MEMBER_VERIFY_PATH = "/_platform/member/verify"
 MEMBER_QUALIFICATION_PATH = "/_platform/member/qualification"
 CATALOGUE_STYLESHEET_FILE = Path(__file__).with_name("catalogue.css")
+CATALOGUE_SCRIPT_FILE = Path(__file__).with_name("catalogue.js")
 CATALOGUE_CONTENT_SECURITY_POLICY = (
-    "default-src 'none'; style-src 'self'; base-uri 'none'; "
+    "default-src 'none'; style-src 'self'; script-src 'self'; base-uri 'none'; "
     "frame-ancestors 'none'; form-action 'none'"
 )
 SESSION_LIFETIME_SECONDS = 8 * 60 * 60
@@ -154,6 +155,32 @@ def _closed_response(status_code: int, message: str) -> PlainTextResponse:
         f"{message}\n",
         status_code=status_code,
         headers={"Cache-Control": "no-store"},
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _CatalogueAsset:
+    """One packaged catalogue asset bound to its content-versioned URL."""
+
+    path: str
+    content: bytes
+    media_type: str
+
+
+def _load_catalogue_asset(file: Path, media_type: str) -> _CatalogueAsset | None:
+    """Read a fixed packaged file and return its exact route, or omit it if unavailable."""
+
+    try:
+        content = file.read_bytes()
+    except OSError:
+        return None
+    if not content:
+        return None
+    revision = sha256(content).hexdigest()
+    return _CatalogueAsset(
+        path=f"/_platform/catalogue/{revision}{file.suffix}",
+        content=content,
+        media_type=media_type,
     )
 
 
@@ -644,13 +671,14 @@ def create_app(
 ) -> ASGIApp:
     """Compose the bounded ASGI pipeline without opening a socket or performing I/O.
 
-    Startup binds the configured generation and reads the catalogue stylesheet
-    once. Provider access uses the injected adapters. A missing stylesheet
-    leaves a usable HTML catalogue.
+    Startup binds the configured generation and reads both catalogue assets
+    once. Provider access uses the injected adapters. Missing assets leave a
+    usable HTML catalogue.
     """
     active_generation: LoadedGeneration | None = None
-    catalogue_stylesheet: bytes | None = None
+    catalogue_assets: dict[str, _CatalogueAsset] | None = None
     catalogue_stylesheet_path: str | None = None
+    catalogue_script_path: str | None = None
     health = AdapterHealthRegistry(
         {
             "application_proxy": adapters.application_proxy is not None,
@@ -670,7 +698,8 @@ def create_app(
     async def lifespan(_: Starlette):
         """Bind the immutable generation and its process-local presentation at startup."""
 
-        nonlocal active_generation, catalogue_stylesheet, catalogue_stylesheet_path
+        nonlocal active_generation, catalogue_assets
+        nonlocal catalogue_stylesheet_path, catalogue_script_path
         binding = runtime_configuration._generation_binding()
         if binding is not None and active_generation is None:
             if adapters.generation_source is None:
@@ -684,14 +713,14 @@ def create_app(
                 health.observe("generation_source", available=False)
                 raise RuntimeError(f"generation startup failed: {error.code}") from None
             health.observe("generation_source", available=True)
-        if catalogue_stylesheet is None:
-            try:
-                catalogue_stylesheet = CATALOGUE_STYLESHEET_FILE.read_bytes()
-            except OSError:
-                catalogue_stylesheet = b""
-            if catalogue_stylesheet:
-                revision = sha256(catalogue_stylesheet).hexdigest()
-                catalogue_stylesheet_path = f"/_platform/catalogue/{revision}.css"
+        if catalogue_assets is None:
+            stylesheet = _load_catalogue_asset(CATALOGUE_STYLESHEET_FILE, "text/css")
+            script = _load_catalogue_asset(CATALOGUE_SCRIPT_FILE, "text/javascript")
+            catalogue_stylesheet_path = stylesheet.path if stylesheet else None
+            catalogue_script_path = script.path if script else None
+            catalogue_assets = {
+                asset.path: asset for asset in (stylesheet, script) if asset is not None
+            }
         yield
 
     async def unavailable(request: Request) -> Response:
@@ -702,6 +731,7 @@ def create_app(
         path = request_path(request.scope)
         if path is None:
             return _closed_response(400, "invalid request")
+        catalogue_asset = catalogue_assets.get(path) if catalogue_assets else None
         identity_ready = _identity_ready(runtime_configuration, adapters)
 
         if path == STATUS_PATH:
@@ -746,7 +776,7 @@ def create_app(
         if path in {LOGIN_PATH, CALLBACK_PATH, LOGOUT_PATH, MEMBER_VERIFY_PATH}:
             if request.method != "GET":
                 return _closed_response(405, "method not allowed")
-        if path in {"/", "/.well-known/jwks.json", catalogue_stylesheet_path}:
+        if path in {"/", "/.well-known/jwks.json"} or catalogue_asset is not None:
             if request.method not in {"GET", "HEAD"}:
                 return _closed_response(405, "method not allowed")
 
@@ -1066,6 +1096,7 @@ def create_app(
                 render_catalogue(
                     active_generation.configuration,
                     stylesheet_path=catalogue_stylesheet_path,
+                    script_path=catalogue_script_path,
                 ),
                 headers={
                     "Cache-Control": "no-store",
@@ -1073,13 +1104,13 @@ def create_app(
                     "X-Content-Type-Options": "nosniff",
                 },
             )
-        if catalogue_stylesheet is not None and path == catalogue_stylesheet_path:
+        if catalogue_asset is not None:
             return Response(
-                b"" if request.method == "HEAD" else catalogue_stylesheet,
-                media_type="text/css",
+                b"" if request.method == "HEAD" else catalogue_asset.content,
+                media_type=catalogue_asset.media_type,
                 headers={
                     "Cache-Control": "public, max-age=31536000, immutable",
-                    "Content-Length": str(len(catalogue_stylesheet)),
+                    "Content-Length": str(len(catalogue_asset.content)),
                     "X-Content-Type-Options": "nosniff",
                 },
             )

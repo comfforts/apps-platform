@@ -1,6 +1,6 @@
 # AP-BL-001 · Responsive Shared Edge catalogue
 
-Version 0.4 | **Status: In progress · slice 1 implemented locally.** The owner selected the Shared
+Version 0.5 | **Status: In progress · slices 1 and 2 implemented locally.** The owner selected the Shared
 Edge prototype and its desktop and mobile layouts. This plan includes
 [AP-BL-002](#slice-3--deployment-context-indicator-ap-bl-002) as a separate deployment-context
 slice. AP-M10 remains the next planned milestone.
@@ -20,13 +20,15 @@ slice. AP-M10 remains the next planned milestone.
 
 ## Implementation sequence
 
-Review each slice before starting its successor. The
-[shared staging verification](#shared-staging-verification) follows all three slices.
+Implement all three slices in order on `feat/responsive-edge-catalogue`. Commit each completed
+slice on that branch before starting the next. The completed branch targets `main` as one
+work item. Bring it up to date with `main` before running the
+[shared staging verification](#shared-staging-verification) on the cumulative revision.
 
 | Order | Slice | Status | Completion check |
 | ---: | --- | --- | --- |
 | 1 | [Server-rendered catalogue](#slice-1--server-rendered-catalogue) | Implemented locally | The root shows six cards per desktop row and three per mobile row. Listed applications, access labels, and canonical links work with JavaScript disabled. |
-| 2 | [Expandable cards](#slice-2--expandable-cards) | Planned | One card expands at a time. Desktop uses three columns with content-driven height, and mobile uses two columns and two rows. Keyboard operation and focus restoration work in both layouts. |
+| 2 | [Expandable cards](#slice-2--expandable-cards) | Implemented locally | One card expands at a time. Desktop uses three columns with content-driven height, and mobile uses two columns and two rows. Keyboard operation and focus restoration work in both layouts. |
 | 3 | [Deployment context indicator (AP-BL-002)](#slice-3--deployment-context-indicator-ap-bl-002) | Planned | The completed catalogue header displays the context verified for the running revision. Deterministic checks cover the three allowed labels and reject invalid contexts. |
 
 ## Outcome and layout
@@ -40,9 +42,8 @@ in the existing Shared Edge image. The implementation uses plain browser APIs wi
 | Desktop web | Six cards per row | Spans three columns. The card height follows its content. |
 | Mobile and narrow screens | Three cards per row | Spans two columns and two grid rows. Grid tracks can grow so the full details remain readable at narrow widths and enlarged text sizes. |
 
-Start with a proposed breakpoint of `64rem` for the six-column layout. Check both sides of
-the breakpoint with real card text before fixing the value. Keep the existing catalogue order
-in the DOM. Let surrounding cards reflow in that order when a card expands.
+Use a breakpoint of `64rem` for the six-column layout. Keep the existing catalogue order in the
+DOM. Let surrounding cards reflow in that order when a card expands.
 
 Each compact card shows the application name, its existing plain-text summary, an access badge,
 and an **Open app** link. Long summaries may be visually shortened in compact cards. Use
@@ -90,10 +91,11 @@ contacting a provider.
 
 ### Slice 2 · Expandable cards
 
-Build on the compact card markup from slice 1. Add a small same-origin script to operate the
-details controls, keep a single card expanded, and manage keyboard focus on collapse. Apply the
-agreed desktop and mobile expansion sizes. Verify the expanded details and the canonical link
-are keyboard-accessible, and that the compact list and links remain usable without enhancement.
+The same-origin [catalogue script](../../../edge/catalogue.js) attaches the hidden details
+buttons to their server-rendered panels. It keeps one expanded card, updates its accessible state,
+and restores focus when the card closes. Both layouts preserve the same summary, canonical link,
+and server-rendered card order. The expanded panel adds the access explanation. The compact
+catalogue still works without browser enhancement.
 
 ### Slice 3 · Deployment context indicator (AP-BL-002)
 

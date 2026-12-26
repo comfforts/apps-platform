@@ -369,9 +369,12 @@ class ProjectAuthorityTest(unittest.TestCase):
         )
         self.assertIn("run `make check` from the dedicated", instructions)
         self.assertNotIn("make -C apps-platform check", instructions)
-        self.assertIn("one bounded slice per pull request", instructions)
         self.assertIn(
-            "Treat milestones and work packages as planning containers",
+            "Obtain the repository owner's explicit approval before creating a branch or switching branches.",
+            normalized_instructions,
+        )
+        self.assertIn(
+            "Start each new approved work-item from an updated, clean `main`",
             normalized_instructions,
         )
         self.assertIn(
@@ -387,11 +390,11 @@ class ProjectAuthorityTest(unittest.TestCase):
             normalized_instructions,
         )
         self.assertIn(
-            "active plan explicitly defines an atomic multi-slice integration branch",
+            "active plan explicitly defines an atomic multi work-item integration branch",
             normalized_instructions,
         )
         self.assertIn(
-            "target every slice pull request back to that integration branch",
+            "target every work-item pull request back to that integration branch",
             normalized_instructions,
         )
         self.assertIn(
@@ -399,7 +402,6 @@ class ProjectAuthorityTest(unittest.TestCase):
             normalized_instructions,
         )
         self.assertIn("leave each change uncommitted until approval", instructions)
-        self.assertIn("Merge it before starting the next documented slice", instructions)
         self.assertIn("Name branches `<type>/<short-scope>`", instructions)
         self.assertIn("`docs/` for documentation or", instructions)
         self.assertIn("`feat/` for product behavior", instructions)

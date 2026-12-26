@@ -1711,7 +1711,7 @@ class SharedEdgeInterfaceTest(unittest.TestCase):
         self.assertEqual(headers[b"x-content-type-options"], b"nosniff")
         self.assertEqual(
             headers[b"content-security-policy"],
-            b"default-src 'none'; style-src 'self'; base-uri 'none'; "
+            b"default-src 'none'; style-src 'self'; script-src 'self'; base-uri 'none'; "
             b"frame-ancestors 'none'; form-action 'none'",
         )
         self.assertEqual(body.count(b'href="/alpha"'), 1)
@@ -1719,7 +1719,15 @@ class SharedEdgeInterfaceTest(unittest.TestCase):
         self.assertIn(b"Useful &#x27;tools&#x27; &amp; reports", body)
         self.assertIn(b">Public</span>", body)
         self.assertIn(b">Open app</a>", body)
-        self.assertNotIn(b"<script", body)
+        self.assertIn(b'type="button" hidden aria-expanded="false"', body)
+        self.assertIn(b'aria-controls="catalogue-details-alpha-app"', body)
+        self.assertIn(b'aria-label="Details for Alpha &amp; &quot;Friends&quot;"', body)
+        self.assertIn(
+            b'id="catalogue-details-alpha-app" hidden>'
+            b"You can open this app without signing in to the platform.",
+            body,
+        )
+        self.assertNotIn(b"<script>", body)
         self.assertNotIn(b"resource_reference", body)
         self.assertNotIn(b"contract-test-v1", body)
 
@@ -1736,6 +1744,7 @@ class SharedEdgeInterfaceTest(unittest.TestCase):
         self.assertIn(b"2 listed applications", body)
         self.assertIn(b">Public</span>", body)
         self.assertIn(b">Members only</span>", body)
+        self.assertIn(b"An active platform membership is required.", body)
         self.assertNotIn(b'href="/beta"', body)
         self.assertNotIn(b">Sign-in required</span>", body)
 
@@ -1757,6 +1766,7 @@ class SharedEdgeInterfaceTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(b"3 listed applications", body)
         self.assertIn(b">Sign-in required</span>", body)
+        self.assertIn(b"Sign in with your platform account to open this app.", body)
         links = (b'href="/alpha"', b'href="/beta"', b'href="/gamma"')
         self.assertEqual([body.count(link) for link in links], [1, 1, 1])
         self.assertLess(body.index(links[0]), body.index(links[1]))
@@ -1775,10 +1785,11 @@ class SharedEdgeInterfaceTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(b"<h1>Applications</h1>", body)
         self.assertIn(b"No applications are listed.", body)
+        self.assertNotIn(b"<script", body)
         self.assertNotIn(b'href="/alpha"', body)
 
-    def test_catalogue_stylesheet_is_served_at_only_its_content_versioned_path(self) -> None:
-        """Serve GET and HEAD for the packaged bytes and close other requests."""
+    def test_catalogue_assets_are_served_only_at_their_content_versioned_paths(self) -> None:
+        """Link and serve only the exact packaged stylesheet and script."""
 
         configuration, source = configured_generation(compiled_generation())
         handoff = RecordingRouteHandoff()
@@ -1786,59 +1797,68 @@ class SharedEdgeInterfaceTest(unittest.TestCase):
             configuration,
             RuntimeAdapters(generation_source=source, route_handoff=handoff),
         )
-        stylesheet = (PROJECT_ROOT / "edge/catalogue.css").read_bytes()
-        digest = hashlib.sha256(stylesheet).hexdigest()
-        path = f"/_platform/catalogue/{digest}.css"
-
         _, (_, _, html_body) = asyncio.run(request_during_lifespan(app, "/"))
-        self.assertIn(f'<link rel="stylesheet" href="{path}">'.encode(), html_body)
-
-        for method, expected_body in (("GET", stylesheet), ("HEAD", b"")):
-            with self.subTest(method=method):
-                _, (status, headers, body) = asyncio.run(
-                    request_during_lifespan(app, path, method=method)
-                )
-                self.assertEqual(status, 200)
-                self.assertEqual(headers[b"content-type"], b"text/css; charset=utf-8")
-                self.assertEqual(headers[b"x-content-type-options"], b"nosniff")
-                self.assertEqual(
-                    headers[b"cache-control"], b"public, max-age=31536000, immutable"
-                )
-                self.assertEqual(int(headers[b"content-length"]), len(stylesheet))
-                self.assertEqual(body, expected_body)
-
-        for method, requested_path, expected_status in (
-            ("GET", f"/_platform/catalogue/{'0' * 64}.css", 404),
-            ("GET", f"{path}/", 404),
-            ("GET", "/_platform/catalogue/catalogue.css", 404),
-            ("POST", path, 405),
+        for extension, media_type, tag in (
+            ("css", b"text/css", '<link rel="stylesheet" href="{path}">'),
+            ("js", b"text/javascript", '<script type="module" src="{path}"></script>'),
         ):
-            with self.subTest(method=method, path=requested_path):
-                _, (status, headers, _) = asyncio.run(
-                    request_during_lifespan(app, requested_path, method=method)
-                )
-                self.assertEqual(status, expected_status)
-                self.assertEqual(headers[b"cache-control"], b"no-store")
+            content = (PROJECT_ROOT / f"edge/catalogue.{extension}").read_bytes()
+            digest = hashlib.sha256(content).hexdigest()
+            path = f"/_platform/catalogue/{digest}.{extension}"
+            self.assertIn(tag.format(path=path).encode(), html_body)
+
+            for method, expected_body in (("GET", content), ("HEAD", b"")):
+                with self.subTest(asset=extension, method=method):
+                    _, (status, headers, body) = asyncio.run(
+                        request_during_lifespan(app, path, method=method)
+                    )
+                    self.assertEqual(status, 200)
+                    self.assertEqual(headers[b"content-type"], media_type + b"; charset=utf-8")
+                    self.assertEqual(headers[b"x-content-type-options"], b"nosniff")
+                    self.assertEqual(
+                        headers[b"cache-control"], b"public, max-age=31536000, immutable"
+                    )
+                    self.assertEqual(int(headers[b"content-length"]), len(content))
+                    self.assertEqual(body, expected_body)
+
+            for method, requested_path, expected_status in (
+                ("GET", f"/_platform/catalogue/{'0' * 64}.{extension}", 404),
+                ("GET", f"/_platform/catalogue/catalogue.{extension}", 404),
+                ("GET", f"{path}/", 404),
+                ("POST", path, 405),
+            ):
+                with self.subTest(method=method, path=requested_path):
+                    _, (status, headers, _) = asyncio.run(
+                        request_during_lifespan(app, requested_path, method=method)
+                    )
+                    self.assertEqual(status, expected_status)
+                    self.assertEqual(headers[b"cache-control"], b"no-store")
         self.assertFalse(handoff.requests)
 
-    def test_catalogue_links_work_when_packaged_stylesheet_is_unavailable(self) -> None:
+    def test_catalogue_links_work_when_a_packaged_asset_is_unavailable(self) -> None:
         """Fall back to HTML without changing generation or doing I/O at construction."""
 
-        configuration, source = configured_generation(compiled_generation())
-        with patch("edge._runtime.CATALOGUE_STYLESHEET_FILE") as stylesheet:
-            stylesheet.read_bytes.side_effect = FileNotFoundError
-            app = create_app(configuration, RuntimeAdapters(generation_source=source))
-            stylesheet.read_bytes.assert_not_called()
+        for filename_attribute, missing_tag in (
+            ("CATALOGUE_STYLESHEET_FILE", b'rel="stylesheet"'),
+            ("CATALOGUE_SCRIPT_FILE", b"<script"),
+        ):
+            with self.subTest(asset=filename_attribute):
+                configuration, source = configured_generation(compiled_generation())
+                with patch(f"edge._runtime.{filename_attribute}") as file:
+                    file.read_bytes.side_effect = FileNotFoundError
+                    app = create_app(configuration, RuntimeAdapters(generation_source=source))
+                    file.read_bytes.assert_not_called()
 
-            startup, (status, _, body) = asyncio.run(
-                request_during_lifespan(app, "/")
-            )
+                    startup, (status, _, body) = asyncio.run(
+                        request_during_lifespan(app, "/")
+                    )
+                    file.read_bytes.assert_called_once_with()
 
-        stylesheet.read_bytes.assert_called_once_with()
-        self.assertEqual(startup["type"], "lifespan.startup.complete")
-        self.assertEqual(status, 200)
-        self.assertIn(b'href="/alpha"', body)
-        self.assertNotIn(b'rel="stylesheet"', body)
+                self.assertEqual(startup["type"], "lifespan.startup.complete")
+                self.assertEqual(status, 200)
+                self.assertIn(b'href="/alpha"', body)
+                self.assertIn(b'type="button" hidden aria-expanded="false"', body)
+                self.assertNotIn(missing_tag, body)
 
     def test_reserved_unknown_and_malformed_paths_fail_closed(self) -> None:
         configuration, source = configured_generation(compiled_generation())

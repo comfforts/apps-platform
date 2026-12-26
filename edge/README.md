@@ -67,7 +67,8 @@ Public and authenticated Version 2 routes do not consult the member directory.
 | Path | Behavior |
 | --- | --- |
 | `/` | Render the active application catalogue as server-rendered cards from the bound generation. |
-| `/_platform/catalogue/<content-digest>.css` | Serve the one stylesheet packaged in the Shared Edge image at the exact path linked by the catalogue. |
+| `/_platform/catalogue/<content-digest>.css` | Serve the packaged catalogue stylesheet at its exact content-versioned path. |
+| `/_platform/catalogue/<content-digest>.js` | Serve the packaged card interaction at its exact content-versioned path. |
 | `/_platform/login` | Start a bounded Google OIDC authorization-code flow with PKCE. |
 | `/_platform/auth/callback` | Validate the callback and create an opaque server-side Platform Session. |
 | `/_platform/logout` | Delete the current Platform Session and clear its cookie. |
@@ -81,12 +82,18 @@ reservation but return their lifecycle-specific closed response instead of reach
 
 The catalogue lists active applications from the generation's public projection. Cards display
 their name, summary, Admission Mode label, and one canonical **Open app** link. The stylesheet
-uses six columns at widths of `64rem` and above and three below. Its URL is versioned by the
-content's SHA-256 digest. The edge reads the packaged stylesheet once at startup and serves it
-only for GET and HEAD. If the stylesheet is unavailable, the HTML remains usable by itself. The
-HTML is served with `Cache-Control: no-store` and a Content Security Policy limited to same-origin
-styles, with base URLs and framing blocked. The stylesheet is included by the Cloud Build source
-allowlist and the image's existing `COPY edge`.
+uses six columns at widths of `64rem` and above and three below. With the script loaded, a
+details button opens one card at a time. Its panel explains the app's Admission Mode. The
+expanded card spans three columns on desktop with content-driven height and spans two columns
+and two rows on mobile. Escape or the active button collapses the card and returns focus to
+that button. The script operates on the existing markup without requesting catalogue data.
+
+The edge reads the two packaged files once at startup and serves each for GET and HEAD at
+the URL versioned by its SHA-256 content digest. Missing assets leave the catalogue's text and
+links in the HTML. The details buttons remain hidden until the script attaches their controls.
+The HTML uses `Cache-Control: no-store` and a Content Security Policy that allows same-origin
+styles and scripts and blocks base URLs and framing. Both assets are included by the Cloud
+Build source allowlist and the image's existing `COPY edge`.
 
 ## Admission and identity delivery
 

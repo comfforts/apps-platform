@@ -850,7 +850,7 @@ Useful deeper references are:
 - [operator internals](infrastructure/operator/README.md) for implementation details and private
   state behavior.
 
-Use a semantic branch name, keep one bounded slice per pull request, update a public contract and
+Use the branch and pull-request workflow in [AGENTS.md](AGENTS.md), update a public contract and
 all consumers together, and run focused tests plus the complete `make check` gate before handoff.
 Do not treat a merge, static plan, local fake, or repository test as proof that an external
 environment is deployed or qualified.

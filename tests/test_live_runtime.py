@@ -156,6 +156,7 @@ class LiveRuntimeTest(unittest.TestCase):
             "!contracts/schemas/**",
             "!edge/*.py",
             "!edge/catalogue.css",
+            "!edge/catalogue.js",
             "!infrastructure/__init__.py",
             "!infrastructure/member_directory.py",
             "!infrastructure/images/shared-edge/Dockerfile",

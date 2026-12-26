@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import AbstractContextManager, ExitStack
 import json
 from pathlib import Path
 import sys
@@ -47,6 +48,7 @@ from infrastructure.operator.local import (
     build_local_operator,
     build_local_project_lifecycle,
     build_local_qualification,
+    protect_local_registry_references,
     recover_local_image_retention,
     review_local_image_retention,
 )
@@ -55,11 +57,33 @@ from infrastructure.operator.local_generation_status import LocalGenerationStatu
 from infrastructure.operator.output import print_result as _print
 from infrastructure.operator.member_lifecycle import PlatformMemberLifecycle
 from infrastructure.operator.qualification import QualificationLifecycle
-from infrastructure.operator.registry_coordination import RegistryRecoveryResult
+from infrastructure.operator.registry_coordination import (
+    ProtectedReferenceWorkflow,
+    RegistryCoordinationError,
+    RegistryRecoveryResult,
+    active_protected_reference_workflow,
+)
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_STATE_DIRECTORY = PROJECT_ROOT / ".platform-operator"
+_PROTECTED_REFERENCE_PACKAGES = {
+    "application-handoff": "shared-edge",
+    "cancel": "shared-edge",
+    "deploy": "shared-edge",
+    "destroy": "shared-edge",
+    "detach": "shared-edge",
+    "fixture-deploy": "fixture",
+    "fixture-destroy": "fixture",
+    "fixture-project-bootstrap": "fixture",
+    "fixture-qualify": "fixture",
+    "platform-connect-project": "fixture",
+    "qualify": "shared-edge",
+    "register": "shared-edge",
+    "retire": "shared-edge",
+}
+_DEFERRED_REFERENCE_LOCK = {"cancel", "deploy", "fixture-project-bootstrap"}
+_ReferenceWorkflowFactory = Callable[[Path, Path, str, bool], AbstractContextManager[ProtectedReferenceWorkflow]]
 _APPLICATION_INTEGRATION_CHECK_GUIDANCE = {
     "APPLICATION_PROJECT_CONNECTION_MISMATCH": (
         "the application project is not attached to the exact platform Shared VPC "
@@ -535,9 +559,13 @@ def _main(
     member_factory: Callable[
         [Path, str], PlatformMemberLifecycle
     ] = _default_member_factory,
+    reference_workflow: _ReferenceWorkflowFactory | None = None,
+    workflow_stack: ExitStack | None = None,
+    emit_result: Callable[[dict[str, object]], None] = _print,
 ) -> int:
-    """Dispatch one parsed operator invocation and emit one JSON result."""
+    """Dispatch the selected workflow under staging protection when it can change image references."""
 
+    _print = emit_result
     parser = _parser()
     arguments = parser.parse_args(argv)
     if arguments.operation != "preflight" and arguments.preflight_mode != "operational":
@@ -589,6 +617,7 @@ def _main(
         })
         return 2 if recovery.blocker else 0
 
+    local_workflow = False
     if arguments.operation in {
         "cancel",
         "deploy",
@@ -603,6 +632,9 @@ def _main(
             selected_operator_factory = preflight_factory
         else:
             selected_operator_factory = operator_factory
+        local_workflow = (
+            selected_operator_factory is _default_factory or selected_operator_factory is _default_preflight_factory
+        )
         operator = selected_operator_factory(
             arguments.state_directory,
             arguments.source_authority,
@@ -623,11 +655,13 @@ def _main(
             )
             return 2
     elif arguments.operation in {"application-handoff-check", "application-handoff"}:
+        local_workflow = application_handoff_factory is _default_application_handoff_factory
         application_handoff = application_handoff_factory(
             arguments.state_directory,
             arguments.source_authority,
         )
     elif arguments.operation in {"detach", "outputs", "register", "retire"}:
+        local_workflow = integration_factory is _default_integration_factory
         try:
             integration = integration_factory(
                 arguments.state_directory,
@@ -646,6 +680,7 @@ def _main(
         "fixture-deploy",
         "fixture-destroy",
     }:
+        local_workflow = fixture_factory is _default_fixture_factory
         try:
             fixture = fixture_factory(
                 arguments.state_directory,
@@ -664,6 +699,7 @@ def _main(
         "fixture-project-bootstrap",
         "platform-connect-project",
     }:
+        local_workflow = project_factory is _default_project_factory
         try:
             projects = project_factory(
                 arguments.state_directory,
@@ -699,6 +735,7 @@ def _main(
             arguments.source_authority,
         )
     elif arguments.operation == "qualify":
+        local_workflow = qualification_factory is _default_qualification_factory
         try:
             qualification = qualification_factory(
                 arguments.state_directory,
@@ -715,6 +752,7 @@ def _main(
             )
             return 2
     elif arguments.operation == "fixture-qualify":
+        local_workflow = fixture_qualification_factory is _default_fixture_qualification_factory
         try:
             fixture_qualification = fixture_qualification_factory(
                 arguments.state_directory,
@@ -745,6 +783,7 @@ def _main(
             )
             return 2
     else:
+        local_workflow = destruction_factory is _default_destruction_factory
         try:
             destruction = destruction_factory(
                 arguments.state_directory,
@@ -759,6 +798,15 @@ def _main(
                 }
             )
             return 2
+
+    package = _PROTECTED_REFERENCE_PACKAGES.get(arguments.operation)
+    if arguments.environment == "staging" and package is not None and (reference_workflow is not None or local_workflow):
+        if workflow_stack is None:
+            raise RegistryCoordinationError("RETENTION_LOCK_WORKFLOW_UNAVAILABLE")
+        protect = reference_workflow or protect_local_registry_references
+        workflow_stack.enter_context(protect(
+            PROJECT_ROOT, arguments.state_directory, package, arguments.operation in _DEFERRED_REFERENCE_LOCK,
+        ))
 
     if arguments.operation.startswith("platform-member-"):
         try:
@@ -1685,29 +1733,58 @@ def main(
     member_factory: Callable[
         [Path, str], PlatformMemberLifecycle
     ] = _default_member_factory,
+    reference_workflow: _ReferenceWorkflowFactory | None = None,
 ) -> int:
-    """Run one CLI operation behind a redacted outer exception boundary."""
+    """Run one CLI operation and emit its machine result after coordination closes."""
+
+    reports: list[dict[str, object]] = []
+
+    def record_result(value: dict[str, object]) -> None:
+        """Preserve an uncertain interrupted workflow even when its caller reports a result."""
+
+        workflow = active_protected_reference_workflow()
+        if workflow is not None and value.get("outcome") == "interrupted":
+            workflow.abandon()
+        reports.append(value)
 
     try:
-        return _main(
-            argv,
-            operator_factory=operator_factory,
-            preflight_factory=preflight_factory,
-            deployment_check_factory=deployment_check_factory,
-            retention_review=retention_review,
-            retention_recovery=retention_recovery,
-            application_integration_check_factory=application_integration_check_factory,
-            application_handoff_factory=application_handoff_factory,
-            integration_factory=integration_factory,
-            qualification_factory=qualification_factory,
-            fixture_qualification_factory=fixture_qualification_factory,
-            destruction_factory=destruction_factory,
-            fixture_factory=fixture_factory,
-            fixture_status_factory=fixture_status_factory,
-            generation_status_factory=generation_status_factory,
-            project_factory=project_factory,
-            member_factory=member_factory,
-        )
+        with ExitStack() as stack:
+            status = _main(
+                argv,
+                operator_factory=operator_factory,
+                preflight_factory=preflight_factory,
+                deployment_check_factory=deployment_check_factory,
+                retention_review=retention_review,
+                retention_recovery=retention_recovery,
+                application_integration_check_factory=application_integration_check_factory,
+                application_handoff_factory=application_handoff_factory,
+                integration_factory=integration_factory,
+                qualification_factory=qualification_factory,
+                fixture_qualification_factory=fixture_qualification_factory,
+                destruction_factory=destruction_factory,
+                fixture_factory=fixture_factory,
+                fixture_status_factory=fixture_status_factory,
+                generation_status_factory=generation_status_factory,
+                project_factory=project_factory,
+                member_factory=member_factory,
+                reference_workflow=reference_workflow,
+                workflow_stack=stack,
+                emit_result=record_result,
+            )
+        for report in reports:
+            _print(report)
+        return status
+    except RegistryCoordinationError as error:
+        arguments = list(argv) if argv is not None else sys.argv[1:]
+        report = reports[-1] if reports else {
+            "environment": _option_value(arguments, "--environment", "unknown"),
+            "source_authority": _option_value(arguments, "--source-authority", "accepted"),
+            "outcome": "blocked",
+        }
+        blockers = report.get("blockers", [])
+        report["blockers"] = sorted({*(blockers if isinstance(blockers, list) else ()), str(error)})
+        _print(report)
+        return 2
     except Exception as error:
         arguments = list(argv) if argv is not None else sys.argv[1:]
         operation = arguments[0] if arguments else "unknown"

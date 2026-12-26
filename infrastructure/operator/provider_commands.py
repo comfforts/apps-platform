@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import dataclass
 import hashlib
 import json
@@ -28,6 +29,7 @@ from infrastructure.operator.local_qualification import (
     ProviderQualificationSnapshot,
 )
 from infrastructure.operator.qualification import ComponentRevision
+from infrastructure.operator.registry_coordination import protected_reference_effect
 
 
 _ALLOWED_ENVIRONMENT = {
@@ -134,16 +136,23 @@ class ClosedGcloudRunner:
                 raise ValueError("provider input exceeds the approved bound")
 
     def run(self, request: ProviderCommandRequest) -> ProviderCommandResult:
+        """Run a closed provider command, fencing configuration and runtime mutations."""
+
         self.validate(request)
-        completed = subprocess.run(
-            list(request.argv),
-            cwd=request.cwd,
-            env=dict(request.environment),
-            input=request.stdin,
-            check=False,
-            capture_output=True,
-            timeout=request.timeout_seconds,
-        )
+        mutating = request.argv[1:3] == ("storage", "cp") or request.argv[1:4] in {
+            ("run", "services", "update"),
+            ("run", "services", "update-traffic"),
+        }
+        with protected_reference_effect() if mutating else nullcontext():
+            completed = subprocess.run(
+                list(request.argv),
+                cwd=request.cwd,
+                env=dict(request.environment),
+                input=request.stdin,
+                check=False,
+                capture_output=True,
+                timeout=request.timeout_seconds,
+            )
         return ProviderCommandResult(
             completed.returncode,
             completed.stdout,

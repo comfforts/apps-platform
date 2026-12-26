@@ -30,6 +30,8 @@ from infrastructure.operator.deployment import (
     TerraformReadback,
 )
 from infrastructure.operator.local import LocalFilesystem
+from infrastructure.operator.registry_coordination import RegistryCoordinationError, RegistryLock, StagingRegistryCoordinator
+from tests.test_registry_coordination import _EDGE, _FIXTURE, _MemoryStore
 from tests.test_operator_lifecycle import (
     FakeDiscovery,
     FakeGit,
@@ -1353,6 +1355,46 @@ class PlatformDeploymentTest(unittest.TestCase):
         self.assertIn("Comfforts Apps Staging", transcript)
         self.assertIn("apps-staging.comfforts.com", transcript)
         self.assertNotIn("oauth_client_secret", transcript)
+
+    def test_first_platform_deploy_acquires_the_lock_between_bootstrap_and_foundation(self) -> None:
+        """Bootstrap can create the bucket, but protected stages need its shared lease."""
+
+        for pending in (False, True):
+            with self.subTest(pending=pending), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                store = _MemoryStore()
+                coordinator = StagingRegistryCoordinator(store, (_EDGE, _FIXTURE))
+                if pending:
+                    with coordinator.acquire("cleanup", _FIXTURE) as lease:
+                        lease.arm_restoration()
+
+                observed = []
+
+                class Commands(FakeCommands):
+                    """Record which lease was present for each fake Terraform apply."""
+
+                    def apply_terraform_plan(self, request, plan):
+                        observed.append((request.phase, store.read().lock.operation))
+                        super().apply_terraform_plan(request, plan)
+
+                work = root / "work"
+                terminal = FakeTerminal(approvals=[True] * 9)
+                executor, _, _ = self._executor(work, terminal=terminal, commands=Commands(work))
+                operator = self._lifecycle_operator(root / "state", terminal, executor)
+                prepared = operator.prepare("staging")
+                assert prepared.specification_digest is not None
+                with coordinator.protect_workflow(_EDGE, deferred=True):
+                    if pending:
+                        with self.assertRaisesRegex(RegistryCoordinationError, "^RETENTION_LOCK_RESTORATION_PENDING$"):
+                            operator.execute("staging", prepared.specification_digest)
+                        self.assertEqual([phase for phase, _ in observed], ["bootstrap"])
+                    else:
+                        self.assertEqual(operator.execute("staging", prepared.specification_digest).outcome, "succeeded")
+                        self.assertEqual(observed[0], ("bootstrap", None))
+                        self.assertTrue(all(operation == "protected-change" for _, operation in observed[1:]))
+                        self.assertEqual(store.read().lock.operation, "protected-change")
+                if not pending:
+                    self.assertEqual(store.read().lock, RegistryLock())
 
     def test_retention_checkpoint_runs_after_closed_image_on_deploy_resume_and_reuse(self) -> None:
         """Interrupt before generation publication, then review again without publishing twice."""

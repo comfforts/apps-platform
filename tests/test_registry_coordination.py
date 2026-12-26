@@ -5,6 +5,7 @@ from dataclasses import replace
 from io import StringIO
 import json
 from pathlib import Path
+from subprocess import TimeoutExpired
 import unittest
 from unittest.mock import Mock, patch
 
@@ -15,6 +16,7 @@ from infrastructure.operator.artifact_registry import (
     read_registry_tag_immutability,
     restore_registry_tag_immutability,
 )
+from infrastructure.operator.artifact_retention import RetentionPreview
 from infrastructure.operator.cli import main
 from infrastructure.operator.local import recover_local_image_retention
 from infrastructure.operator.registry_coordination import (
@@ -23,6 +25,8 @@ from infrastructure.operator.registry_coordination import (
     RegistryLock,
     RegistryRecoveryResult,
     StagingRegistryCoordinator,
+    protected_reference_effect,
+    require_protected_reference_lock,
 )
 from infrastructure.operator.registry_lock_storage import GcsRegistryLockStore
 from infrastructure.operator.retention_cleanup import CleanupBatch, CleanupTarget, CoordinatedCleanupBackend
@@ -91,6 +95,114 @@ class RegistryCoordinationTest(unittest.TestCase):
             self.assertEqual(store.read().lock.package, _FIXTURE)
         self.assertEqual(store.read().lock, RegistryLock())
 
+    def test_protected_workflow_defers_for_bootstrap_then_spans_both_registries(self):
+        """Bootstrap has no lease until the first protected stage needs it."""
+
+        store = _MemoryStore()
+        workflow, cleanup = (StagingRegistryCoordinator(store, _PACKAGES) for _ in range(2))
+        with workflow.protect_workflow(_EDGE, deferred=True) as protected:
+            self.assertEqual(store.read(), LockSnapshot(0, RegistryLock()))
+            self.assertTrue(require_protected_reference_lock())
+            self.assertFalse(require_protected_reference_lock())
+            self.assertEqual(store.read().lock.operation, "protected-change")
+            self.assertIsNotNone(protected.publication_lease(_EDGE))
+            with self.assertRaisesRegex(RegistryCoordinationError, "^RETENTION_LOCK_SCOPE_INVALID$"):
+                protected.publication_lease(_FIXTURE)
+            for package in _PACKAGES:
+                with self.assertRaisesRegex(RegistryCoordinationError, "^RETENTION_LOCK_BUSY$"):
+                    with cleanup.acquire("cleanup", package):
+                        self.fail("cleanup acquired during a protected change")
+        self.assertEqual(store.read().lock, RegistryLock())
+        self.assertFalse(require_protected_reference_lock())
+
+    def test_uncertain_provider_change_keeps_the_lock_after_the_error_is_reported(self):
+        """Keep the lease when a workflow catches a timeout from a submitted write."""
+
+        store = _MemoryStore()
+        coordinator = StagingRegistryCoordinator(store, _PACKAGES)
+        with coordinator.protect_workflow(_FIXTURE, deferred=False):
+            with self.assertRaises(TimeoutExpired):
+                with protected_reference_effect():
+                    raise TimeoutExpired("provider", 10)
+        self.assertEqual(store.read().lock.operation, "protected-change")
+        self.assertEqual(store.read().lock.package, _FIXTURE)
+
+    def test_reference_changing_cli_workflows_block_during_pending_restoration(self):
+        """Check command enrollment without invoking any mutation handler."""
+
+        store = _MemoryStore()
+        cleanup, writer = (StagingRegistryCoordinator(store, _PACKAGES) for _ in range(2))
+        with cleanup.acquire("cleanup", _EDGE) as lease:
+            lease.arm_restoration()
+        handlers = Mock()
+        factories = {
+            "application_handoff_factory": handlers.factory,
+            "destruction_factory": handlers.factory,
+            "fixture_factory": handlers.factory,
+            "fixture_qualification_factory": handlers.factory,
+            "integration_factory": handlers.factory,
+            "project_factory": handlers.factory,
+            "qualification_factory": handlers.factory,
+        }
+
+        def protect(_root, _state, package, deferred):
+            return writer.protect_workflow(_EDGE if package == "shared-edge" else _FIXTURE, deferred=deferred)
+
+        for operation in (
+            "application-handoff", "destroy", "detach", "fixture-deploy", "fixture-destroy",
+            "fixture-qualify", "platform-connect-project", "qualify", "register", "retire",
+        ):
+            with self.subTest(operation=operation), redirect_stdout(StringIO()) as output, redirect_stderr(StringIO()):
+                self.assertEqual(main([
+                    operation, "--environment", "staging", "--application-id", "fixture-public",
+                    "--owner-member-reference", "reviewed-owner",
+                ], reference_workflow=protect, **factories), 2)
+                self.assertEqual(json.loads(output.getvalue())["blockers"], ["RETENTION_LOCK_RESTORATION_PENDING"])
+        self.assertEqual(handlers.factory.return_value.mock_calls, [])
+
+        with redirect_stdout(StringIO()) as output, redirect_stderr(StringIO()):
+            self.assertEqual(main(
+                ["image-retention", "--environment", "staging"],
+                retention_review=lambda *_: {"shared-edge": RetentionPreview(_EDGE), "fixture": RetentionPreview(_FIXTURE)},
+                reference_workflow=protect,
+            ), 0)
+        self.assertEqual(json.loads(output.getvalue())["outcome"], "previewed")
+        self.assertTrue(store.read().lock.restore_immutability)
+
+    def test_qualification_holds_lock_until_its_evidence_pointer_is_written(self):
+        """Close the workflow lease after both qualification and its CLI evidence writes."""
+
+        from contracts.lifecycle import lifecycle_digest
+
+        store = _MemoryStore()
+        writer = StagingRegistryCoordinator(store, _PACKAGES)
+        evidence = json.loads(Path(
+            "contracts/lifecycle/test-vectors/valid/qualification-evidence.staging.synthetic.v1.json",
+        ).read_bytes())
+        digest = lifecycle_digest(evidence, "qualification-evidence")
+
+        def guarded_qualification(environment):
+            self.assertEqual(environment, "staging")
+            self.assertEqual(store.read().lock.operation, "protected-change")
+            return Mock(outcome="qualified", evidence=evidence, evidence_digest=digest, blockers=())
+
+        def guarded_write(*args, **kwargs):
+            self.assertEqual(store.read().lock.operation, "protected-change")
+
+        qualification = Mock(qualify_current=guarded_qualification)
+        with (
+            patch("infrastructure.operator.cli.LocalFilesystem.write_state", side_effect=guarded_write) as write,
+            redirect_stdout(StringIO()) as output, redirect_stderr(StringIO()),
+        ):
+            code = main(
+                ["qualify", "--environment", "staging", "--owner-member-reference", "reviewed-owner"],
+                qualification_factory=lambda *_: qualification,
+                reference_workflow=lambda *_, **__: writer.protect_workflow(_EDGE, deferred=False),
+            )
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(output.getvalue())["evidence_digest"], digest)
+        self.assertEqual(write.call_count, 2)
+        self.assertEqual(store.read().lock, RegistryLock())
     def test_abandoned_cleanup_recovers_only_the_original_settings_in_either_registry(self):
         for package in _PACKAGES:
             with self.subTest(package=package):

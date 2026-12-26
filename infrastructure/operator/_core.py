@@ -38,6 +38,7 @@ from infrastructure.operator.qualification import (
     accepted_qualification_status,
     read_qualified_release_images,
 )
+from infrastructure.operator.registry_coordination import require_protected_reference_lock
 from infrastructure.operator.artifact_retention import (
     RetainedDeploymentImage,
     RetentionDeploymentHistory,
@@ -1701,6 +1702,8 @@ class LifecycleOperator:
     ) -> ExecutionResult:
         """Execute or resume the approved fixed workflow with a post-image preview.
 
+        Staging CLI execution can bootstrap its lock bucket before holding the
+        protected-reference lease through foundation, runtime, and progress writes.
         A closed image can be reviewed again on resume or unchanged execution.
         Review does not add a deployment stage or confer mutation authority.
         """
@@ -1756,6 +1759,9 @@ class LifecycleOperator:
             progress = self._load_progress(environment)
         except ValueError:
             return self._blocked_execution(environment, ("PROGRESS_READBACK_FAILED",))
+        if progress is not None and "bootstrap" in self._closed_outputs(progress)[0]:
+            if require_protected_reference_lock() and self._load_progress(environment) != progress:
+                return self._blocked_execution(environment, ("RETENTION_LOCK_PROGRESS_CHANGED",))
         if progress is None or (
             progress["specification_digest"] != specification_digest
             and progress["status"] in _REPLACEABLE_PROGRESS
@@ -1808,6 +1814,9 @@ class LifecycleOperator:
             stage_id = str(stage["stage_id"])
             if stage_id in closed:
                 continue
+            if stage_id not in {"preflight", "bootstrap-services", "bootstrap"}:
+                if require_protected_reference_lock() and self._load_progress(environment) != progress:
+                    return self._blocked_execution(environment, ("RETENTION_LOCK_PROGRESS_CHANGED",))
             operator_stage, operator_title = _OPERATOR_STAGE_PRESENTATION[stage_id]
             if operator_stage not in announced_operator_stages:
                 self._adapters.terminal.write(
@@ -2312,7 +2321,7 @@ class LifecycleOperator:
         return PrepareResult("prepared", True, True, specification, digest, ())
 
     def cancel(self, environment: str) -> _CancellationResult:
-        """Close one private active deployment without any external operation."""
+        """Close one private active deployment, serializing progress that can protect an image."""
 
         self._load_profile(environment)
         try:
@@ -2338,6 +2347,14 @@ class LifecycleOperator:
                 _digest(progress),
                 (),
             )
+
+        if "bootstrap" in self._closed_outputs(progress)[0]:
+            if require_protected_reference_lock() and (
+                self._load_progress(environment) != progress
+                or self._current_specification_digest(environment) != current_digest
+            ):
+                blockers = ("RETENTION_LOCK_PROGRESS_CHANGED",)
+                return _CancellationResult("blocked", progress, _digest(progress), blockers)
 
         specification_digest = str(progress["specification_digest"])
         if current_digest != specification_digest:

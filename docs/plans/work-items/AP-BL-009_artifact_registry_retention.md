@@ -1,10 +1,11 @@
 # AP-BL-009 · Operator-reviewed image retention
 
-Version 0.17 | **Status: Next work item. Staging cleanup in repository development.** Shared Edge
+Version 0.18 | **Status: Next work item. Staging cleanup in repository development.** Shared Edge
 and fixture previews use deployment-history bindings. Both staging publishers guard source
 tags using existing deployment evidence and verified immutable registry inventory. They share a
-staging lock with a separately approved recovery command. The cleanup sequence uses injected
-operations in repository tests. Live deletion and staging evidence remain planned.
+staging lock with workflows that change protected references and a separately approved recovery
+command. The cleanup sequence uses injected operations in repository tests. Live deletion and
+staging evidence remain planned.
 
 The owner selected `feat/artifact-registry-retention` for all AP-BL-009 implementation and
 documentation changes targeting `main`. Review the checkpoints in order on that branch and obtain
@@ -233,6 +234,24 @@ preconditions fence acquisition, journal updates, recovery claims, and release. 
 automatic expiry. Keep a lock after an uncertain build or setting update until a fresh operator
 session verifies and authorizes recovery. [Cloud Storage request preconditions](https://docs.cloud.google.com/storage/docs/request-preconditions)
 
+### Workflows that change protected references
+
+The staging operator commands hold the same lease for Shared Edge and fixture deployment,
+registration, detach and retire, platform and fixture qualification, runtime destruction, and
+the handoff and project-connection writes used to derive protected fixture sources. Deployment
+cancellation holds the lease when bootstrap is already closed and progress can carry a protected
+image reference. Existing fixture registry settings are repaired under the lease. Initial fixture
+project bootstrap can create a previously absent repository with immutable tags.
+
+For a first platform deployment, backend bootstrap creates the lock bucket. The deployment
+acquires the lease before foundation and keeps it through image publication, runtime changes,
+provider readback, and progress writes. A resumed deployment with closed bootstrap acquires it
+before changing progress. Publication inside either deployment reuses its enclosing lease for the
+same package. Standalone status, readiness checks, and retention previews can read while the lease
+is held. An interrupted provider write or uncertain build keeps the lock for independent recovery.
+
+### Deletion and restoration
+
 1. Read the selected repository's starting tag setting, exact image digests and tags, and current
    protection records. Filter out images with missing or conflicting bindings. Show the exact
    remaining batch for typed HO deletion approval. If the reviewed repository has immutable
@@ -274,13 +293,14 @@ deletion have their own external-operation gates.
 | Slice | Scope and verification |
 | --- | --- |
 | 1. Deployment-history bindings and guarded publication | Implemented in the repository. Both staging publishers and previews use verified deployment records. Publication requires immutable registry inventory and fails closed for conflicting bindings or a missing previously bound tag. Verify the common history and guard across all authorized publishers before enabling live cleanup under ADR-011. |
-| 2. Shared lock and tag-setting recovery | Implemented in the repository. Both publishers use the Cloud Storage coordination lock. The cleanup backend uses the same lock and persists a recovery obligation with injected operations. The separate staging recovery command restores the recorded tag setting. Live verification of permissions and recovery remains pending. |
+| 2. Shared lock and tag-setting recovery | Implemented in the repository. Both publishers, the staging commands that change protected references, and the cleanup backend share the Cloud Storage lock. Cleanup persists a recovery obligation with injected operations. A separate staging command restores the recorded tag setting. Live verification of permissions, workflow contention, and recovery remains pending. |
 | 3. HO-approved cleanup | The standalone execution sequence binds typed approval to the exact batch and requires a second approval to disable immutability. Deterministic checks cover both package selections, revalidation and source-binding checks, exact deletion readback, and deferring the next repository while restoration is pending. The live mutation adapter and post-publication execution hook are pending. |
 
 The live standalone and deployment commands continue to offer preview acknowledgement. Live
 cleanup requires the same protected history across all authorized publishing and cleanup
-sessions. Before arming live cleanup, enroll operations that change protected references in
-the same lock and validate recovery against the real staging registry permissions.
+sessions. Verify staging workflow contention and recovery with the real registry and bucket
+permissions. Wire the post-publication cleanup checkpoint so it coordinates with the deployment
+lease through its final readback.
 Keep native registry cleanup in dry run and production tags immutable.
 
 ## Ordered slices

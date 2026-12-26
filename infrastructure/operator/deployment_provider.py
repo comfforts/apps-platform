@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 import json
 from pathlib import Path
@@ -44,7 +44,13 @@ from infrastructure.operator.provider_commands import (
     ProviderCommandRequest,
     ProviderCommandResult,
 )
-from infrastructure.operator.registry_coordination import RegistryCoordinationError, RegistryLease, StagingRegistryCoordinator
+from infrastructure.operator.registry_coordination import (
+    RegistryCoordinationError,
+    RegistryLease,
+    StagingRegistryCoordinator,
+    active_protected_reference_workflow,
+    protected_reference_effect,
+)
 from infrastructure.operator.registry_lock_storage import GcsRegistryLockStore
 
 if TYPE_CHECKING:
@@ -211,18 +217,19 @@ class ClosedDeploymentGcloudRunner:
                 raise ValueError("deployment provider input exceeds the approved bound")
 
     def run(self, request: ProviderCommandRequest) -> ProviderCommandResult:
-        """Execute the validated command without a shell and capture output in memory."""
+        """Execute a bounded command and fence configuration publication."""
 
         self.validate(request)
-        completed = subprocess.run(
-            list(request.argv),
-            cwd=request.cwd,
-            env=dict(request.environment),
-            input=request.stdin,
-            check=False,
-            capture_output=True,
-            timeout=request.timeout_seconds,
-        )
+        with protected_reference_effect() if request.argv[1:3] == ("storage", "cp") else nullcontext():
+            completed = subprocess.run(
+                list(request.argv),
+                cwd=request.cwd,
+                env=dict(request.environment),
+                input=request.stdin,
+                check=False,
+                capture_output=True,
+                timeout=request.timeout_seconds,
+            )
         return ProviderCommandResult(
             completed.returncode,
             completed.stdout,
@@ -836,11 +843,20 @@ class GcloudDeploymentProvider:
 
     @contextmanager
     def _publication_lock(self, package: str) -> Iterator[RegistryLease]:
-        """Hold the staging lock through verified publication and closed readback."""
+        """Reuse the exact enclosing workflow lease or acquire a standalone publication lock."""
 
         try:
-            with self.registry_coordination().acquire("publish", package) as lease:
+            workflow = active_protected_reference_workflow()
+            if workflow is None:
+                with self.registry_coordination().acquire("publish", package) as lease:
+                    yield lease
+                return
+            lease = workflow.publication_lease(package)
+            try:
                 yield lease
+            except BaseException:
+                lease.abandon(only_if_uncertain=True)
+                raise
         except RegistryCoordinationError as error:
             raise DeploymentProviderError(str(error)) from error
 
@@ -886,6 +902,7 @@ class GcloudDeploymentProvider:
         observed = self.read_shared_edge_image(source_revision)
         if observed is None:
             raise DeploymentProviderError("EDGE_IMAGE_READBACK_MISSING")
+        lease.provider_work_complete()
         return observed
 
     def publish_fixture_image(self, source_revision: str) -> str:
@@ -940,6 +957,7 @@ class GcloudDeploymentProvider:
         observed = self.read_fixture_image(source_revision)
         if observed is None:
             raise DeploymentProviderError("FIXTURE_IMAGE_READBACK_MISSING")
+        lease.provider_work_complete()
         return observed
 
     def active_signing_key_version(self) -> str:

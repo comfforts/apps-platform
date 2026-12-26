@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 import base64
@@ -47,7 +48,7 @@ if TYPE_CHECKING:
     from infrastructure.operator.deployment_provider import GcloudDeploymentProvider
     from infrastructure.operator.integration import ApplicationProjectConnection
     from infrastructure.operator.local_deployment import OperatorSessionFacts
-    from infrastructure.operator.registry_coordination import RegistryRecoveryResult
+    from infrastructure.operator.registry_coordination import ProtectedReferenceWorkflow, RegistryLease, RegistryRecoveryResult
     from infrastructure.operator.retention_cleanup import StagingImageRetentionCleanup
 
 
@@ -769,6 +770,31 @@ def _verified_staging_image_session(state_root: Path, terminal: ConsoleTerminal)
         state_root,
         terminal,
     )
+
+
+def protect_local_registry_references(
+    project_root: Path, state_root: Path, package: str, deferred: bool,
+) -> AbstractContextManager[ProtectedReferenceWorkflow]:
+    """Bind protected staging workflows to the same verified lock as image publication."""
+
+    from infrastructure.operator.registry_coordination import RegistryCoordinationError, protect_reference_workflow
+
+    @contextmanager
+    def acquire() -> Iterator[RegistryLease]:
+        """Verify the operator session at the first stage that needs its shared lease."""
+
+        try:
+            verified = _verified_staging_image_session(state_root, ConsoleTerminal())
+            provider = _verified_image_provider(project_root.resolve(), verified, fixtures_project_id())
+        except RuntimeError as error:
+            raise RegistryCoordinationError(str(error)) from error
+        except (OSError, ValueError) as error:
+            raise RegistryCoordinationError("RETENTION_LOCK_WORKFLOW_UNAVAILABLE") from error
+        packages = {"shared-edge": provider.shared_edge_image_package, "fixture": provider.fixture_image_package}
+        with provider.registry_coordination().acquire("protected-change", packages[package]) as lease:
+            yield lease
+
+    return protect_reference_workflow(acquire, deferred=deferred)
 
 
 @dataclass(frozen=True, slots=True)

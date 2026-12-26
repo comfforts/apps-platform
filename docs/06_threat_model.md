@@ -1,6 +1,6 @@
 # <u>App Platform threat model</u>
 
-Version 1.39 | Status: ADR-015 controls are implemented and Candidate-qualified by AP-M9-W10;
+Version 1.40 | Status: ADR-015 controls are implemented and Candidate-qualified by AP-M9-W10;
 AP-M9-W11 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 multi-attachment contract, every-target
 readback, atomic activation, all-fixture Version 3 compatibility, fourth-fixture repository controls,
@@ -1063,7 +1063,11 @@ The shared lock uses the private staging Platform State bucket and conditional o
 generations. A stale confirmation or a lost lock cannot authorize a new write. Lock ownership
 does not expire by time. The independent recovery command requires the operator to confirm that
 the prior process and outstanding provider operations have stopped before it claims the lock.
-Live cleanup also requires protected-reference writers to participate in the same lock.
+The staging commands that change protected references hold the same lock through provider
+readback and private result publication. Provider writes that time out retain the lock for
+recovery. First-time platform bootstrap creates the lock bucket before foundation can alter
+either the registry posture or a protected runtime reference. Live contention and recovery
+remain part of AP-EVAL-BL-009 staging evidence.
 
 ## <u>Remaining implementation and security decisions</u>
 

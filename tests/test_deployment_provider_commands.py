@@ -24,8 +24,9 @@ from infrastructure.operator.provider_commands import (
     ProviderCommandRequest,
     ProviderCommandResult,
 )
-from infrastructure.operator.registry_coordination import RegistryCoordinationError
+from infrastructure.operator.registry_coordination import RegistryCoordinationError, StagingRegistryCoordinator
 from tests.environment import FIXTURES_PROJECT_ID
+from tests.test_registry_coordination import _MemoryStore
 
 
 PROJECT = "comfforts-platform-non-prod"
@@ -669,6 +670,28 @@ class DeploymentProviderCommandsTest(unittest.TestCase):
             provider.read_shared_edge_registry.assert_not_called()
             provider.read_fixture_registry.assert_not_called()
             self.assertEqual(fake.requests, [])
+
+    def test_fixture_publication_joins_the_protected_workflow_and_preserves_an_uncertain_build(self) -> None:
+        """Reuse the outer lease and keep it when the command catches a build failure."""
+
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / "infrastructure/images/fixture/cloudbuild.yaml"
+            config.parent.mkdir(parents=True)
+            config.write_text("steps: []\n", encoding="utf-8")
+            fake = FakeGcloud(initial_generation("d" * 40).contents, build_stderr=b"build response lost")
+            separate_coordinator = Mock(acquire=Mock(side_effect=AssertionError("publication tried a second lease")))
+            provider = self._provider(directory, fake, registry_coordinator=separate_coordinator)
+            store = _MemoryStore()
+            coordinator = StagingRegistryCoordinator(
+                store, (provider.shared_edge_image_package, provider.fixture_image_package),
+            )
+            with coordinator.protect_workflow(provider.fixture_image_package, deferred=False):
+                acquired = store.read()
+                with self.assertRaisesRegex(DeploymentProviderError, "^FIXTURE_IMAGE_BUILD_FAILED$"):
+                    provider.publish_fixture_image("f" * 40)
+                self.assertEqual(store.read(), acquired)
+            self.assertEqual(store.read(), acquired)
+            self.assertTrue(any(request.argv[1:3] == ("builds", "submit") for request in fake.requests))
 
     def test_fixture_build_failure_persists_private_diagnostics(self) -> None:
         generation = initial_generation("d" * 40)

@@ -54,7 +54,9 @@ a prior binding. Shared Edge reads its closed publication stage. Fixture deploym
 verified image in the existing private review evidence before Terraform.
 
 Both publishers acquire a generation-checked lock in the staging Platform State bucket. The
-guarded cleanup backend can record a restoration obligation on the same lock.
+staging commands that change protected references hold the same lease through readback and
+record publication. Nested image publication reuses that lease. The guarded cleanup backend can
+record a restoration obligation on the same lock.
 `platform-image-retention-recover` uses a fresh verified session and generation-bound typed
 approval to restore immutable tags for an abandoned operation. It exposes no image deletion
 interface.

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from collections.abc import Callable
+from contextlib import AbstractContextManager, ExitStack, contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 import re
+from subprocess import TimeoutExpired
 from typing import Iterator, Protocol
 from uuid import uuid4
 
@@ -75,6 +78,7 @@ class RegistryLease:
         self._store = store
         self._snapshot = snapshot
         self._keep_on_failure = False
+        self._abandoned = False
 
     def require_owner(self) -> None:
         """Verify ownership immediately before a provider side effect."""
@@ -82,10 +86,26 @@ class RegistryLease:
         if self._store.read() != self._snapshot:
             raise RegistryCoordinationError("RETENTION_LOCK_OWNERSHIP_LOST")
 
+    @property
+    def package(self) -> str | None:
+        """Identify the package named in the current lease."""
+
+        return self._snapshot.lock.package
+
     def keep_on_failure(self) -> None:
         """Leave an uncertain provider operation for independently confirmed recovery."""
 
         self._keep_on_failure = True
+
+    def provider_work_complete(self) -> None:
+        """Clear the uncertainty flag after a provider operation closes with readback."""
+
+        self._keep_on_failure = False
+
+    def abandon(self, *, only_if_uncertain: bool = False) -> None:
+        """Keep the lock after interruption, including when a caller reports the failure."""
+
+        self._abandoned = self._abandoned or (not only_if_uncertain or self._keep_on_failure)
 
     def require_restoration(self) -> None:
         """Verify that recovery is armed and the caller still owns the shared lock."""
@@ -115,9 +135,100 @@ class RegistryLease:
     def release(self, *, failed: bool = False) -> None:
         """Release only this lock generation when no recovery obligation remains."""
 
-        if self._snapshot.lock.restore_immutability or (failed and self._keep_on_failure):
+        if self._snapshot.lock.restore_immutability or self._abandoned or (failed and self._keep_on_failure):
             return
         self._snapshot = self._store.replace(self._snapshot.generation, RegistryLock())
+
+
+class ProtectedReferenceWorkflow:
+    """Hold one shared lease from protected workflow admission through result persistence."""
+
+    def __init__(self, acquire: Callable[[], AbstractContextManager[RegistryLease]], stack: ExitStack) -> None:
+        """Hold the acquisition boundary until the command needs to protect references."""
+
+        self._acquire = acquire
+        self._stack = stack
+        self._lease: RegistryLease | None = None
+
+    def require_lock(self) -> bool:
+        """Acquire or verify the command's lease and report whether it was just acquired."""
+
+        if self._lease is None:
+            self._lease = self._stack.enter_context(self._acquire())
+            self._lease.require_owner()
+            return True
+        self._lease.require_owner()
+        return False
+
+    def publication_lease(self, package: str) -> RegistryLease:
+        """Join the enclosing workflow only for publication to its exact package."""
+
+        self.require_lock()
+        assert self._lease is not None
+        if package != self._lease.package:
+            raise RegistryCoordinationError("RETENTION_LOCK_SCOPE_INVALID")
+        return self._lease
+
+    def abandon(self) -> None:
+        """Retain an acquired lease until independent recovery verifies an interruption."""
+
+        if self._lease is not None:
+            self._lease.abandon()
+
+
+_PROTECTED_REFERENCE_WORKFLOW: ContextVar[ProtectedReferenceWorkflow | None] = ContextVar(
+    "protected_reference_workflow", default=None,
+)
+
+
+def active_protected_reference_workflow() -> ProtectedReferenceWorkflow | None:
+    """Return the protected workflow in this command context, if any."""
+
+    return _PROTECTED_REFERENCE_WORKFLOW.get()
+
+
+def require_protected_reference_lock() -> bool:
+    """Acquire or verify the CLI workflow's lease at a deferred mutation boundary."""
+
+    workflow = active_protected_reference_workflow()
+    return workflow.require_lock() if workflow is not None else False
+
+
+@contextmanager
+def protected_reference_effect() -> Iterator[None]:
+    """Fence an approved provider write and retain the lease if its completion is uncertain."""
+
+    workflow = active_protected_reference_workflow()
+    if workflow is not None:
+        workflow.require_lock()
+    try:
+        yield
+    except (KeyboardInterrupt, OperatorInterrupted, TimeoutExpired):
+        if workflow is not None:
+            workflow.abandon()
+        raise
+
+
+@contextmanager
+def protect_reference_workflow(
+    acquire: Callable[[], AbstractContextManager[RegistryLease]], *, deferred: bool,
+) -> Iterator[ProtectedReferenceWorkflow]:
+    """Keep one lease through protected reference changes and their durable readback."""
+
+    if active_protected_reference_workflow() is not None:
+        raise RegistryCoordinationError("RETENTION_LOCK_SCOPE_INVALID")
+    with ExitStack() as stack:
+        workflow = ProtectedReferenceWorkflow(acquire, stack)
+        if not deferred:
+            workflow.require_lock()
+        token = _PROTECTED_REFERENCE_WORKFLOW.set(workflow)
+        try:
+            yield workflow
+        except (KeyboardInterrupt, OperatorInterrupted):
+            workflow.abandon()
+            raise
+        finally:
+            _PROTECTED_REFERENCE_WORKFLOW.reset(token)
 
 
 class StagingRegistryCoordinator:
@@ -168,6 +279,15 @@ class StagingRegistryCoordinator:
             raise
         else:
             lease.release()
+
+    def protect_workflow(
+        self, package: str, *, deferred: bool,
+    ) -> AbstractContextManager[ProtectedReferenceWorkflow]:
+        """Coordinate a staging command and allow its own publisher to reuse the lease."""
+
+        if package not in self._packages:
+            raise RegistryCoordinationError("RETENTION_LOCK_SCOPE_INVALID")
+        return protect_reference_workflow(lambda: self.acquire("protected-change", package), deferred=deferred)
 
     def recover(self, terminal: OperatorTerminal, settings: RegistryRecoverySettings) -> RegistryRecoveryResult:
         """Recover a stopped operation with typed approval bound to the observed generation.

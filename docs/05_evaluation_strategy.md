@@ -1,6 +1,6 @@
 # <u>App Platform evaluation strategy</u>
 
-Version 0.49 | Status: AP-M9-W10 Version 2 Candidate Source qualification complete; AP-M9-W11
+Version 0.50 | Status: AP-M9-W10 Version 2 Candidate Source qualification complete; AP-M9-W11
 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 Version 3 contract validation and atomic
 multi-target operator projection plus the fourth fixture application and separate qualifier are
@@ -2063,6 +2063,14 @@ Repository checks exercise a shared backend generation across both packages, rej
 concurrent acquisition, stale approval, and writes by a superseded holder. Test independent
 settings-only recovery with no approval, a lost restore response, and failed restore readback.
 Verify that abandoned publication recovery releases the verified lock without writing settings.
+
+Through the staging operator entry points, verify that a held cleanup lock prevents deployment
+changes, registration, detachment, retirement, qualification, runtime destruction, and writes
+to the handoff and connection records used by retention. Verify that qualification evidence
+and its current pointer are persisted before release. Test the first platform bootstrap before
+the lock bucket exists, acquisition before foundation, a resumed deployment with closed
+bootstrap, and publication nested under the same lease. Verify that a timed-out provider write
+leaves the lease held and that read-only operator paths remain available.
 
 Before live cleanup, verify the staging bucket and repository permissions and that the shared
 guard blocks publication and protected-reference changes during the window and while restoration

@@ -235,11 +235,11 @@ class ContractSchemaTest(unittest.TestCase):
             makefile,
         )
         self.assertNotIn("fixture-handoff:", makefile)
-        self.assertIn(
-            "platform-image-retention:\n"
-            "\tPYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m infrastructure.operator image-retention",
-            makefile,
-        )
+        retention_recipe = makefile.split("platform-image-retention:\n", 1)[1].splitlines()[0]
+        self.assertIn("PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m infrastructure.operator image-retention", retention_recipe)
+        self.assertNotIn("--source-authority", retention_recipe)
+        self.assertNotRegex(makefile, r"(?m)^RETENTION_PACKAGE\s*[:?+]?=")
+        self.assertIn('$(if $(RETENTION_PACKAGE),--retention-package "$(RETENTION_PACKAGE)")', retention_recipe)
         self.assertEqual(makefile.count("PYTHONDONTWRITEBYTECODE=1"), 38)
 
     def test_contract_layer_runs_from_an_extracted_project_copy(self) -> None:

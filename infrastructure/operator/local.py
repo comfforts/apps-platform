@@ -1051,28 +1051,28 @@ def build_local_deployment_check(
 
 
 def review_local_image_retention(
-    project_root: Path, state_root: Path, environment: str, source_authority: str, package: str
-) -> RetentionPreview:
-    """Admit a staging source and review the selected package using readback and private state."""
+    project_root: Path, state_root: Path, environment: str, package: str | None = None
+) -> dict[str, RetentionPreview]:
+    """Review the selected staging packages independently in one verified operator session."""
 
-    from infrastructure.operator.artifact_retention import RetentionPreview, RetentionRequest
+    from infrastructure.operator.artifact_retention import RETENTION_PACKAGES, RetentionPreview, RetentionRequest
     from infrastructure.operator.local_application_handoff import LocalApplicationHandoffStore
-    from infrastructure.operator.local_artifact_retention import LocalArtifactRetention
+    from infrastructure.operator.local_artifact_retention import (
+        LocalArtifactRetention,
+        LocalRetentionReview,
+        RetentionReviewItem,
+    )
     from infrastructure.operator.local_fixture_retention import LocalFixtureArtifactRetention
     from infrastructure.operator.local_generation import LocalRegistrationGenerationControl
     from infrastructure.operator.local_handoffs import LocalApplicationHandoffs
     from infrastructure.operator.local_project_connections import LocalProjectConnectionStore
-    from infrastructure.operator.source_authority import source_authority_blockers
 
+    if package is not None and package not in RETENTION_PACKAGES:
+        return {package: RetentionPreview(package, blocker="RETENTION_PACKAGE_UNSUPPORTED")}
+    packages = RETENTION_PACKAGES if package is None else (package,)
     if environment != "staging":
-        return RetentionPreview(package, blocker="RETENTION_ENVIRONMENT_UNSUPPORTED")
-    if package not in {"shared-edge", "fixture"}:
-        return RetentionPreview(package, blocker="RETENTION_PACKAGE_UNSUPPORTED")
+        return {name: RetentionPreview(name, blocker="RETENTION_ENVIRONMENT_UNSUPPORTED") for name in packages}
     project_root = project_root.resolve()
-    source = LocalGit(project_root).inspect()
-    blockers = source_authority_blockers(source, environment, source_authority)
-    if blockers:
-        return RetentionPreview(package, blocker=blockers[0])
 
     executable_name = shutil.which("gcloud")
     configured = os.environ.get("CLOUDSDK_CONFIG")
@@ -1085,29 +1085,35 @@ def review_local_image_retention(
             terminal,
         )
     except RuntimeError as error:
-        return RetentionPreview(package, blocker=str(error))
+        return {name: RetentionPreview(name, blocker=str(error)) for name in packages}
 
     fixture_project = fixtures_project_id()
     provider = _verified_image_provider(project_root, verified, fixture_project)
     generation_provider = _local_generation_provider(project_root, verified.state_root)
     if generation_provider is None:
-        return RetentionPreview(package, blocker="GENERATION_COMMAND_ADAPTER_UNAVAILABLE")
+        return {name: RetentionPreview(name, blocker="GENERATION_COMMAND_ADAPTER_UNAVAILABLE") for name in packages}
     filesystem = LocalFilesystem(project_root, verified.state_root)
     generations = LocalRegistrationGenerationControl(filesystem, generation_provider)
-    request = RetentionRequest(environment, source_authority, source.revision)
-    if package == "fixture":
+    request = RetentionRequest(environment)
+    items: dict[str, RetentionReviewItem] = {}
+    if "shared-edge" in packages:
+        lifecycle = build_local_operator(project_root, verified.state_root, arm_executor=False)
+        retention = LocalArtifactRetention(
+            provider.shared_edge_image_package, provider.read_shared_edge_registry, provider.read_retention_service,
+            generation_provider, generations.retention_generation_bindings, filesystem, terminal,
+        )
+        preview = retention.preview(request, lambda: lifecycle.read_retention_deployment_history(environment))
+        items["shared-edge"] = RetentionReviewItem(preview, "Shared Edge", "shared-edge")
+    if "fixture" in packages:
         fixture_retention = LocalFixtureArtifactRetention(
             fixture_project, provider, LocalProjectConnectionStore(filesystem), generations, generation_provider,
             LocalApplicationHandoffs(filesystem), LocalApplicationHandoffStore(filesystem), filesystem, terminal,
         )
-        return fixture_retention.review_package(request)
+        preview = fixture_retention.preview_package(environment)
+        items["fixture"] = RetentionReviewItem(preview, "Fixture suite", "fixture/package")
 
-    lifecycle = build_local_operator(project_root, verified.state_root, source_authority, arm_executor=False)
-    retention = LocalArtifactRetention(
-        provider.shared_edge_image_package, provider.read_shared_edge_registry, provider.read_retention_service,
-        generation_provider, generations.retention_generation_bindings, filesystem, terminal,
-    )
-    return retention.review(request, lambda: lifecycle.read_retention_deployment_history(environment))
+    LocalRetentionReview(filesystem, terminal).review_batch(request, tuple(items.values()))
+    return {name: item.preview for name, item in items.items()}
 
 
 def build_local_member_lifecycle(

@@ -88,13 +88,16 @@ between commands.
 Staging `platform-deploy` shows a read-only review of `app-platform-images/shared-edge` after
 image publication or verified reuse. It keeps the exact digests needed by serving traffic, tagged
 revisions, pending runtime changes, the reviewed predecessor, current passing qualification, and
-Accepted recovery. Candidate images referenced only by terminal deployment records enter the normal
-five-version ranking. The preview reports any protected overflow and shows the full registry path
-once. Image rows show `package@digest`, UTC upload time, and tags. The headings identify why images
+Accepted recovery. The `qualified-release` reason identifies the two newest distinct Shared Edge
+digests with successful Accepted deployments and matching passing qualification. Candidate images
+referenced only by terminal deployment records enter the normal
+five-version ranking. The preview reports how many of the latest five versions are kept and how
+many older versions need protection. It shows the full registry path once. Image rows show
+`package@digest`, UTC upload time, and tags, newest first within each group. The headings identify why images
 are kept and which proposed removals immutable tags block.
 
 Each preview proposes up to ten of the oldest excess versions per package. Additional excess
-versions appear under `Keep (later removal batch)`. Repeating a preview against the same inventory
+versions appear under `Retained (later removal batch)`. Repeating a preview against the same inventory
 and protection records shows the same batch. The batch advances as registry readback confirms
 earlier removals.
 
@@ -113,15 +116,16 @@ make platform-image-retention ENVIRONMENT=staging
 make platform-image-retention ENVIRONMENT=staging RETENTION_PACKAGE=fixture
 ```
 
-The first command reviews Shared Edge. The second reviews the package shared by the entire fixture
-suite. Use the same private operator state directory and verified staging Cloud SDK session as
-deployment. From a clean, pushed Candidate branch, pass `SOURCE_AUTHORITY=candidate`. The checkout
-does not need its own published image. The fixture review uses the existing dedicated project
-connection. Neither command starts a deployment or runs Terraform.
+The first command reviews both packages and groups the results under `shared-edge` and `fixture`.
+The second reviews only the package shared by the fixture suite. Use the same private operator
+state directory and verified staging Cloud SDK session as
+deployment. The standalone commands work from any checkout and use existing deployment records
+to establish image protection. The fixture review uses the existing dedicated project connection.
 
-The command uses the same protection checks, proposed digest and tag list, and optional
-acknowledgement as deployment. A blocked preview produces no removal proposals and exits with
-status 2. Acknowledgement records a private review. This rollout is preview-only.
+The command uses the same protection checks and proposed digest and tag list as deployment. After
+displaying every selected package, it offers one optional acknowledgement for the completed
+previews and records the decision per package. If either package is blocked, the combined result
+still reports both package outcomes and the command exits with status 2. This rollout is preview-only.
 
 ## Check readiness without preparing intent
 

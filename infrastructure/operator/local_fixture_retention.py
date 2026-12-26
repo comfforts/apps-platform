@@ -367,11 +367,15 @@ class LocalFixtureArtifactRetention:
 
         package = self._provider.fixture_image_package
         try:
-            if (review.environment != "staging" or review.source_authority not in {"accepted", "candidate"}
-                    or not _REVISION.fullmatch(review.source_revision)):
+            if review.environment != "staging":
                 raise ValueError("RETENTION_REQUEST_INVALID")
             digest = None
             if review.image_reference is not None:
+                if (
+                    review.source_authority not in {"accepted", "candidate"}
+                    or not review.source_revision or not _REVISION.fullmatch(review.source_revision)
+                ):
+                    raise ValueError("RETENTION_REQUEST_INVALID")
                 digest = retention_image_digest(package, review.image_reference)
             connection = self._connection(review.environment, bundle)
             inventory = self._provider.read_fixture_registry(connection)
@@ -406,9 +410,7 @@ class LocalFixtureArtifactRetention:
             review, lambda: self.preview(request), subject="Fixture suite", namespace=f"fixture/{request.application_id}",
         )
 
-    def review_package(self, request: RetentionRequest) -> RetentionPreview:
-        """Display the whole fixture package preview using current reviewed staging bindings."""
+    def preview_package(self, environment: str) -> RetentionPreview:
+        """Read the whole fixture package without an application deployment request."""
 
-        return self._reviewer.review(
-            request, lambda: self._preview(request, None), subject="Fixture suite", namespace="fixture/package",
-        )
+        return self._preview(RetentionRequest(environment), None)

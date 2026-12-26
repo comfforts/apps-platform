@@ -21,7 +21,7 @@ from infrastructure.operator.application_integration_check import (
 )
 from infrastructure.operator._core import LifecycleOperator
 from infrastructure.operator._interfaces import OperatorInterrupted
-from infrastructure.operator.artifact_retention import RetentionPreview
+from infrastructure.operator.artifact_retention import RETENTION_PACKAGES, RetentionPreview
 from infrastructure.operator.destruction import DestructionLifecycle
 from infrastructure.operator.fixture_qualification import (
     FixtureQualificationLifecycle,
@@ -144,8 +144,8 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--retention-package",
-        choices=("shared-edge", "fixture"),
-        help="staging package to preview with image-retention (default: shared-edge)",
+        choices=RETENTION_PACKAGES,
+        help="limit image-retention to one staging package (omit to preview both)",
     )
     parser.add_argument(
         "--preflight-mode",
@@ -455,7 +455,11 @@ def _trace_invocation(
     print(f"  operation: {arguments.operation}", file=sys.stderr)
     print(f"  environment: {arguments.environment}", file=sys.stderr)
     print(f"  state directory: {arguments.state_directory}", file=sys.stderr)
-    print(f"  source authority: {arguments.source_authority}", file=sys.stderr)
+    if arguments.operation == "image-retention":
+        packages = arguments.retention_package or ", ".join(RETENTION_PACKAGES)
+        print(f"  retention packages: {packages}", file=sys.stderr)
+    else:
+        print(f"  source authority: {arguments.source_authority}", file=sys.stderr)
     if arguments.operation == "preflight":
         print(f"  preflight mode: {arguments.preflight_mode}", file=sys.stderr)
     if arguments.operation in {"application-integration-check", "deploy-check"}:
@@ -465,6 +469,17 @@ def _trace_invocation(
         file=sys.stderr,
     )
     print(file=sys.stderr)
+
+
+def _retention_preview_report(preview: RetentionPreview) -> dict[str, object]:
+    """Return a package's preview outcome and proposal count for CLI output."""
+
+    return {
+        "blockers": [preview.blocker] if preview.blocker else [],
+        "outcome": "blocked" if preview.blocker else "previewed",
+        "package": preview.package,
+        "proposed_removals": len(preview.proposed_removals),
+    }
 
 
 def _main(
@@ -478,7 +493,7 @@ def _main(
         [Path, str], LifecycleOperator
     ] = _default_deployment_check_factory,
     retention_review: Callable[
-        [Path, Path, str, str, str], RetentionPreview
+        [Path, Path, str, str | None], dict[str, RetentionPreview]
     ] = review_local_image_retention,
     application_integration_check_factory: Callable[
         [Path, str], ApplicationIntegrationCheck
@@ -524,24 +539,27 @@ def _main(
     )
     _trace_invocation(arguments, selected_fixture)
     if arguments.operation == "image-retention":
-        package = arguments.retention_package or "shared-edge"
+        package = arguments.retention_package
         try:
-            preview = retention_review(
-                PROJECT_ROOT, arguments.state_directory, arguments.environment, arguments.source_authority, package,
+            previews = retention_review(
+                PROJECT_ROOT, arguments.state_directory, arguments.environment, package,
             )
         except (KeyboardInterrupt, OperatorInterrupted):
-            preview = RetentionPreview(package, blocker="RETENTION_PREVIEW_INTERRUPTED")
-        _print(
-            {
-                "blockers": [preview.blocker] if preview.blocker else [],
-                "environment": arguments.environment,
-                "outcome": "blocked" if preview.blocker else "previewed",
-                "package": preview.package,
-                "proposed_removals": len(preview.proposed_removals),
-                "source_authority": arguments.source_authority,
+            previews = {
+                name: RetentionPreview(name, blocker="RETENTION_PREVIEW_INTERRUPTED")
+                for name in (RETENTION_PACKAGES if package is None else (package,))
             }
-        )
-        return 2 if preview.blocker else 0
+        blockers = sorted({preview.blocker for preview in previews.values() if preview.blocker})
+        if package is None:
+            result = {
+                "blockers": blockers,
+                "outcome": "blocked" if blockers else "previewed",
+                "packages": {name: _retention_preview_report(preview) for name, preview in previews.items()},
+            }
+        else:
+            result = _retention_preview_report(previews[package])
+        _print({"environment": arguments.environment, **result})
+        return 2 if blockers else 0
 
     if arguments.operation in {
         "cancel",
@@ -1609,7 +1627,7 @@ def main(
         [Path, str], LifecycleOperator
     ] = _default_deployment_check_factory,
     retention_review: Callable[
-        [Path, Path, str, str, str], RetentionPreview
+        [Path, Path, str, str | None], dict[str, RetentionPreview]
     ] = review_local_image_retention,
     application_integration_check_factory: Callable[
         [Path, str], ApplicationIntegrationCheck
@@ -1664,24 +1682,19 @@ def main(
         arguments = list(argv) if argv is not None else sys.argv[1:]
         operation = arguments[0] if arguments else "unknown"
         environment = _option_value(arguments, "--environment", "unknown")
-        source_authority = _option_value(
-            arguments,
-            "--source-authority",
-            "accepted",
-        )
         print("Unexpected operator error:", file=sys.stderr)
         print("  component: platform-operator", file=sys.stderr)
         print(f"  operation: {operation}", file=sys.stderr)
         print(f"  exception_type: {type(error).__name__}", file=sys.stderr)
         print("  code: OPERATOR_INTERNAL_ERROR", file=sys.stderr)
         print(file=sys.stderr)
-        _print(
-            {
-                "blockers": ["OPERATOR_INTERNAL_ERROR"],
-                "environment": environment,
-                "operation": operation,
-                "outcome": "failed",
-                "source_authority": source_authority,
-            }
-        )
+        report: dict[str, object] = {
+            "blockers": ["OPERATOR_INTERNAL_ERROR"],
+            "environment": environment,
+            "operation": operation,
+            "outcome": "failed",
+        }
+        if operation != "image-retention":
+            report["source_authority"] = _option_value(arguments, "--source-authority", "accepted")
+        _print(report)
         return 2

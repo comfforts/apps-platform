@@ -1,6 +1,6 @@
 # AP-BL-009 · Operator-reviewed image retention
 
-Version 0.9 | **Status: Next work item. Preview planned.** Shared Edge and fixture deployment
+Version 0.10 | **Status: Next work item. Preview planned.** Shared Edge and fixture deployment
 previews and the standalone preview are implemented in the repository. Staging evidence remains
 planned.
 
@@ -26,9 +26,11 @@ fixture deployment, including both attachments of `fixture-multi-attachment`. Re
 repositories retain their own registry lifecycle.
 
 The HO can also preview either package independently of deployment through the same readback
-and review. The first rollout is limited to admitted staging Candidate and Accepted Source. It
-uses the existing immutable-tag settings and leaves the platform's native cleanup policy in dry
-run. Repository mutations, IAM changes, image or tag deletion, automatic cleanup, and production
+and review. The rollout is staging-only. Deployment previews follow Candidate or Accepted Source
+admission. Standalone previews use the verified staging operator session and existing deployment
+records without checkout admission. The rollout uses the existing immutable-tag settings and
+leaves the platform's native cleanup policy in dry run. Repository mutations, IAM changes, image
+or tag deletion, automatic cleanup, and production
 operations require separate authority. The expected storage outcome of a preview is a reviewed
 inventory. Storage reclamation is a future decision.
 
@@ -36,10 +38,11 @@ inventory. Storage reclamation is a future decision.
 
 Count unique deployable image versions by full package and digest. Keep protected versions first,
 then add the newest remaining versions by registry upload time until the package reaches five.
-Propose at most ten excess versions per package, oldest first. Show any remaining excess in
-`Keep (later removal batch)`. Sort equal timestamps by ascending digest. Each review recalculates
-the batch from fresh inventory and protection readback. If protected versions alone exceed five,
-keep them all and show the overflow. A child manifest required by any retained image, including
+Select at most the ten oldest excess versions per package. Show any remaining excess in
+`Retained (later removal batch)`. Sort equal timestamps by ascending digest. Each review recalculates
+the batch from fresh inventory and protection readback. Keep all protected versions even when
+they exceed five. Report how many of the latest five are kept and count any protected versions
+older than those five. A child manifest required by any retained image, including
 images held for a later batch, stays protected and is reported separately from the deployable
 version count. List proposals at the deployable image level so a shared child manifest cannot
 become an independent removal proposal.
@@ -49,6 +52,7 @@ become an independent removal proposal.
 | The published or reused image and in-flight releases | Exact digest read back from publication or verified reuse and any readable pending deployment bindings for that package. |
 | Active traffic and tagged Cloud Run revisions | Observed service traffic and revision image digests for the in-scope Shared Edge service or complete fixture service inventory. Protect tagged revisions even when they serve zero percent of traffic. |
 | Reviewed rollback and recovery images | Existing reviewed Registration Generation, retained deployment or fixture records, and matching provider revision and image readback. Include retained fixture source tags still required by fixture detachment, destruction, or recovery. |
+| Qualified Shared Edge releases | The two newest distinct image digests from successful Accepted deployments with passing qualification evidence bound to the same source, profile, specification, progress, and image. |
 | Still-eligible candidates | Exact Candidate Source and a current deployment, pending runtime, or current passing qualification binding with a corroborated digest. Incomplete readback of a required binding blocks eligibility. |
 | Dependent manifests | Registry manifest relationships for retained roots. An unresolved relationship blocks eligibility. |
 
@@ -67,12 +71,13 @@ records agree that it has no deployment to protect.
 | --- | --- |
 | `make platform-deploy ENVIRONMENT=staging SOURCE_AUTHORITY=<accepted-or-candidate>` | Implemented preview for `shared-edge` after image publication or verified reuse, before the next provider mutation. |
 | `make fixture-deploy ENVIRONMENT=staging SOURCE_AUTHORITY=<accepted-or-candidate> APPLICATION_ID=<fixture> INTEGRATION_BUNDLE=<path>` | Implemented preview for `fixture` after image readback, before planning the fixture's Application State. Use the command's normal fixture-project inputs. |
-| `make platform-image-retention ENVIRONMENT=staging SOURCE_AUTHORITY=<accepted-or-candidate> RETENTION_PACKAGE=<shared-edge-or-fixture>` | Implemented standalone review. Defaults to `shared-edge` and uses the configured staging projects and current protection readback. |
+| `make platform-image-retention ENVIRONMENT=staging` | Review both staging packages in one verified operator session. Set `RETENTION_PACKAGE=shared-edge` or `RETENTION_PACKAGE=fixture` to review one. |
 | `make platform-deploy-check ENVIRONMENT=staging` | Keep the existing readiness rehearsal. The preview hook belongs to the deploy path once a digest has been verified. |
 | `make operator-check` and `make check` | Run deterministic retention and operator-flow checks with injected readback fakes. |
 
-Deployment derives its package from verified context. The standalone target accepts only the two
-package names above. The rollout grants preview authority only.
+Deployment derives its package from verified context. The standalone target reviews the two
+packages above when no package is selected. Its combined output groups results by package and
+exits with status 2 if either package is blocked. The rollout grants preview authority only.
 
 ## Modules and interfaces
 
@@ -85,16 +90,16 @@ package names above. The rollout grants preview authority only.
 | `infrastructure/operator/local_fixture_retention.py` | Corroborate fixture-suite runtime, deployment requests, accepted handoffs, reviewed generations, and separate qualification records. Reuse the shared calculator and review output. |
 | `infrastructure/operator/deployment_provider.py` and `provider_commands.py` | Reuse the verified operator session and closed readback adapters for exact registry and Cloud Run reads. Keep the registry and runtime targets derived from the existing deployment configuration. |
 | `infrastructure/operator/_core.py` and `fixture_lifecycle.py` | Invoke the same preview after their respective image readbacks. Each workflow supplies its own typed deployment context and preserves its existing progress and handoff behavior. |
-| `Makefile`, `infrastructure/operator/cli.py`, and `local.py` | Dispatch the standalone preview and admit the staging source and operator session. Wire the same package readers and review without creating a deployment executor. |
+| `Makefile`, `infrastructure/operator/cli.py`, and `local.py` | Dispatch the standalone preview using the verified staging operator session. Wire the same package readers and review without creating a deployment executor. |
 
-The operator interface is `preview(request) -> result`. The request binds the environment,
-Source Authority and revision. The selected reader binds the package. Deployment adds the
-specification reference and the published or reused digest. Standalone review instead verifies
-the current protection bindings independently of the initiating source. The result contains
+The operator interface is `preview(request) -> result`. The request binds the environment, and
+the selected reader binds the package. Deployment adds its Source Authority, source revision,
+specification reference, and published or reused digest. Standalone review verifies the existing
+protection bindings without an initiating source. The result contains
 protected versions and reasons, recent and deferred retained versions, proposed removal rows, and
 overflow count. Show the fully qualified registry package once in the heading. Each image row shows
-`package@digest`, upload time, and tags. Group rows under headings that show the retention reason
-or whether immutable tags block a proposed removal. Incomplete coverage produces a blocked result
+`package@digest`, upload time, and tags. List rows newest first within each group. The headings show
+the retention reason or whether immutable tags block a proposed removal. Incomplete coverage produces a blocked result
 with reason codes and no proposed removals. The preview has no mutation interface and does not
 become a public handoff contract.
 
@@ -123,8 +128,11 @@ boundary. Repository update, untag, and image deletion operations are outside th
 
 For Shared Edge, protect images used by the current and reviewed predecessor generations, published
 successors still eligible for activation, the in-flight deployment, and the latest successful
-Accepted deployment for recovery. Current passing qualification evidence pins its corroborated source
-and image independently. Completed Candidate deployment records corroborate prior runtime presence.
+Accepted deployment for recovery. Use the retained qualification history to protect the two newest
+distinct qualified Accepted deployment digests. Show them with the `qualified-release` reason.
+When only one release has matching passing evidence, protect that release. Current passing
+qualification evidence pins its corroborated source and image independently. Completed Candidate
+deployment records corroborate prior runtime presence.
 A Candidate version with only a terminal deployment record enters the normal five-version ranking.
 Recheck the protection bindings together with the full registry inventory, including tag bindings.
 Private review records live under
@@ -161,12 +169,14 @@ proposals can be shown. Private fixture reviews live under
    the deployment's own prerequisites pass. A publication or digest mismatch still follows the
    existing deployment failure handling.
 
-For a standalone review, admit the source and session, select the configured package, and start
-at the readback in step 3. Shared Edge requires valid current deployment progress and protects
+For a standalone review, verify the staging session once and run the readback in step 3 for each
+selected package. Shared Edge requires valid current deployment progress and protects
 any image already recorded for an in-flight deployment. The fixture package uses the verified
 project connection and reviewed active generation. The checkout need not have a published
-image. The command returns `previewed` when the readback completes or `blocked` when required
-coverage is unavailable. Standalone fixture records use
+image. Each package returns `previewed` when readback completes or `blocked` when required coverage
+is unavailable. Show all selected package results before prompting once for acknowledgement of the
+completed previews. Record the decision per package and preserve the blocked outcome for any
+incomplete preview. Standalone fixture records use
 `environments/staging/retention-previews/fixture/package/`.
 
 Any proposed deletion-enabled rollout requires its own authority and tests. It would use a
@@ -193,11 +203,13 @@ would use fresh readback to select the next oldest batch after registry readback
   interruption, missing records, stale inventory, and HO acknowledgement or skip.
 - Shared Edge tests verify that terminal Candidate history contributes runtime presence while
   current qualification, in-flight deployment, and Accepted recovery still protect their images.
+- Historical Accepted qualification is matched to the exact successful deployment. Repeated
+  deployments of one digest take one qualified-release slot.
 - Both packages cap each proposal at ten and keep dependencies of deferred versions. Deterministic
   tests simulate successive inventories to verify that the next batch follows observed removals.
-- Standalone CLI checks cover both package selections, review blocking, and the absence of a
-  deployment executor. Fixture and Shared Edge tests cover protection without a publication for
-  the initiating source.
+- Standalone CLI checks cover both package selections, review blocking, and readback independent
+  of source admission and the deployment executor. Fixture and Shared Edge tests cover protection
+  from existing staging records.
 - The separately approved staging review covers both registries. Capture the post-publication
   baseline, exact package and digest, retained and proposed counts, coverage, and HO review
   outcome. Verify that the preview makes no artifact, tag, repository configuration, or IAM changes.

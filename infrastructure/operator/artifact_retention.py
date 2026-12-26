@@ -13,6 +13,7 @@ from typing import Protocol
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 _VERSION_TARGET = 5
 _REMOVAL_BATCH_SIZE = 10
+RETENTION_PACKAGES = ("shared-edge", "fixture")
 
 
 class ProtectionReason(StrEnum):
@@ -24,6 +25,7 @@ class ProtectionReason(StrEnum):
     TAGGED_REVISION = "tagged-revision"
     REVIEWED_ROLLBACK = "reviewed-rollback"
     RECOVERY = "recovery"
+    QUALIFIED_RELEASE = "qualified-release"
     CANDIDATE = "candidate"
     RETAINED_FIXTURE_SOURCE = "retained-fixture-source"
     REQUIRED_MANIFEST = "required-manifest"
@@ -57,11 +59,11 @@ class ImageProtection:
 
 @dataclass(frozen=True, slots=True)
 class RetentionRequest:
-    """Identify an admitted review and its closed image when run during deployment."""
+    """Identify the review environment and, during deployment, the source and closed image."""
 
     environment: str
-    source_authority: str
-    source_revision: str
+    source_authority: str | None = None
+    source_revision: str | None = None
     specification_digest: str | None = None
     image_reference: str | None = None
     application_id: str | None = None
@@ -102,12 +104,13 @@ class RetainedDeploymentImage:
 
 @dataclass(frozen=True, slots=True)
 class RetentionDeploymentHistory:
-    """Accepted recovery and in-flight image bindings, with prior runtime presence."""
+    """Accepted recovery, qualified releases, in-flight image, and prior runtime presence."""
 
     recovery_image: RetainedDeploymentImage | None
     runtime_expected: bool
     progress_digest: str | None = None
     in_flight_image: RetainedDeploymentImage | None = None
+    qualified_release_images: tuple[RetainedDeploymentImage, ...] = ()
 
 
 class ArtifactRetentionCheckpoint(Protocol):
@@ -149,6 +152,9 @@ class RetentionPreview:
     protected_overflow: int = 0
     blocker: str | None = None
     retained_for_later: tuple[RegistryImage, ...] = ()
+    latest_version_count: int = 0
+    latest_retained_count: int = 0
+    older_protected_count: int = 0
 
 
 class _InvalidInventory(ValueError):
@@ -236,11 +242,15 @@ def calculate_retention_preview(
     recent_slots = max(0, _VERSION_TARGET - protected_count)
     unprotected = [image for image in versions if image.digest not in reasons]
     retained_recent = tuple(unprotected[:recent_slots])
+    latest = versions[:_VERSION_TARGET]
+    recent_digests = {image.digest for image in retained_recent}
+    latest_retained_count = sum(image.digest in reasons or image.digest in recent_digests for image in latest)
+    older_protected_count = protected_count - sum(image.digest in reasons for image in latest)
     excess = sorted(unprotected[recent_slots:], key=lambda image: (image.uploaded_at_ns, image.digest))
     removal_batch = excess[:_REMOVAL_BATCH_SIZE]
     retained_for_later = tuple(excess[_REMOVAL_BATCH_SIZE:])
 
-    retained_digests = {image.digest for image in (*retained_recent, *retained_for_later)}
+    retained_digests = recent_digests | {image.digest for image in retained_for_later}
     for digest in reversed(dependency_order):
         if digest in reasons or digest in retained_digests:
             for child in dependencies[digest]:
@@ -265,4 +275,7 @@ def calculate_retention_preview(
             for image in removal_batch
         ),
         protected_overflow=max(0, protected_count - _VERSION_TARGET),
+        latest_version_count=len(latest),
+        latest_retained_count=latest_retained_count,
+        older_protected_count=older_protected_count,
     )

@@ -9,6 +9,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from contracts.lifecycle import canonical_lifecycle_bytes, lifecycle_digest
 from infrastructure.operator import (
     GitSnapshot,
     LifecycleOperator,
@@ -141,6 +142,7 @@ class FakeCommands:
     plan_errors: list[str | DeploymentCommandError] = field(default_factory=list)
     recovered_taints: list[str] = field(default_factory=list)
     readback_error: str | None = None
+    published_image_digest: str = "sha256:" + "a" * 64
 
     def create_terraform_plan(
         self,
@@ -328,7 +330,7 @@ class FakeCommands:
             )
         return StageReadback(
             matched=True,
-            outputs=(("shared-edge-image-digest", "sha256:" + "a" * 64),),
+            outputs=(("shared-edge-image-digest", self.published_image_digest),),
         )
 
     def prepare_manual_checkpoint(self, context: StageContext) -> ManualCheckpoint:
@@ -1439,6 +1441,60 @@ class PlatformDeploymentTest(unittest.TestCase):
             self.assertIsNotNone(history.recovery_image)
             self.assertEqual(history.recovery_image.source_authority, "accepted")
             self.assertEqual(history.recovery_image.source_revision, main)
+
+    def test_retention_keeps_two_distinct_qualified_accepted_releases(self) -> None:
+        """Match archived qualification to successful deployments before selecting two digests."""
+
+        vector = PROJECT_ROOT / "contracts/lifecycle/test-vectors/valid/qualification-evidence.staging.synthetic.v1.json"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            state = root / "state"
+            filesystem = LocalFilesystem(PROJECT_ROOT, state)
+            for order, (revision, image, qualification) in enumerate((
+                ("a" * 40, "sha256:" + "1" * 64, "passing"),
+                ("b" * 40, "sha256:" + "2" * 64, "passing"),
+                ("c" * 40, "sha256:" + "2" * 64, "passing"),
+                ("d" * 40, "sha256:" + "3" * 64, "different-progress"),
+                ("e" * 40, "sha256:" + "4" * 64, "unqualified"),
+            ), start=1):
+                terminal = FakeTerminal(approvals=[True] * 9)
+                work = root / f"work-{order}"
+                commands = FakeCommands(work, published_image_digest=image)
+                executor, _, _ = self._executor(work, terminal=terminal, commands=commands)
+                operator = self._lifecycle_operator(state, terminal, executor, git=FakeGit(revision=revision))
+                prepared = operator.prepare("staging")
+                assert prepared.specification_digest is not None and prepared.specification is not None
+                deployed = operator.execute("staging", prepared.specification_digest)
+                self.assertEqual(deployed.outcome, "succeeded")
+                final = state / f"environments/staging/progress/{prepared.specification_digest[7:]}.final.v1.json"
+                os.utime(final, (order, order))
+                if qualification == "unqualified":
+                    continue
+
+                evidence = json.loads(vector.read_bytes())
+                evidence.update(
+                    source_revision=revision,
+                    profile_digest=prepared.specification["profile_digest"],
+                    specification_digest=prepared.specification_digest,
+                    deployment_progress_digest=deployed.progress_digest if qualification == "passing" else "sha256:" + "0" * 64,
+                )
+                for component in evidence["component_revisions"]:
+                    if component["name"] == "shared-edge-image":
+                        component["digest"] = image
+                evidence_digest = lifecycle_digest(evidence, "qualification-evidence")
+                filesystem.write_state(
+                    f"environments/staging/qualification/evidence/{evidence_digest[7:]}.v1.json",
+                    canonical_lifecycle_bytes(evidence, "qualification-evidence") + b"\n",
+                    replace=False,
+                )
+
+            history = operator.read_retention_deployment_history("staging")
+            self.assertEqual(
+                [(release.source_revision, release.image_reference) for release in history.qualified_release_images],
+                [("c" * 40, "sha256:" + "2" * 64), ("a" * 40, "sha256:" + "1" * 64)],
+            )
+            self.assertIsNotNone(history.recovery_image)
+            self.assertEqual(history.recovery_image.source_revision, "e" * 40)
 
     def test_interruption_resumes_without_repeating_any_closed_mutation(self) -> None:
         @dataclass

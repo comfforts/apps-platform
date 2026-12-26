@@ -33,7 +33,11 @@ from infrastructure.operator._interfaces import (
     StageExecution,
     StatusResult,
 )
-from infrastructure.operator.qualification import accepted_qualification_status
+from infrastructure.operator.qualification import (
+    QualifiedReleaseImage,
+    accepted_qualification_status,
+    read_qualified_release_images,
+)
 from infrastructure.operator.artifact_retention import (
     RetainedDeploymentImage,
     RetentionDeploymentHistory,
@@ -57,6 +61,7 @@ _CURRENT_SPECIFICATION_VERSION = 2
 _CURRENT_WORKFLOW = "platform-deploy-v2"
 _HISTORICAL_WORKFLOW = "platform-deploy-v1"
 _RETENTION_IMAGE_OUTPUT = ("image-publish", "shared-edge-image-digest")
+_RETAINED_QUALIFIED_RELEASES = 2
 
 
 def _canonical_bytes(value: object) -> bytes:
@@ -1315,13 +1320,13 @@ class LifecycleOperator:
     def read_retention_deployment_history(
         self, environment: str, progress_digest: str | None = None
     ) -> RetentionDeploymentHistory:
-        """Read the latest Accepted recovery image and corroborate prior runtime presence.
+        """Read Accepted recovery and qualified release images plus prior runtime presence.
 
         Bind a deployment review to its closed progress snapshot. For a standalone
         review, include the in-flight image binding and progress digest so changes
         are detected between reads. Terminal Candidate records only corroborate
-        runtime presence. The preview reads current qualification and generation
-        protections separately.
+        runtime presence. Keep the two newest distinct images whose successful
+        Accepted deployments match passing qualification evidence.
         """
 
         current = self._load_progress(environment)
@@ -1342,6 +1347,8 @@ class LifecycleOperator:
         runtime_expected = "shared-edge" in closed
         directory = f"{self._state_directory(environment)}/progress"
         recovery_image = None
+        qualified = read_qualified_release_images(self._adapters.filesystem, environment)
+        qualified_images: dict[str, RetainedDeploymentImage] = {}
         for path in self._adapters.filesystem.list_state(directory, suffix=".final.v1.json"):
             value = self._read_json_state(path)
             if value is None:
@@ -1366,14 +1373,21 @@ class LifecycleOperator:
             closed, outputs = self._closed_outputs(progress)
             runtime_expected = runtime_expected or "shared-edge" in closed
             image = outputs.get(_RETENTION_IMAGE_OUTPUT)
-            if (
-                recovery_image is None
-                and image is not None
-                and specification["source"]["authority"] == "accepted"
-                and progress["status"] == "succeeded"
-            ):
-                recovery_image = RetainedDeploymentImage("accepted", progress["source_revision"], image)
-        return RetentionDeploymentHistory(recovery_image, runtime_expected, current_digest, in_flight)
+            if image is None or specification["source"]["authority"] != "accepted" or progress["status"] != "succeeded":
+                continue
+            binding = RetainedDeploymentImage("accepted", progress["source_revision"], image)
+            if recovery_image is None:
+                recovery_image = binding
+            if len(qualified_images) < _RETAINED_QUALIFIED_RELEASES:
+                image_digest = image.rsplit("@", 1)[-1]
+                release = QualifiedReleaseImage(
+                    binding.source_revision, specification["profile_digest"], digest, _digest(progress), image_digest,
+                )
+                if release in qualified:
+                    qualified_images.setdefault(image_digest, binding)
+        return RetentionDeploymentHistory(
+            recovery_image, runtime_expected, current_digest, in_flight, tuple(qualified_images.values()),
+        )
 
     def _review_artifact_retention(
         self, environment: str, progress: dict[str, Any], image: str | None

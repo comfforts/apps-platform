@@ -544,6 +544,8 @@ exceed five, and display the reason for the overflow. Protect:
 - the image just published or reused, and images needed by in-flight deployment and qualification;
 - images used by active traffic and tagged serving revisions, including a complete attachment set;
 - the exact digests for reviewed rollback generations and still-eligible Candidate Qualifications;
+- the two newest distinct Shared Edge release digests with successful Accepted deployments and
+  matching passing qualification evidence;
 - retained fixture images and source tags needed for detachment, destruction, or recovery; and
 - child manifests and other image references required by any protected digest.
 
@@ -558,8 +560,8 @@ cycle. Show the full registry package in the preview heading and list each image
 `package@digest`, upload time, and tags. Group rows by retention reason or removal eligibility.
 Propose up to ten of the oldest excess versions per package. Retain additional excess versions
 for later runs and recalculate the batch from current readback.
-The standalone `platform-image-retention` target exposes the same read-only review for either
-staging package.
+The standalone `platform-image-retention` target exposes the same read-only review for both staging
+packages, with an optional single-package filter.
 
 Any later deletion-enabled rollout requires a separate scope decision and repository settings
 review. Artifact Registry blocks deletion of tagged versions while tag immutability is enabled.

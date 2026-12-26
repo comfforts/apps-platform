@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 import hashlib
@@ -148,6 +148,8 @@ class LocalArtifactRetention:
                 pins.append(self._source_pin(binding, tags, reason))
         if snapshot.history.recovery_image is not None:
             pins.append(self._source_pin(snapshot.history.recovery_image, tags, ProtectionReason.RECOVERY))
+        for release in snapshot.history.qualified_release_images:
+            pins.append(self._source_pin(release, tags, ProtectionReason.QUALIFIED_RELEASE))
         if snapshot.history.in_flight_image is not None:
             pins.append(self._source_pin(snapshot.history.in_flight_image, tags, ProtectionReason.IN_FLIGHT_DEPLOYMENT))
         if snapshot.service is None:
@@ -191,27 +193,31 @@ class LocalArtifactRetention:
 
         try:
             if (
-                request.environment != "staging" or request.source_authority not in {"accepted", "candidate"}
-                or not _SOURCE.fullmatch(request.source_revision)
+                request.environment != "staging"
                 or (request.image_reference is None) != (request.specification_digest is None)
                 or (request.specification_digest is not None and not _DIGEST.fullmatch(request.specification_digest))
             ):
                 raise ValueError("RETENTION_REQUEST_INVALID")
             current = None
+            deployed_image = None
             if request.image_reference is not None:
+                authority, revision = request.source_authority, request.source_revision
+                if (
+                    authority is None or authority not in {"accepted", "candidate"}
+                    or not revision or not _SOURCE.fullmatch(revision)
+                ):
+                    raise ValueError("RETENTION_REQUEST_INVALID")
                 current = retention_image_digest(self._package, request.image_reference)
+                deployed_image = RetainedDeploymentImage(authority, revision, request.image_reference)
             inventory = self._registry()
             coverage = self._snapshot(request.environment, read_history)
             if inventory.package != self._package:
                 raise ValueError("RETENTION_REGISTRY_SCOPE_MISMATCH")
             if self._registry() != inventory or self._snapshot(request.environment, read_history) != coverage:
                 raise ValueError("RETENTION_READBACK_CHANGED")
-            if request.image_reference is not None:
+            if deployed_image is not None:
                 tags = {tag: image.digest for image in inventory.images for tag in image.tags}
-                self._source_pin(
-                    RetainedDeploymentImage(request.source_authority, request.source_revision, request.image_reference),
-                    tags, ProtectionReason.CURRENT_IMAGE,
-                )
+                self._source_pin(deployed_image, tags, ProtectionReason.CURRENT_IMAGE)
             return calculate_retention_preview(
                 self._package, current, inventory.images, self._protections(coverage, inventory),
                 immutable_tags=inventory.immutable_tags,
@@ -236,6 +242,15 @@ def blocked_retention_preview(package: str, error: Exception) -> RetentionPrevie
     return RetentionPreview(package, blocker=blocker)
 
 
+@dataclass(frozen=True, slots=True)
+class RetentionReviewItem:
+    """One package preview with its terminal heading and private evidence namespace."""
+
+    preview: RetentionPreview
+    subject: str
+    namespace: str
+
+
 class LocalRetentionReview:
     """Present the common preview and store least-data acknowledgement separately."""
 
@@ -255,6 +270,28 @@ class LocalRetentionReview:
         tags = ", ".join(image.tags) or "(no tags)"
         return f"{label}@{image.digest} · {timestamp}.{nanoseconds:09d}Z · {tags}"
 
+    @staticmethod
+    def _retention_summary(preview: RetentionPreview) -> str:
+        """Describe the recent versions kept by policy and how many older versions need protection."""
+
+        latest = preview.latest_version_count
+        kept = preview.latest_retained_count
+        if not latest:
+            return "No versions available."
+        if kept < latest:
+            kept_summary = f"{kept} of the latest {latest} versions kept."
+        elif latest == 1:
+            kept_summary = "Latest version kept."
+        else:
+            kept_summary = f"Latest {latest} versions kept."
+
+        older = preview.older_protected_count
+        if not older:
+            return f"{kept_summary} No other older versions need protection."
+        other = "other " if kept == latest else ""
+        versions = "version needs" if older == 1 else "versions need"
+        return f"{kept_summary} {older} {other}older {versions} protection."
+
     def review(
         self,
         request: RetentionRequest,
@@ -263,43 +300,60 @@ class LocalRetentionReview:
         subject: str,
         namespace: str,
     ) -> RetentionPreview:
-        """Group image rows by decision, return the preview, and record an optional acknowledgement."""
+        """Review one deployment checkpoint and return its package preview."""
 
         try:
             result = preview()
-            decision = "blocked" if result.blocker else "skipped"
-            lines = [f"{subject} image retention preview · {result.package}"]
-            if result.blocker:
-                lines.append(f"Retention preview blocked ({result.blocker}).")
-            else:
-                lines.append(f"Five-version target. Protected overflow: {result.protected_overflow}.")
-                groups: dict[str, list[RegistryImage]] = {}
-                for item in (*result.protected_versions, *result.protected_manifests):
-                    groups.setdefault(f"Keep ({', '.join(item.reasons)})", []).append(item.image)
-                if result.retained_recent:
-                    groups["Keep (recent versions)"] = list(result.retained_recent)
-                if result.retained_for_later:
-                    groups["Keep (later removal batch)"] = list(result.retained_for_later)
-                for proposal in result.proposed_removals:
-                    restriction = "blocked by immutable tags" if proposal.blocked_by_immutable_tags else "preview only"
-                    groups.setdefault(f"Proposed removal ({restriction})", []).append(proposal.image)
-                for heading, images in groups.items():
-                    lines.extend(("", heading))
-                    lines.extend(self._image_row(image) for image in images)
-                if not result.proposed_removals:
-                    lines.extend(("", "No versions proposed for removal."))
-            self._terminal.write("\n".join(lines))
-            if not result.blocker:
+        except KeyboardInterrupt:
+            raise OperatorInterrupted from None
+        self.review_batch(request, (RetentionReviewItem(result, subject, namespace),))
+        return result
+
+    def review_batch(self, request: RetentionRequest, items: Sequence[RetentionReviewItem]) -> None:
+        """Display all package results, then record one acknowledgement across the completed previews."""
+
+        try:
+            for item in items:
+                self._display(item.preview, item.subject)
+            decision = "skipped"
+            if any(not item.preview.blocker for item in items):
                 self._terminal.write("Acknowledge the read-only retention preview? [y/N]")
                 try:
                     if self._terminal.confirm(""):
                         decision = "acknowledged"
                 except EOFError:
                     pass
-            self._record(request, result, decision, namespace)
-            return result
+            for item in items:
+                package_decision = "blocked" if item.preview.blocker else decision
+                self._record(request, item.preview, package_decision, item.namespace)
         except KeyboardInterrupt:
             raise OperatorInterrupted from None
+
+    def _display(self, result: RetentionPreview, subject: str) -> None:
+        """Print one package's protection groups or its stable blocker."""
+
+        lines = [f"{subject} image retention preview · {result.package}"]
+        if result.blocker:
+            lines.append(f"Retention preview blocked ({result.blocker}).")
+        else:
+            lines.append(self._retention_summary(result))
+            groups: dict[str, list[RegistryImage]] = {}
+            for item in (*result.protected_versions, *result.protected_manifests):
+                groups.setdefault(f"Keep ({', '.join(item.reasons)})", []).append(item.image)
+            if result.retained_recent:
+                groups["Keep (recent versions)"] = list(result.retained_recent)
+            if result.retained_for_later:
+                groups["Retained (later removal batch)"] = list(result.retained_for_later)
+            for proposal in result.proposed_removals:
+                restriction = "blocked by immutable tags" if proposal.blocked_by_immutable_tags else "preview only"
+                groups.setdefault(f"Proposed removal ({restriction})", []).append(proposal.image)
+            for heading, images in groups.items():
+                lines.extend(("", heading))
+                newest_first = sorted(images, key=lambda image: (-image.uploaded_at_ns, image.digest))
+                lines.extend(self._image_row(image) for image in newest_first)
+            if not result.proposed_removals:
+                lines.extend(("", "No versions proposed for removal."))
+        self._terminal.write("\n".join(lines))
 
     def _record(
         self, request: RetentionRequest, preview: RetentionPreview, decision: str, namespace: str

@@ -18,6 +18,60 @@ from contracts.lifecycle import (
 from infrastructure.operator._interfaces import FilesystemAdapter
 
 
+@dataclass(frozen=True, slots=True)
+class QualifiedReleaseImage:
+    """Match a passing Accepted qualification to the exact completed Shared Edge deployment."""
+
+    source_revision: str
+    profile_digest: str
+    specification_digest: str
+    deployment_progress_digest: str
+    image_digest: str
+
+
+def _load_retention_qualification(
+    filesystem: FilesystemAdapter, path: str, digest: str, environment: str, authority: str
+) -> dict[str, Any]:
+    """Read canonical evidence and check its digest, environment, and Source Authority."""
+
+    try:
+        evidence = load_lifecycle_document(filesystem.state_path(path), "qualification-evidence")
+    except (OSError, ValueError, RecursionError):
+        raise ValueError("RETENTION_QUALIFICATION_READBACK_INVALID") from None
+    value = evidence.value
+    if (
+        value is None or evidence.violations or evidence.digest != digest
+        or value["environment"] != environment or value["source_authority"] != authority
+    ):
+        raise ValueError("RETENTION_QUALIFICATION_READBACK_INVALID")
+    return value
+
+
+def read_qualified_release_images(filesystem: FilesystemAdapter, environment: str) -> frozenset[QualifiedReleaseImage]:
+    """Read passing Accepted staging evidence from the private qualification history."""
+
+    if environment != "staging":
+        raise ValueError("RETENTION_QUALIFICATION_READBACK_INVALID")
+    directory = f"environments/{environment}/qualification/evidence"
+    evidence_path = re.compile(rf"{re.escape(directory)}/([0-9a-f]{{64}})\.v1\.json")
+    releases: set[QualifiedReleaseImage] = set()
+    for path in filesystem.list_state(directory, suffix=".v1.json"):
+        match = evidence_path.fullmatch(path)
+        if match is None:
+            raise ValueError("RETENTION_QUALIFICATION_READBACK_INVALID")
+        value = _load_retention_qualification(filesystem, path, f"sha256:{match[1]}", environment, "accepted")
+        if value["verdict"] != "qualified":
+            continue
+        components = [item["digest"] for item in value["component_revisions"] if item["name"] == "shared-edge-image"]
+        if len(components) != 1:
+            raise ValueError("RETENTION_QUALIFICATION_READBACK_INVALID")
+        releases.add(QualifiedReleaseImage(
+            value["source_revision"], value["profile_digest"], value["specification_digest"],
+            value["deployment_progress_digest"], components[0],
+        ))
+    return frozenset(releases)
+
+
 def read_current_retention_qualification(
     filesystem: FilesystemAdapter, environment: str, authority: str
 ) -> tuple[str, dict[str, Any] | None]:
@@ -36,18 +90,11 @@ def read_current_retention_qualification(
         digest = pointer.get("evidence_digest") if isinstance(pointer, dict) else None
         if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
             raise ValueError
-        evidence = load_lifecycle_document(
-            filesystem.state_path(f"{root}/evidence/{digest[7:]}.v1.json"),
-            "qualification-evidence",
-        )
     except (OSError, ValueError, RecursionError):
         raise ValueError("RETENTION_QUALIFICATION_READBACK_INVALID") from None
-    value = evidence.value
-    if (
-        value is None or evidence.violations or evidence.digest != digest
-        or value["environment"] != environment or value["source_authority"] != authority
-    ):
-        raise ValueError("RETENTION_QUALIFICATION_READBACK_INVALID")
+    value = _load_retention_qualification(
+        filesystem, f"{root}/evidence/{digest[7:]}.v1.json", digest, environment, authority,
+    )
     if value["verdict"] == "failed" and pointer.get("outcome") == "failed":
         return digest, None
     expected = "candidate-qualified" if authority == "candidate" else "qualified"

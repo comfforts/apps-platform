@@ -2033,9 +2033,14 @@ Verify the ten-version proposal cap per package and protect manifests of deferre
 successive inventories to prove the next batch is recalculated after the first batch leaves.
 Verify that terminal Shared Edge Candidate history contributes to runtime presence while current
 deployment, qualification, and Accepted recovery still supply image protections.
-Exercise the standalone entry point for both packages through its closed selector. Verify that
-it shares protection and review logic, needs no image publication for the initiating source, and
-never arms the deployment executor.
+Verify that the two newest distinct Shared Edge images from successful Accepted deployments with
+matching passing qualification are protected, including when newer deployments lack matching
+qualification or reuse a digest.
+Exercise the standalone entry point with both its unfiltered package review and its closed
+single-package selector. Verify that a package blocker preserves the other package's result,
+the command verifies one staging session without source admission, and no deployment executor
+is armed. Verify one acknowledgement prompt after all package results are displayed and a private
+decision per package.
 
 After the implementation merges and the owner approves the staging journeys, verify each
 registry after publication or reuse and exact digest readback. Record the deployment and source

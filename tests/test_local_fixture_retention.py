@@ -20,6 +20,7 @@ from infrastructure.operator.fixture_lifecycle import (
 from infrastructure.operator.fixture_qualification import FixtureQualificationTarget
 from infrastructure.operator.local import LocalFilesystem
 from infrastructure.operator.local_application_handoff import LocalApplicationHandoffStore
+from infrastructure.operator.local_artifact_retention import LocalRetentionReview, RetentionReviewItem
 from infrastructure.operator.local_fixture_qualification import LocalFixtureQualificationEvidence
 from infrastructure.operator.local_fixture_retention import LocalFixtureArtifactRetention
 from infrastructure.operator.local_generation import LocalRegistrationGenerationControl
@@ -298,11 +299,14 @@ class LocalFixtureArtifactRetentionTests(unittest.TestCase):
             self.assertIn(ProtectionReason.TAGGED_REVISION, protected[_digest(10)])
             self.assertEqual([row.image.digest for row in preview.proposed_removals], [_digest(11)])
 
-            standalone = state.review.review_package(RetentionRequest("staging", "candidate", _source(99)))
+            standalone = state.review.preview_package("staging")
             self.assertIsNone(standalone.blocker)
             self.assertEqual(
                 tuple(row for row in preview.protected_versions if row.image.digest != _digest(_NEW)),
                 standalone.protected_versions,
+            )
+            LocalRetentionReview(state.filesystem, state.terminal).review_batch(
+                RetentionRequest("staging"), (RetentionReviewItem(standalone, "Fixture suite", "fixture/package"),),
             )
             record = next(Path(directory).glob("environments/staging/retention-previews/fixture/package/*.json"))
             self.assertIsNone(json.loads(record.read_bytes())["image_digest"])
@@ -310,13 +314,13 @@ class LocalFixtureArtifactRetentionTests(unittest.TestCase):
             self.assertEqual(output.count(_PACKAGE), 1)
             self.assertIn(
                 "Proposed removal (blocked by immutable tags)\n"
-                f"fixture@{_digest(11)} · 1970-01-01T00:00:00.000000011Z · source-{_source(11)}\n"
-                f"fixture@{_digest(12)} · 1970-01-01T00:00:00.000000012Z · source-{_source(12)}",
+                f"fixture@{_digest(12)} · 1970-01-01T00:00:00.000000012Z · source-{_source(12)}\n"
+                f"fixture@{_digest(11)} · 1970-01-01T00:00:00.000000011Z · source-{_source(11)}",
                 output,
             )
 
             state.provider.images = tuple(image for image in state.provider.images if image.digest != _digest(6))
-            blocked = state.review.review_package(RetentionRequest("staging", "candidate", _source(99)))
+            blocked = state.review.preview_package("staging")
             self.assertEqual(blocked.blocker, "RETENTION_FIXTURE_SOURCE_TAG_MISSING")
             self.assertEqual(blocked.proposed_removals, ())
 

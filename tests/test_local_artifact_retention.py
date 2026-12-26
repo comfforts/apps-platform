@@ -14,12 +14,14 @@ import httpx
 from contracts.lifecycle import canonical_lifecycle_bytes, lifecycle_digest
 from infrastructure.operator.artifact_registry import ArtifactRegistryInventory
 from infrastructure.operator.artifact_retention import (
+    ImageProtection,
     ProtectionReason,
     RegistryImage,
     RetainedDeploymentImage,
     RetentionDeploymentHistory,
     RetentionPreview,
     RetentionRequest,
+    calculate_retention_preview,
 )
 from infrastructure.operator.cloud_run_retention import (
     RetentionRevision,
@@ -32,7 +34,8 @@ from infrastructure.operator.cloud_run_retention import (
 )
 from infrastructure.operator.cli import main
 from infrastructure.operator.local import LocalFilesystem, review_local_image_retention
-from infrastructure.operator.local_artifact_retention import LocalArtifactRetention
+from infrastructure.operator.local_artifact_retention import LocalArtifactRetention, LocalRetentionReview
+from infrastructure.operator.local_fixture_retention import LocalFixtureArtifactRetention
 from infrastructure.operator.local_generation import ProviderGenerationBinding, RetentionGenerationBindings
 from infrastructure.operator.provider_commands import (
     GcloudGenerationProvider,
@@ -305,13 +308,15 @@ class LocalArtifactRetentionTest(unittest.TestCase):
         )
         with TemporaryDirectory() as state:
             terminal = _Terminal(True)
-            request = RetentionRequest(_ENVIRONMENT, "candidate", _source(99))
+            request = RetentionRequest(_ENVIRONMENT)
             checkpoint = self._checkpoint(state, _Runtime(), terminal)
             preview = checkpoint.review(request, lambda: history)
             protected = {row.image.digest: row.reasons for row in preview.protected_versions}
             self.assertEqual(protected[_digest(7)], (ProtectionReason.IN_FLIGHT_DEPLOYMENT,))
             self.assertIn(f"shared-edge@{_digest(10)} · ", terminal.messages[0])
             record = json.loads(next(Path(state).rglob("*.json")).read_bytes())
+            self.assertIsNone(record["source_authority"])
+            self.assertIsNone(record["source_revision"])
             self.assertIsNone(record["specification_digest"])
             self.assertIsNone(record["image_digest"])
 
@@ -324,41 +329,157 @@ class LocalArtifactRetentionTest(unittest.TestCase):
             terminal = _Terminal(False)
             self._checkpoint(state, _Runtime(), terminal, registry=lambda: inventory).review(_request(), self._history)
             output = terminal.messages[0]
-            later, proposed = output.split("Keep (later removal batch)\n", 1)[1].split("\n\nProposed removal", 1)
-            self.assertIn(f"shared-edge@{_digest(19)} · ", later)
+            later, proposed = output.split("Retained (later removal batch)\n", 1)[1].split("\n\nProposed removal", 1)
+            self.assertLess(later.index(f"shared-edge@{_digest(26)} · "), later.index(f"shared-edge@{_digest(19)} · "))
             self.assertNotIn(f"shared-edge@{_digest(19)} · ", proposed)
-            self.assertIn(f"shared-edge@{_digest(18)} · ", proposed)
+            self.assertLess(proposed.index(f"shared-edge@{_digest(18)} · "), proposed.index(f"shared-edge@{_digest(7)} · "))
             evidence = json.loads(next(Path(state).rglob("*.json")).read_bytes())
             self.assertEqual(evidence["retained_for_later"], [_digest(n) for n in range(19, 27)])
             self.assertEqual(len(evidence["proposed"]), 10)
+
+    def test_qualified_release_is_protected_and_labelled(self) -> None:
+        """Show the separate release protection on an image outside current runtime."""
+
+        release = RetainedDeploymentImage("accepted", _source(7), f"{_PACKAGE}@{_digest(7)}")
+        history = replace(self._history(), qualified_release_images=(release,))
+        with TemporaryDirectory() as state:
+            terminal = _Terminal(False)
+            preview = self._checkpoint(state, _Runtime(), terminal).review(_request(), lambda: history)
+            self.assertIsNone(preview.blocker)
+            self.assertIn(f"Keep (qualified-release)\nshared-edge@{_digest(7)} · ", terminal.messages[0])
+            self.assertEqual([row.image.digest for row in preview.proposed_removals], [_digest(10)])
+
+    def test_summary_reports_latest_versions_kept_and_older_protected_count(self) -> None:
+        """Describe what the policy keeps even when older versions take recent slots."""
+
+        inventory = [_image(n) for n in range(1, 10)]
+        cases = (
+            (inventory, (), "Latest 5 versions kept. No other older versions need protection."),
+            (inventory, range(4, 10), "Latest 5 versions kept. 1 other older version needs protection."),
+            (inventory, range(3, 10), "Latest 5 versions kept. 2 other older versions need protection."),
+            (inventory, (1,), "4 of the latest 5 versions kept. 1 older version needs protection."),
+            (inventory[:2], (), "Latest 2 versions kept. No other older versions need protection."),
+            ([], (), "No versions available."),
+        )
+        for images, protected, expected in cases:
+            with self.subTest(expected=expected), TemporaryDirectory() as state:
+                preview = calculate_retention_preview(
+                    _PACKAGE, None, images,
+                    (ImageProtection(_PACKAGE, _digest(n), ProtectionReason.RECOVERY) for n in protected),
+                    immutable_tags=True,
+                )
+                terminal = _Terminal(False)
+                review = LocalRetentionReview(LocalFilesystem(Path.cwd(), Path(state)), terminal)
+                review.review(
+                    RetentionRequest(_ENVIRONMENT),
+                    lambda: preview,
+                    subject="Shared Edge",
+                    namespace="shared-edge",
+                )
+                self.assertEqual(terminal.messages[0].splitlines()[1], expected)
 
 
 class ImageRetentionCliTest(unittest.TestCase):
     """Exercise standalone CLI dispatch without building a deployment executor."""
 
     def test_dispatches_the_selected_package_and_reports_blockers(self) -> None:
-        """Default to Shared Edge and allow only the known fixture package as an alternative."""
+        """Keep the single-package result for either explicit selector."""
 
-        flags = ["image-retention", "--environment", "staging", "--source-authority", "candidate"]
+        flags = ["image-retention", "--environment", "staging"]
         for package, selection, blocker in (
-            ("shared-edge", [], None),
-            ("fixture", ["--retention-package", "fixture"], "RETENTION_READBACK_CHANGED"),
+            ("shared-edge", ["--retention-package", "shared-edge"], None),
+            ("fixture", ["--retention-package", "fixture", "--source-authority", "candidate"], "RETENTION_READBACK_CHANGED"),
         ):
-            with self.subTest(package=package), redirect_stdout(StringIO()) as stdout, redirect_stderr(StringIO()):
-                review = Mock(return_value=RetentionPreview(package, blocker=blocker))
+            with self.subTest(package=package), redirect_stdout(StringIO()) as stdout, redirect_stderr(StringIO()) as stderr:
+                review = Mock(return_value={package: RetentionPreview(package, blocker=blocker)})
                 deploy = Mock(side_effect=AssertionError("standalone preview armed deployment"))
                 code = main([*flags, *selection], retention_review=review, operator_factory=deploy)
-                self.assertEqual(review.call_args.args[2:], ("staging", "candidate", package))
+                self.assertEqual(review.call_args.args[2:], ("staging", package))
                 deploy.assert_not_called()
                 self.assertEqual(code, 2 if blocker else 0)
-                self.assertEqual(json.loads(stdout.getvalue())["outcome"], "blocked" if blocker else "previewed")
+                result = json.loads(stdout.getvalue())
+                self.assertNotIn("source_authority", result)
+                self.assertNotIn("source authority", stderr.getvalue())
+                self.assertEqual(result["outcome"], "blocked" if blocker else "previewed")
+                self.assertEqual(result["package"], package)
+                self.assertNotIn("packages", result)
+
+    def test_standalone_groups_both_package_results_in_one_verified_session_without_git(self) -> None:
+        """Display both packages before asking once and record each decision separately."""
+
+        shared_blocker = "RETENTION_DEPLOYMENT_PROGRESS_UNAVAILABLE"
+        fixture_blocker = "RETENTION_FIXTURE_CONNECTION_MISMATCH"
+        for shared_error, fixture_error in ((None, None), (shared_blocker, None), (shared_blocker, fixture_blocker)):
+            terminal = _Terminal(True)
+            with (
+                self.subTest(shared=shared_error, fixture=fixture_error),
+                TemporaryDirectory() as directory,
+                patch("infrastructure.operator.local.LocalGit.inspect", side_effect=AssertionError("queried Git")) as git,
+                patch(
+                    "infrastructure.operator.local._verified_gcp_session",
+                    return_value=Mock(state_root=Path(directory)),
+                ) as verify,
+                patch("infrastructure.operator.local.ConsoleTerminal", return_value=terminal),
+                patch("infrastructure.operator.local._verified_image_provider"),
+                patch("infrastructure.operator.local._local_generation_provider"),
+                patch.object(
+                    LocalArtifactRetention, "preview", return_value=RetentionPreview(_PACKAGE, blocker=shared_error),
+                ) as shared,
+                patch.object(
+                    LocalFixtureArtifactRetention, "preview_package",
+                    return_value=RetentionPreview("fixture", blocker=fixture_error),
+                ) as fixture,
+                redirect_stdout(StringIO()) as stdout,
+                redirect_stderr(StringIO()),
+            ):
+                code = main(["image-retention", "--environment", "staging"])
+                result = json.loads(stdout.getvalue())
+                errors = sorted(error for error in (shared_error, fixture_error) if error)
+                self.assertEqual(code, 2 if errors else 0)
+                self.assertEqual(result["blockers"], errors)
+                self.assertEqual(result["packages"]["shared-edge"]["package"], _PACKAGE)
+                self.assertEqual(result["packages"]["shared-edge"]["outcome"], "blocked" if shared_error else "previewed")
+                self.assertEqual(result["packages"]["fixture"]["outcome"], "blocked" if fixture_error else "previewed")
+                git.assert_not_called()
+                verify.assert_called_once()
+                self.assertEqual(shared.call_args.args[0], RetentionRequest("staging"))
+                fixture.assert_called_once_with("staging")
+
+                self.assertTrue(terminal.messages[0].startswith("Shared Edge image retention preview"))
+                self.assertTrue(terminal.messages[1].startswith("Fixture suite image retention preview"))
+                if shared_error and fixture_error:
+                    self.assertEqual(terminal.messages[2:], [])
+                    self.assertEqual(terminal.prompts, [])
+                else:
+                    self.assertEqual(terminal.messages[2:], ["Acknowledge the read-only retention preview? [y/N]"])
+                    self.assertEqual(terminal.prompts, [""])
+                evidence_root = Path(directory) / "environments/staging/retention-previews"
+                for namespace, error in (("shared-edge", shared_error), ("fixture/package", fixture_error)):
+                    evidence = json.loads(next((evidence_root / namespace).glob("*.json")).read_bytes())
+                    self.assertEqual(evidence["decision"], "blocked" if error else "acknowledged")
+
+    def test_unfiltered_preview_succeeds_when_both_packages_are_ready(self) -> None:
+        """Return grouped results even when the inventory reads complete for both packages."""
+
+        review = Mock(return_value={
+            "shared-edge": RetentionPreview(_PACKAGE),
+            "fixture": RetentionPreview("fixture"),
+        })
+        with redirect_stdout(StringIO()) as stdout, redirect_stderr(StringIO()):
+            code = main(["image-retention", "--environment", "staging"], retention_review=review)
+        self.assertEqual(code, 0)
+        self.assertEqual(review.call_args.args[2:], ("staging", None))
+        result = json.loads(stdout.getvalue())
+        self.assertEqual(result["outcome"], "previewed")
+        self.assertEqual(set(result["packages"]), {"shared-edge", "fixture"})
 
     def test_production_is_blocked_before_authentication(self) -> None:
         """Refuse production repository readback without opening a Cloud SDK session."""
 
         with patch("infrastructure.operator.local._verified_gcp_session") as verify:
-            result = review_local_image_retention(Path.cwd(), Path("unused"), "production", "accepted", "shared-edge")
-        self.assertEqual(result.blocker, "RETENTION_ENVIRONMENT_UNSUPPORTED")
+            results = review_local_image_retention(Path.cwd(), Path("unused"), "production")
+        self.assertEqual(set(results), {"shared-edge", "fixture"})
+        self.assertEqual({result.blocker for result in results.values()}, {"RETENTION_ENVIRONMENT_UNSUPPORTED"})
         verify.assert_not_called()
 
 

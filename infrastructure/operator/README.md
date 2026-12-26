@@ -24,9 +24,11 @@ Registry's paginated API. It checks repository policy, complete tag bindings, an
 Staging `platform-deploy` reviews
 the Shared Edge package after its image stage closes. The operator rechecks Cloud Run traffic,
 resolved revision images, retained predecessor bindings, and current deployment, qualification, and
-Accepted recovery bindings before displaying proposals. Terminal Candidate history corroborates
-prior runtime presence. The shared formatter lists the full registry once and groups image labels,
-upload times, and tags by retention decision. A blocked preview leaves the deployment's own checks in
+Accepted recovery bindings before displaying proposals. The two newest distinct Shared Edge
+digests with matching successful Accepted deployment and qualification records also stay protected.
+Terminal Candidate history corroborates
+prior runtime presence. The shared formatter lists the full registry once and shows image labels,
+upload times, and tags newest first within each retention group. A blocked preview leaves the deployment's own checks in
 charge. Operator review evidence is private and has no approval effect on provider actions.
 `make operator-check` verifies this flow without cloud access.
 
@@ -37,11 +39,13 @@ qualification, and recovery records before showing the optional preview. Incompl
 coverage suppresses removal proposals. Review occurs before Terraform planning and writes only
 private review evidence.
 
-`platform-image-retention` runs these same package previews outside deployment. It accepts
-`RETENTION_PACKAGE=shared-edge` or `RETENTION_PACKAGE=fixture` and defaults to Shared Edge. It
-uses the admitted staging source and the verified Cloud SDK session to read existing protection
-bindings, including Shared Edge progress and the fixture project's reviewed active generation.
-The command writes private preview evidence and requires no Terraform executor.
+`platform-image-retention` runs both package previews outside deployment and groups outcomes by
+package. Set `RETENTION_PACKAGE=shared-edge` or `RETENTION_PACKAGE=fixture` to review one. The command
+uses one verified staging Cloud SDK session to read existing protection bindings, including
+Shared Edge progress and the fixture project's reviewed active generation. The checkout and
+`SOURCE_AUTHORITY` do not control standalone admission.
+The command offers one acknowledgement after displaying all selected packages, writes a private
+review record per package, and requires no Terraform executor.
 
 ## Implemented commands
 

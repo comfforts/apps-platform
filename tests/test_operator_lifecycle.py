@@ -35,6 +35,8 @@ from infrastructure.operator.local import (
     build_local_operator,
 )
 from infrastructure.operator.local_deployment import initial_generation
+from infrastructure.operator.local_generation import LocalRegistrationGenerationControl
+from infrastructure.operator.local_integration import LocalPlatformIntegrationReader
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -911,8 +913,8 @@ class OperatorLifecycleTest(unittest.TestCase):
         )
         self.assertEqual(status["blockers"], [])
 
-    def test_cli_status_qualifies_only_matching_accepted_evidence(self) -> None:
-        """Exercise the status command against an exact deployed generation and its evidence."""
+    def test_cli_qualification_status_follows_deployment_across_generations(self) -> None:
+        """Keep deployment evidence valid after a registration-only generation change."""
 
         with tempfile.TemporaryDirectory() as directory:
             state = Path(directory)
@@ -965,16 +967,44 @@ class OperatorLifecycleTest(unittest.TestCase):
                 deployment_progress_digest=status["progress_digest"],
             )
             root = "environments/staging/qualification"
-            for evidence_generation, expected in (
-                (digest, "qualified"),
-                ("sha256:" + "3" * 64, "unqualified"),
+            integration = LocalPlatformIntegrationReader(
+                filesystem, operator, LocalRegistrationGenerationControl(filesystem, None)
+            )
+            for label, binding, deployment_status, handoff_status in (
+                (
+                    "matching generation",
+                    {"registration_generation_digest": digest},
+                    "qualified",
+                    "qualified",
+                ),
+                (
+                    "different generation",
+                    {"registration_generation_digest": "sha256:" + "3" * 64},
+                    "qualified",
+                    "unqualified",
+                ),
+                (
+                    "different deployed revision",
+                    {"registration_generation_digest": digest, "source_revision": "c" * 40},
+                    "unqualified",
+                    "unqualified",
+                ),
+                (
+                    "same source with different deployment progress",
+                    {
+                        "registration_generation_digest": digest,
+                        "deployment_progress_digest": "sha256:" + "4" * 64,
+                    },
+                    "unqualified",
+                    "unqualified",
+                ),
             ):
-                with self.subTest(expected=expected):
-                    evidence["registration_generation_digest"] = evidence_generation
-                    evidence_digest = lifecycle_digest(evidence, "qualification-evidence")
+                with self.subTest(label=label):
+                    recorded_evidence = {**evidence, **binding}
+                    evidence_digest = lifecycle_digest(recorded_evidence, "qualification-evidence")
                     filesystem.write_state(
                         f"{root}/evidence/{evidence_digest[7:]}.v1.json",
-                        canonical_lifecycle_bytes(evidence, "qualification-evidence"),
+                        canonical_lifecycle_bytes(recorded_evidence, "qualification-evidence"),
                         replace=False,
                     )
                     filesystem.write_state(
@@ -1001,7 +1031,11 @@ class OperatorLifecycleTest(unittest.TestCase):
                         )
                     output = json.loads(stdout.getvalue())
                     self.assertEqual(code, 0, output)
-                    self.assertEqual(output["qualification_status"], expected)
+                    self.assertEqual(output["qualification_status"], deployment_status)
+                    self.assertEqual(
+                        integration.read_platform("staging").qualification_status,
+                        handoff_status,
+                    )
 
     def test_operator_stages_are_numbered_and_tls_resume_repeats_stage_six(self) -> None:
         @dataclass

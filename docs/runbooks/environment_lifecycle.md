@@ -350,9 +350,12 @@ registration generation, and latest qualification state without changing the pro
 repository. These three source revisions can legitimately differ during candidate maintenance, so
 status reports their alignment as diagnostics rather than treating every difference as a failed
 read. An unreadable or internally inconsistent lifecycle record remains a blocker. For a deployed
-environment, `qualification_status` is `qualified` when the accepted evidence matches the
-deployment, profile, and recorded active Registration Generation. A known serving-source mismatch
-or missing, invalid, stale, or Candidate Source evidence yields `unqualified`.
+environment, `qualification_status` is `qualified` when passing Accepted Source evidence matches
+the deployed source revision, profile, specification, and final deployment progress. Application
+registrations and rollbacks that preserve the platform deployment leave that status intact.
+A known serving-source mismatch or missing, invalid, stale, or Candidate Source evidence yields
+`unqualified`. Integration handoffs and workflows that require qualification of the active
+Registration Generation continue to check that generation against the evidence.
 
 `platform-generation-status` reads only private operator files and prints
 `current_progress_generation` from the completed deployment's `runtime-activation` output plus

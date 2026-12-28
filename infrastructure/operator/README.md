@@ -193,10 +193,12 @@ single-fixture readback is more useful.
 the last deployment operation, and the source serving the active Shared Edge separately. Expected
 differences are source diagnostics, not command failures; unreadable or inconsistent lifecycle
 state remains a blocker.
-It reports `qualification_status: qualified` when the current Accepted Source evidence matches
-the recorded deployment, profile, and active Registration Generation. The lookup uses private
-local evidence and the recorded generation binding. A known serving-source mismatch, stale or
-missing evidence, or Candidate Source leaves a deployed environment `unqualified`.
+It reports `qualification_status: qualified` when passing Accepted Source evidence matches
+the recorded deployment's environment, source revision, profile, specification, and progress.
+The lookup uses private local evidence. A known serving-source mismatch, stale or missing
+evidence, or Candidate Source leaves a deployed environment `unqualified`. Registration-only
+changes leave this deployment status intact. Handoffs evaluate qualification separately against
+the active registration generation.
 
 `platform-generation-status` is a narrower credential-free private-state reader. It prints the
 generation recorded by the completed deployment runtime activation as

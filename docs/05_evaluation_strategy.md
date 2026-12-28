@@ -1,6 +1,6 @@
 # <u>App Platform evaluation strategy</u>
 
-Version 0.53 | Status: AP-M9-W10 Version 2 Candidate Source qualification complete; AP-M9-W11
+Version 0.54 | Status: AP-M9-W10 Version 2 Candidate Source qualification complete; AP-M9-W11
 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 Version 3 contract validation and atomic
 multi-target operator projection plus the fourth fixture application and separate qualifier are
@@ -1941,10 +1941,12 @@ detection, operator-attested versus verified labels, and final source-bound stat
 malformed, expired, mismatched, skipped, or prohibited record fails rather than being waived or
 reconstructed.
 
-Verify that `platform-status` reports a deployed environment as `qualified` only when accepted
-evidence matches the exact deployment revision, profile, specification, progress, and recorded
-active Registration Generation. Exercise the CLI with matching evidence and with evidence for a
-stale generation. The qualification read uses private records and performs no mutation.
+Verify that `platform-status` reports a deployment as `qualified` only when passing Accepted
+Source evidence matches the environment, deployed source revision, profile, specification, and
+final deployment progress. Exercise the CLI with matching evidence, an application-only change
+to the active Registration Generation, and a mismatched deployment revision or progress digest.
+Verify the same evidence still requires the active generation to match when used in an integration
+handoff. The qualification read uses private records and performs no mutation.
 
 Deterministically verify that `platform-generation-status` reads the completed runtime-activation
 generation and parses the current generation directly from the revision in the local

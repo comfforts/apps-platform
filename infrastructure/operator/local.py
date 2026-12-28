@@ -1092,7 +1092,6 @@ def build_local_operator(
         ),
         source_authority=source_authority,
         active_source_reader=generations if generation_provider is not None else None,
-        generation_reader=generations,
     )
 
 

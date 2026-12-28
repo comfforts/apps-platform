@@ -1,6 +1,6 @@
 # <u>App Platform system design</u>
 
-Version 1.35 | Status: ADR-015 implemented and Candidate-qualified by AP-M9-W10; AP-M9-W11
+Version 1.36 | Status: ADR-015 implemented and Candidate-qualified by AP-M9-W10; AP-M9-W11
 Accepted Source staging platform and fixture qualification completed at
 `b43333756b509d0f35cb82938a13f6abc459f7c4`; ADR-017 Version 3 schemas, relationship validation,
 every-target readback, atomic Version 2 projection, and the fourth fixture application are
@@ -1196,9 +1196,11 @@ Identity Delivery, route intent, and platform revision. The operator first runs
 `application-integration-check` with those
 same values and resolves any platform-reconciliation, project-service, connection, or protected-
 identity blocker. The bundle includes the exact application project, Shared VPC host,
-network, subnet, region, and egress bindings. A fixture may consume a bundle whose
-qualification status is explicitly `unqualified`; real Application Adoption requires the owning
-application to accept the platform's current qualification status. The application deploys through
+network, subnet, region, and egress bindings. The bundle's qualification status covers the active
+Registration Generation. `platform-status` reports qualification of the deployed platform revision.
+A fixture may consume a bundle whose qualification status is explicitly `unqualified`; real
+Application Adoption requires the owning application to accept the qualification status in the
+handoff. The application deploys through
 Application State and returns an Application Handoff Request. The credential-free
 `application-handoff-check` validates the exact integration bundle and request through the shared
 compiler without provider access or publication. `application-handoff` repeats that compiler path,

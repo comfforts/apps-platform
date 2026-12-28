@@ -103,45 +103,42 @@ def read_current_retention_qualification(
     return digest, value
 
 
-def accepted_qualification_status(
+def _matching_accepted_deployment_evidence(
     filesystem: FilesystemAdapter,
     environment: str,
     status: Mapping[str, object],
-    generation_digest: str,
-) -> str:
-    """Check private Accepted Source evidence against the deployment and active generation.
+) -> dict[str, Any] | None:
+    """Read passing canonical evidence for the exact recorded Accepted Source deployment.
 
-    Read the local accepted evidence pointer and its canonical document without
-    writing state or calling a provider. Return ``qualified`` only when the
-    passing result matches every current binding. Unreadable, stale, invalid,
-    or candidate evidence leaves the deployment ``unqualified``.
+    Use the private accepted evidence pointer without writing state or contacting a
+    provider. Return no evidence for an unreadable, invalid, or mismatched record.
     """
 
     if status.get("source_authority") != "accepted":
-        return "unqualified"
+        return None
     root = f"environments/{environment}/qualification"
     try:
         payload = filesystem.read_state(f"{root}/current-evidence.v1.json")
         if payload is None:
-            return "unqualified"
+            return None
         pointer = json.loads(payload)
         if not isinstance(pointer, dict) or pointer.get("outcome") != "qualified":
-            return "unqualified"
+            return None
         digest = pointer.get("evidence_digest")
         if (
             not isinstance(digest, str)
             or re.fullmatch(r"sha256:[0-9a-f]{64}", digest) is None
         ):
-            return "unqualified"
+            return None
         loaded = load_lifecycle_document(
             filesystem.state_path(f"{root}/evidence/{digest[7:]}.v1.json"),
             "qualification-evidence",
         )
     except (OSError, ValueError):
-        return "unqualified"
+        return None
     evidence = loaded.value
     if evidence is None or loaded.violations or loaded.digest != digest:
-        return "unqualified"
+        return None
     bindings = {
         "environment": environment,
         "source_authority": "accepted",
@@ -149,12 +146,39 @@ def accepted_qualification_status(
         "profile_digest": status.get("profile_digest"),
         "specification_digest": status.get("specification_digest"),
         "deployment_progress_digest": status.get("progress_digest"),
-        "registration_generation_digest": generation_digest,
         "verdict": "qualified",
     }
+    if any(evidence.get(name) != expected for name, expected in bindings.items()):
+        return None
+    return evidence
+
+
+def accepted_deployment_qualification_status(
+    filesystem: FilesystemAdapter,
+    environment: str,
+    status: Mapping[str, object],
+) -> str:
+    """Report whether the recorded deployment has matching Accepted Source evidence."""
+
     return (
         "qualified"
-        if all(evidence.get(name) == expected for name, expected in bindings.items())
+        if _matching_accepted_deployment_evidence(filesystem, environment, status) is not None
+        else "unqualified"
+    )
+
+
+def accepted_qualification_status(
+    filesystem: FilesystemAdapter,
+    environment: str,
+    status: Mapping[str, object],
+    generation_digest: str,
+) -> str:
+    """Require the passing deployment evidence to cover the exact generation for a handoff."""
+
+    evidence = _matching_accepted_deployment_evidence(filesystem, environment, status)
+    return (
+        "qualified"
+        if evidence is not None and evidence["registration_generation_digest"] == generation_digest
         else "unqualified"
     )
 
@@ -719,5 +743,6 @@ __all__ = (
     "QualificationStateReader",
     "QualificationSuiteEvaluator",
     "QualificationVerificationResult",
+    "accepted_deployment_qualification_status",
     "accepted_qualification_status",
 )

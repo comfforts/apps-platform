@@ -425,6 +425,8 @@ class ApplicationIntegrationLifecycle:
         The request performs only bounded platform and project-connection reads. V2 remains the
         default compatibility path; V3 adds the complete attachment-set limits but no target,
         publication, activation, Application State read, or application deployment.
+        The bundle binds the active registration generation and reports qualification of the
+        serving platform deployment.
         """
 
         if request.handoff_version not in {2, 3}:

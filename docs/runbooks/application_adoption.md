@@ -211,6 +211,10 @@ make platform-outputs \
 Inspect the generated Platform Integration Bundle. Give its exact file content and digest to the
 Application Owner through an application-approved private handoff. It is non-secret, but it is
 environment-, generation-, application-, and source-bound and must not be edited.
+The bundle's `qualification_status` reports whether Accepted Source evidence qualifies the
+serving platform deployment. Its `generation` records the active Registration Generation and
+must still match at registration. If that generation advances, generate a fresh bundle and
+prepare the handoff against it.
 
 `HANDOFF_VERSION=3` makes this command write a Version 3 bundle that declares the attachment
 contract: the application must return one root attachment and may return at most fifteen additional

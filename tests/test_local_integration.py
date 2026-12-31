@@ -37,19 +37,25 @@ class FakeStatus:
         source_revision: str = "a" * 40,
         source_authority: str = "accepted",
         conflicts: tuple[str, ...] = (),
+        *,
+        qualification_status: str = "unqualified",
     ) -> None:
+        """Set the deployed status and conflicts returned by this fake reader."""
         self._progress_digest = progress_digest
         self._source_revision = source_revision
         self._source_authority = source_authority
         self._conflicts = conflicts
+        self._qualification_status = qualification_status
 
     def status(self, environment: str) -> StatusResult:
+        """Return the configured deployment status for the requested environment."""
         return StatusResult(
             {
                 "environment": environment,
                 "progress_digest": self._progress_digest,
                 "lifecycle_state": "deployed",
                 "profile_digest": "sha256:" + ("1" * 64),
+                "qualification_status": self._qualification_status,
                 "source_authority": self._source_authority,
                 "source_revision": self._source_revision,
                 "specification_digest": "sha256:" + ("2" * 64),
@@ -231,6 +237,15 @@ class LocalPlatformIntegrationReaderTest(unittest.TestCase):
             )
 
             current = reader.read_platform("staging")
+            qualified_deployment = FakeStatus(
+                _digest(progress), platform_source_revision, qualification_status="qualified"
+            )
+            serving_mismatch = LocalPlatformIntegrationReader(
+                filesystem,
+                qualified_deployment,
+                generations,
+                initial_generation_binder=generations,
+            ).read_platform("staging")
             blocked_reader = LocalPlatformIntegrationReader(
                 filesystem,
                 FakeStatus(
@@ -249,6 +264,7 @@ class LocalPlatformIntegrationReaderTest(unittest.TestCase):
                 blocked_reader.read_platform("staging")
 
         self.assertEqual(current.generation, 1)
+        self.assertEqual(serving_mismatch.qualification_status, "unqualified")
         self.assertEqual(
             current.platform_source_revision,
             active_platform_source_revision,

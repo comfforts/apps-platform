@@ -354,8 +354,10 @@ environment, `qualification_status` is `qualified` when passing Accepted Source 
 the deployed source revision, profile, specification, and final deployment progress. Application
 registrations and rollbacks that preserve the platform deployment leave that status intact.
 A known serving-source mismatch or missing, invalid, stale, or Candidate Source evidence yields
-`unqualified`. Integration handoffs and workflows that require qualification of the active
-Registration Generation continue to check that generation against the evidence.
+`unqualified`. `platform-outputs` uses the same deployment qualification and records the active
+Registration Generation separately. `platform-register` requires the bundle's generation to
+match current state. Workflows that qualify the Registration Generation verify evidence for that
+specific generation.
 
 `platform-generation-status` reads only private operator files and prints
 `current_progress_generation` from the completed deployment's `runtime-activation` output plus

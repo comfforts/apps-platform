@@ -27,6 +27,11 @@ from infrastructure.operator import (
 )
 from infrastructure.operator import local as local_adapters
 from infrastructure.operator.cli import main as operator_main
+from infrastructure.operator.integration import (
+    ApplicationIntegrationLifecycle,
+    ApplicationProjectConnection,
+    ApplicationProjectConnectionReader,
+)
 from infrastructure.operator.local import (
     LocalFilesystem,
     OperatorSessionError,
@@ -970,23 +975,37 @@ class OperatorLifecycleTest(unittest.TestCase):
             integration = LocalPlatformIntegrationReader(
                 filesystem, operator, LocalRegistrationGenerationControl(filesystem, None)
             )
-            for label, binding, deployment_status, handoff_status in (
+            platform = integration.read_platform("staging")
+            project_id = "accent-coach-staging"
+            project_connections = mock.Mock(spec=ApplicationProjectConnectionReader)
+            project_connections.read_connection.return_value = ApplicationProjectConnection(
+                environment="staging",
+                project_id=project_id,
+                project_number="123456789012",
+                host_project_id=platform.host_project_id,
+                host_project_number=platform.host_project_number,
+                region=platform.region,
+                network_reference=platform.network_reference,
+                subnetwork_reference=platform.subnetwork_reference,
+                egress_mode="all-traffic",
+            )
+            lifecycle = ApplicationIntegrationLifecycle(
+                integration, project_connections=project_connections
+            )
+            for label, binding, expected_status in (
                 (
                     "matching generation",
                     {"registration_generation_digest": digest},
-                    "qualified",
                     "qualified",
                 ),
                 (
                     "different generation",
                     {"registration_generation_digest": "sha256:" + "3" * 64},
                     "qualified",
-                    "unqualified",
                 ),
                 (
                     "different deployed revision",
                     {"registration_generation_digest": digest, "source_revision": "c" * 40},
-                    "unqualified",
                     "unqualified",
                 ),
                 (
@@ -995,7 +1014,6 @@ class OperatorLifecycleTest(unittest.TestCase):
                         "registration_generation_digest": digest,
                         "deployment_progress_digest": "sha256:" + "4" * 64,
                     },
-                    "unqualified",
                     "unqualified",
                 ),
             ):
@@ -1031,11 +1049,30 @@ class OperatorLifecycleTest(unittest.TestCase):
                         )
                     output = json.loads(stdout.getvalue())
                     self.assertEqual(code, 0, output)
-                    self.assertEqual(output["qualification_status"], deployment_status)
-                    self.assertEqual(
-                        integration.read_platform("staging").qualification_status,
-                        handoff_status,
-                    )
+                    self.assertEqual(output["qualification_status"], expected_status)
+
+                    with (
+                        mock.patch("sys.stdout", new_callable=io.StringIO) as stdout,
+                        mock.patch("sys.stderr", new_callable=io.StringIO),
+                    ):
+                        code = operator_main(
+                            [
+                                "outputs", "--environment", "staging",
+                                "--state-directory", str(state),
+                                "--application-id", "accent-coach",
+                                "--application-project-id", project_id,
+                                "--access-mode", "public", "--identity-delivery", "none",
+                                "--route-intent", "/accent_coach", "--handoff-version", "3",
+                                "--platform-source-revision", status["source_revision"],
+                                "--platform-generation", str(platform.generation),
+                            ],
+                            integration_factory=lambda _path, _authority: lifecycle,
+                        )
+                    output = json.loads(stdout.getvalue())
+                    self.assertEqual(code, 0, output)
+                    bundle = json.loads(Path(output["bundle_path"]).read_text(encoding="utf-8"))
+                    self.assertEqual(bundle["qualification_status"], expected_status)
+                    self.assertEqual(bundle["generation"], platform.generation)
 
     def test_operator_stages_are_numbered_and_tls_resume_repeats_stage_six(self) -> None:
         @dataclass

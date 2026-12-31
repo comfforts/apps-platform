@@ -197,8 +197,9 @@ It reports `qualification_status: qualified` when passing Accepted Source eviden
 the recorded deployment's environment, source revision, profile, specification, and progress.
 The lookup uses private local evidence. A known serving-source mismatch, stale or missing
 evidence, or Candidate Source leaves a deployed environment `unqualified`. Registration-only
-changes leave this deployment status intact. Handoffs evaluate qualification separately against
-the active registration generation.
+changes leave this deployment status intact. `platform-outputs` uses the deployment status for
+bundle qualification and reads the active Registration Generation separately. Registration checks
+the bundle's generation against current state.
 
 `platform-generation-status` is a narrower credential-free private-state reader. It prints the
 generation recorded by the completed deployment runtime activation as

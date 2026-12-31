@@ -17,7 +17,6 @@ from infrastructure.operator.local_qualification import (
     EnvironmentStatusReader,
     RegistrationGenerationReader,
 )
-from infrastructure.operator.qualification import accepted_qualification_status
 
 
 _STAGING_HOSTNAME = "apps-staging.comfforts.com"
@@ -36,15 +35,21 @@ class PlatformIntegrationReadbackError(RuntimeError):
 
 
 class InitialGenerationBinder(Protocol):
+    """Verify and reconcile the serving generation when local bootstrap state is absent."""
+
     def bind_deployed_initial(
         self,
         proposal: RegistrationGenerationProposal,
         *,
         object_name: str,
         object_generation: int,
-    ) -> RegistrationGenerationProposal: ...
+    ) -> RegistrationGenerationProposal:
+        """Bind the exact deployed initial proposal and return its local readback."""
+        ...
 
-    def active_platform_source_revision(self, environment: str) -> str: ...
+    def active_platform_source_revision(self, environment: str) -> str:
+        """Return the platform source revision serving the environment's active traffic."""
+        ...
 
 
 class LocalPlatformIntegrationReader:
@@ -58,12 +63,14 @@ class LocalPlatformIntegrationReader:
         *,
         initial_generation_binder: InitialGenerationBinder | None = None,
     ) -> None:
+        """Bind private progress, deployment status, and registration generation readers."""
         self._filesystem = filesystem
         self._status_reader = status_reader
         self._generations = generations
         self._initial_generation_binder = initial_generation_binder
 
     def _current_progress(self, environment: str) -> dict[str, Any]:
+        """Load the environment's successful deployment progress or reject invalid state."""
         payload = self._filesystem.read_state(
             f"environments/{environment}/current-progress.v1.json"
         )
@@ -84,6 +91,7 @@ class LocalPlatformIntegrationReader:
 
     @staticmethod
     def _progress_digest(progress: dict[str, Any]) -> str:
+        """Compute the canonical JSON digest used to bind deployment progress to status."""
         payload = json.dumps(
             progress,
             ensure_ascii=False,
@@ -95,6 +103,7 @@ class LocalPlatformIntegrationReader:
 
     @staticmethod
     def _outputs(progress: dict[str, Any]) -> dict[str, str]:
+        """Collect completed stage outputs by name or reject malformed output entries."""
         entries = progress.get("completed")
         if not isinstance(entries, list):
             raise ValueError("current deployment progress is invalid")
@@ -121,6 +130,13 @@ class LocalPlatformIntegrationReader:
         source_revision: str,
         outputs: dict[str, str],
     ) -> RegistrationGenerationProposal:
+        """Recover the initial local generation from its exact deployment reference.
+
+        Search matching progress records for the source that compiled the referenced
+        immutable object. Require one matching proposal before handing it to the
+        provider-backed binder, which verifies the active binding and records it
+        locally. Raise an operator blocker when that binding cannot be recovered.
+        """
         binder = self._initial_generation_binder
         if binder is None:
             raise PlatformIntegrationReadbackError(
@@ -213,11 +229,12 @@ class LocalPlatformIntegrationReader:
             ) from error
 
     def read_platform(self, environment: str) -> PlatformIntegrationState:
-        """Read deployed handoff facts and validate accepted evidence against the generation.
+        """Return the active registration generation and the serving deployment's qualification.
 
-        Reconcile the initial local generation if the verified bootstrap binding
-        is available. Raise on inconsistent deployment or generation readback.
-        Missing or stale qualification evidence leaves the handoff unqualified.
+        Reconcile the initial local generation if a verified bootstrap binding is
+        available. Raise on inconsistent deployment or generation readback. Report
+        qualification only when the serving source matches the recorded deployment
+        and passing Accepted Source evidence matches that deployment.
         """
 
         if environment != "staging":
@@ -273,6 +290,12 @@ class LocalPlatformIntegrationReader:
                 raise PlatformIntegrationReadbackError(
                     "ACTIVE_PLATFORM_SOURCE_READBACK_FAILED"
                 ) from error
+        qualification_status = (
+            "qualified"
+            if active_source_revision == source_revision
+            and status.get("qualification_status") == "qualified"
+            else "unqualified"
+        )
         return PlatformIntegrationState(
             environment=environment,
             lifecycle_state="deployed",
@@ -284,12 +307,7 @@ class LocalPlatformIntegrationReader:
             hostname=_STAGING_HOSTNAME,
             oauth_client_id=oauth_client_id,
             edge_caller_reference=_EDGE_CALLER,
-            qualification_status=accepted_qualification_status(
-                self._filesystem,
-                environment,
-                status,
-                generation.generation_digest,
-            ),
+            qualification_status=qualification_status,
             source_authority=str(status["source_authority"]),
         )
 
